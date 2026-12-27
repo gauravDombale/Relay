@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.base.json
+!tsconfig.json
+!apps
+!packages
+**/node_modules
+**/dist
+**/*.tsbuildinfo

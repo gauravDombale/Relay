@@ -1,0 +1,5 @@
+# Fail on high or critical vulnerabilities that have a fix available.
+# Unfixed ones are still listed in the output and reviewed at each phase gate.
+fail-on-severity: high
+only-fixed: true
+ignore: []
