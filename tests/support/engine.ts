@@ -12,6 +12,8 @@ export interface TestNode {
   readonly dependsOn?: readonly string[];
   readonly type?: string;
   readonly maxAttempts?: number;
+  /** Also used as the longest delay, so that every attempt waits up to this long. */
+  readonly retryDelayMs?: number;
   readonly timeoutMs?: number;
   readonly input?: object;
   readonly config?: object;
@@ -138,11 +140,17 @@ export class TestEngine {
     const base = `/tenants/${tenant.id}/workflows`;
     const definition = {
       schemaVersion: 1,
-      nodes: nodes.map(({ maxAttempts = 3, type = 'demo.extract', ...node }) => ({
+      nodes: nodes.map(({ maxAttempts = 3, retryDelayMs, type = 'demo.extract', ...node }) => ({
         ...node,
         type,
         handlerVersion: 1,
-        retry: { maxAttempts },
+        retry: {
+          maxAttempts,
+          ...(retryDelayMs !== undefined && {
+            baseDelayMs: retryDelayMs,
+            maxDelayMs: retryDelayMs,
+          }),
+        },
       })),
     };
     const created = await tenant.owner.call('POST', base, { name: 'Test', definition });

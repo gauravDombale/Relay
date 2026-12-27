@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** slice 4.1 is next. Phases 0 to 3 were approved on 2026-12-27.
+**Current phase:** 4, reliability and controls. **State:** slice 4.1 is done, slice 4.2 is next. Phases 0 to 3 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -158,8 +158,29 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 
 **Phase 3 gate: approved.** The notes above describe the state at that gate.
 
+## Phase 4 progress
+
+| Slice | State |
+|---|---|
+| 4.1 Retry classification, backoff, exhaustion, skipping | Done; F11 and F12 are tested |
+
+### Slice 4.1, 2026-12-27
+
+The behaviour was already built in Phase 3, so this slice added the missing proof and changed no engine code.
+
+- **F11:** the only scheduler gets `SIGKILL` while retries wait. They stay stored and overdue, and a new scheduler releases each one once. Uses real processes.
+- **F12:** two tasks use up their attempts with a real worker and scheduler. Everything below them is skipped once, while another branch is still running and then finishes.
+- Failure codes and `Retry-After` are followed from the handler to the stored due time, including the 15-minute limit.
+- Of 5 deliberate mistakes, the new tests caught 4. The fifth, releasing retries too early, is caught by the existing scheduler tests.
+
+Checks: 92 unit, 7 contract and 266 integration tests; all pass, none skipped.
+
+## Open decisions
+
+- **Failed-task view.** Phase 4 of the [specification](specification.md) asks for a "dead-task view", but no backlog slice contains it and the API design has no route for it. Proposal: a read-only list of a tenant's `FAILED` tasks, as its own R2 slice. Failed tasks are already visible in each run.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.1: retry classification, backoff, exhaustion and skip propagation.
+Slice 4.2: cancel a run (F13).

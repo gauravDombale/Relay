@@ -125,6 +125,64 @@ describe('real processes', () => {
     assertNoReports();
   });
 
+  it('keep a waiting retry although the only scheduler is killed (F11)', async () => {
+    const [scheduler] = await Promise.all([launch('scheduler'), launch('worker')]);
+    const tenant = await engine.tenant();
+    // Delays are random, up to 5 s. With 10 tasks, some certainly wait long enough to be caught.
+    const nodes = Array.from({ length: 10 }, (_, index) => ({
+      id: `n${index}`,
+      retryDelayMs: 5_000,
+      config: { failFirstAttempts: 1 },
+    }));
+    const [run] = await engine.runs(tenant, nodes);
+    assert.ok(run);
+    const waiting = async (condition: string) =>
+      (
+        await engine.api.database.admin(
+          `SELECT id, available_at FROM relay.task_runs
+           WHERE run_id = $1 AND state = 'RETRY_WAIT' AND ${condition} ORDER BY id`,
+          [run],
+        )
+      ).rows;
+    await waitFor('a retry that is not due soon', async () => {
+      const found = await waiting("available_at > clock_timestamp() + interval '1 second'");
+      return found[0];
+    });
+    scheduler.child.kill('SIGKILL');
+    assert.deepEqual(await scheduler.exited, { code: null, signal: 'SIGKILL' });
+
+    await waitFor('every first attempt to end', async () => {
+      const open = await engine.api.database.admin(
+        `SELECT 1 FROM relay.task_runs WHERE run_id = $1 AND state IN ('READY', 'RUNNING')`,
+        [run],
+      );
+      return open.rows.length === 0 || undefined;
+    });
+    const stored = await waiting('true');
+    assert.ok(stored.length > 0);
+    await waitFor('all of them to be overdue', async () =>
+      (await waiting('available_at > clock_timestamp()')).length === 0 ? true : undefined,
+    );
+    assert.deepEqual(await waiting('true'), stored, 'nobody else releases them');
+
+    await launch('scheduler');
+    await succeeded(run);
+    const attempts = await engine.api.database.admin(
+      `SELECT a.attempt_no AS attempt, a.outcome, count(*)::integer AS count
+       FROM relay.task_attempts a WHERE a.run_id = $1 GROUP BY 1, 2 ORDER BY 1`,
+      [run],
+    );
+    assert.deepEqual(attempts.rows, [
+      { attempt: 1, outcome: 'FAILED', count: 10 },
+      { attempt: 2, outcome: 'SUCCEEDED', count: 10 },
+    ]);
+    const released = (await engine.events(run)).filter((event) => event.startsWith('TASK_READY'));
+    assert.equal(new Set(released).size, 10);
+    assert.equal(released.length, 10, 'each retry was released once');
+    await engine.assertConsistent();
+    assertNoReports();
+  });
+
   it('finish every accepted run although PostgreSQL crashes (F9)', async () => {
     await Promise.all([launch('worker'), launch('worker'), launch('scheduler')]);
     const tenant = await engine.tenant();
