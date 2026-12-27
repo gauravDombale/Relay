@@ -1,0 +1,37 @@
+{
+  "name": "relay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.21.3",
+  "engines": {
+    "node": ">=26.15.1 <27",
+    "npm": ">=11.21.3"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tests",
+    "test:unit": "tsc -b && node --test 'tests/unit/**/*.test.ts'",
+    "test:contract": "tsc -b && node --test 'tests/contract/**/*.test.ts'",
+    "test:integration": "tsc -b && node --test --test-concurrency=2 'tests/integration/**/*.test.ts'",
+    "test:e2e": "node scripts/not-implemented.mjs test:e2e 5",
+    "test:chaos": "node scripts/not-implemented.mjs test:chaos 3",
+    "test:load": "node scripts/not-implemented.mjs test:load 3",
+    "demo:seed": "node scripts/not-implemented.mjs demo:seed 3",
+    "check": "scripts/check.sh"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0"
+  }
+}
