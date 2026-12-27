@@ -16,8 +16,9 @@ export function registerAuthRoutes(
   },
 ): void {
   const { signIn, sessions } = options;
+  const describe = (summary: string) => ({ tags: ['Sign-in'], summary });
 
-  app.get('/auth/login', async (request, reply) => {
+  app.get('/auth/login', { schema: describe('Start signing in') }, async (request, reply) => {
     try {
       if (signIn === undefined) throw new Error('No identity provider is configured');
       const { url, attempt } = await signIn.begin();
@@ -33,7 +34,7 @@ export function registerAuthRoutes(
     }
   });
 
-  app.get('/auth/callback', async (request, reply) => {
+  app.get('/auth/callback', { schema: describe('Finish signing in') }, async (request, reply) => {
     const attempt = sessions.takeAttempt(request, reply);
     let login;
     try {
@@ -51,7 +52,8 @@ export function registerAuthRoutes(
     return reply.redirect(afterLogin, 303);
   });
 
-  app.post('/auth/logout', { onRequest: options.authenticate }, async (request, reply) => {
+  const logout = { schema: describe('End the session'), onRequest: options.authenticate };
+  app.post('/auth/logout', logout, async (request, reply) => {
     await sessions.end(request, reply);
     return reply.code(204).send();
   });

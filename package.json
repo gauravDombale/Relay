@@ -30,7 +30,8 @@
     "dev:down": "scripts/dev.sh down",
     "dev:reset": "scripts/dev.sh reset",
     "db:migrate": "scripts/dev.sh migrate",
-    "test:coverage": "scripts/coverage.sh"
+    "test:coverage": "scripts/coverage.sh",
+    "openapi": "tsc -b && node scripts/openapi.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

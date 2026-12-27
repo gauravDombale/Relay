@@ -7,12 +7,10 @@ import {
 } from '@relay/application';
 import { translated } from './errors.ts';
 import type { Pool } from './pool.ts';
+import { isoTime } from './sql.ts';
 import { withTenant } from './tenant.ts';
 import type { TransactionClient } from './transaction.ts';
-
-/** Keeps PostgreSQL's microseconds, which a JavaScript Date would drop. */
-export const isoTime = (column: string): string =>
-  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+import { createWorkflowStore } from './workflow-store.ts';
 
 const tokenColumns = `id, name, scopes, ${isoTime('created_at')} AS "createdAt",
   ${isoTime('expires_at')} AS "expiresAt", ${isoTime('revoked_at')} AS "revokedAt"`;
@@ -20,6 +18,7 @@ const tokenColumns = `id, name, scopes, ${isoTime('created_at')} AS "createdAt",
 // Row-level security already limits every statement. The explicit tenant is a second barrier.
 function createTenantStore(client: TransactionClient, tenantId: string): TenantStore {
   return {
+    ...createWorkflowStore(client, tenantId),
     roleOf: async (userId) => {
       const result = await client.query<{ role: string }>(
         'SELECT role FROM relay.memberships WHERE tenant_id = $1 AND user_id = $2',

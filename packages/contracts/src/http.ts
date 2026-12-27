@@ -107,3 +107,80 @@ export const CreateApiToken = Type.Object(
   },
   strict,
 );
+
+const page = <T extends TSchema>(item: T) =>
+  Type.Object({ items: Type.Array(item), nextCursor: Nullable(Type.String()) }, strict);
+export const PageQuery = Type.Object(
+  {
+    limit: Type.Optional(Type.String({ pattern: '^([1-9][0-9]?|100)$', description: '1 to 100' })),
+    cursor: Type.Optional(Type.String({ maxLength: 200 })),
+  },
+  strict,
+);
+
+/** Checked in detail by the workflow compiler, which reports a code and location per problem. */
+const Definition = Type.Record(Type.String(), Type.Unknown(), {
+  description: 'A workflow definition. See docs/low-level-design.md, section 1',
+});
+export const IfMatch = Type.Object({
+  'if-match': Type.Optional(
+    Type.String({ description: 'Required. The ETag of the draft that you last read' }),
+  ),
+});
+
+export const WorkflowParams = Type.Object({ tenantId: Uuid, workflowId: Uuid }, strict);
+export const Workflow = Type.Object(
+  {
+    id: Uuid,
+    name: Type.String(),
+    createdAt: Timestamp,
+    latestVersion: Nullable(Type.Integer({ description: 'Null until first published' })),
+  },
+  strict,
+);
+export const WorkflowPage = page(Workflow);
+export const CreateWorkflow = Type.Object(
+  { name: Name, definition: Type.Optional(Definition) },
+  strict,
+);
+export const Draft = Type.Object(
+  { revision: Type.Integer(), definition: Definition, updatedAt: Timestamp },
+  strict,
+);
+export const PatchDraft = Type.Object({ definition: Definition }, strict);
+export const Validation = Type.Object(
+  { revision: Type.Integer(), contentHash: Type.String() },
+  strict,
+);
+export const VersionParams = Type.Object(
+  { tenantId: Uuid, workflowId: Uuid, version: Type.String({ pattern: '^[1-9][0-9]{0,8}$' }) },
+  strict,
+);
+export const WorkflowVersion = Type.Object(
+  {
+    id: Uuid,
+    workflowId: Uuid,
+    version: Type.Integer(),
+    contentHash: Type.String({ description: 'SHA-256 of the RFC 8785 canonical JSON' }),
+    publishedAt: Timestamp,
+    definition: Definition,
+  },
+  strict,
+);
+
+export const AuditEvent = Type.Object(
+  {
+    id: Uuid,
+    at: Timestamp,
+    actorKind: Type.String(),
+    actorId: Nullable(Uuid),
+    action: Type.String(),
+    resourceType: Type.String(),
+    resourceId: Nullable(Type.String()),
+    outcome: Type.String(),
+    requestId: Nullable(Type.String()),
+    details: Type.Record(Type.String(), Type.Unknown()),
+  },
+  strict,
+);
+export const AuditPage = page(AuditEvent);

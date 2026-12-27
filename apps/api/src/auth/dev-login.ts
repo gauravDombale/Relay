@@ -12,6 +12,7 @@ export function registerDevLogin(app: FastifyInstance, sessions: Sessions): void
     '/auth/dev-login',
     {
       schema: {
+        hide: true,
         body: {
           type: 'object',
           required: ['name'],

@@ -1,4 +1,4 @@
-import { AccessService } from '@relay/application';
+import { AccessService, handlerCatalog, WorkflowService } from '@relay/application';
 import { ConfigError, loadApiConfig } from '@relay/config';
 import {
   createIdentityStore,
@@ -21,12 +21,14 @@ try {
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       // Loaded only on request, because production images do not contain the file.
       const devLogin = config.devLogin ? await import('./auth/dev-login.ts') : undefined;
+      const stores = createTenantStores(pool);
       const app = await buildServer({
         logger,
         probe: readiness.probe,
         api: {
           identities: createIdentityStore(pool),
-          access: new AccessService(createTenantStores(pool)),
+          access: new AccessService(stores),
+          workflows: new WorkflowService(stores, handlerCatalog),
           publicOrigin: config.publicOrigin,
           signIn: config.oidc && createOidcSignIn(config.oidc, config.publicOrigin),
           ...(devLogin && { devLogin: devLogin.registerDevLogin }),

@@ -297,6 +297,7 @@ export function compileWorkflow(
   // Graph checks assume well-formed nodes, so stop here if anything is malformed.
   if (!problems.isEmpty()) return failed();
 
+  const compiled = compileNodes(nodes, handlers, problems);
   checkEdges(nodes, problems);
   if (!problems.isEmpty()) return failed();
 
@@ -306,7 +307,6 @@ export function compileWorkflow(
   for (const parsed of nodes.values()) {
     checkInputs(parsed, ancestors.get(parsed.node.id) ?? new Set(), problems);
   }
-  const compiled = compileNodes(nodes, handlers, problems);
   if (!problems.isEmpty()) return failed();
   return { ok: true, value: { schemaVersion: 1, inputSchema, runTimeoutMs, nodes: compiled } };
 }

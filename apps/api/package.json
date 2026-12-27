@@ -32,6 +32,10 @@
     "./dev-login": {
       "types": "./dist/auth/dev-login.d.ts",
       "default": "./dist/auth/dev-login.js"
+    },
+    "./openapi": {
+      "types": "./dist/describe.d.ts",
+      "default": "./dist/describe.js"
     }
   }
 }

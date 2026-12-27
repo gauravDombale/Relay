@@ -1,5 +1,6 @@
-import type { JsonObject } from '@relay/domain';
+import type { CompiledWorkflow, JsonObject } from '@relay/domain';
 import type { Identity, Role, TokenScope } from './identity.ts';
+import type { PageRequest } from './pagination.ts';
 
 export interface Session {
   readonly userId: string;
@@ -59,8 +60,67 @@ export interface ApiToken {
   readonly revokedAt: string | null;
 }
 
+export interface Workflow {
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt: string;
+  readonly latestVersion: number | null;
+}
+
+export interface Draft {
+  readonly revision: number;
+  readonly definition: JsonObject;
+  readonly updatedAt: string;
+}
+
+export interface WorkflowVersion {
+  readonly id: string;
+  readonly workflowId: string;
+  readonly version: number;
+  readonly contentHash: string;
+  readonly publishedAt: string;
+  readonly definition: JsonObject;
+}
+
+export interface AuditRecord {
+  readonly id: string;
+  readonly at: string;
+  readonly actorKind: string;
+  readonly actorId: string | null;
+  readonly action: string;
+  readonly resourceType: string;
+  readonly resourceId: string | null;
+  readonly outcome: string;
+  readonly requestId: string | null;
+  readonly details: JsonObject;
+}
+
+/** Lists return up to one row more than the limit. */
+export interface WorkflowStore {
+  listWorkflows(page: PageRequest): Promise<readonly Workflow[]>;
+  findWorkflow(id: string): Promise<Workflow | undefined>;
+  createWorkflow(name: string, definition: JsonObject): Promise<Workflow>;
+  findDraft(workflowId: string): Promise<Draft | undefined>;
+  lockDraft(workflowId: string): Promise<Draft | undefined>;
+  /** Returns undefined if the revision is no longer current or the workflow does not exist. */
+  saveDraft(
+    workflowId: string,
+    revision: number,
+    definition: JsonObject,
+  ): Promise<Draft | undefined>;
+  latestVersion(workflowId: string): Promise<WorkflowVersion | undefined>;
+  findVersion(workflowId: string, version: number): Promise<WorkflowVersion | undefined>;
+  addVersion(
+    workflowId: string,
+    version: number,
+    definition: CompiledWorkflow,
+    hash: Buffer,
+  ): Promise<WorkflowVersion>;
+  listAudit(page: PageRequest): Promise<readonly AuditRecord[]>;
+}
+
 /** Data access inside one transaction, limited to one tenant. */
-export interface TenantStore {
+export interface TenantStore extends WorkflowStore {
   roleOf(userId: string): Promise<Role | undefined>;
   audit(entry: AuditEntry): Promise<void>;
 
