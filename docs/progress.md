@@ -230,7 +230,7 @@ The specification asks for a "dead-task view" that no slice contained. It is now
 
 Found and fixed: with a wrong API address the console's server kept running without answering; now it stops with a message. It also tried to write a cache to its read-only disk.
 
-`npm run demo:seed` now gives a development user a workspace with example runs. Without it, a new user sees an empty console, because workspaces can only be created through the API until R2.
+`npm run demo:seed` now gives a development user a workspace with example runs. Without it, a new user sees an empty console, because workspaces can only be created through the API. No backlog slice adds this to the console yet.
 
 One integration run had 4 failures in timing tests while the laptop slept for most of it. The full run after it passed.
 
