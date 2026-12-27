@@ -6,3 +6,4 @@ export { withTenant } from './tenant.ts';
 export { createIdentityStore } from './identity-store.ts';
 export { retryConflicts } from './retry.ts';
 export { createTenantStores } from './tenant-store.ts';
+export { createWorkQueue } from './work-queue.ts';

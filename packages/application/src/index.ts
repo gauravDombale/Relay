@@ -7,3 +7,4 @@ export { handlerCatalog } from './handler-catalog.ts';
 export { readPage, toPage, type Page, type PageRequest, type Position } from './pagination.ts';
 export { RunService, type StartRun } from './run-service.ts';
 export { hashJson, WorkflowService } from './workflow-service.ts';
+export type * from './work-queue.ts';

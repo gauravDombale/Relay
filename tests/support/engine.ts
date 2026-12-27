@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { ClaimedTask, WorkQueue } from '@relay/application';
+import { createPool, createWorkQueue, type Pool } from '@relay/persistence';
+import { createLogger } from '@relay/telemetry';
+import { demoHandlers } from '@relay/worker/handlers';
+import { field, TestApi, type Person } from './api.ts';
+
+export interface TestNode {
+  readonly id: string;
+  readonly dependsOn?: readonly string[];
+  readonly type?: string;
+  readonly maxAttempts?: number;
+}
+
+export const quiet = createLogger({
+  service: 'test',
+  level: 'error',
+  destination: { write: () => undefined },
+});
+
+/** One tenant with its owner. */
+export interface TestTenant {
+  readonly id: string;
+  readonly owner: Person;
+}
+
+/** Each query lists rows that break a rule, so every one must return nothing. */
+const consistencyChecks: Readonly<Record<string, string>> = {
+  'run counters': `
+    SELECT r.id FROM relay.workflow_runs r JOIN relay.task_runs k ON k.run_id = r.id
+    GROUP BY r.id, r.tenant_id HAVING
+      r.total <> count(*)
+      OR r.active <> count(*) FILTER (WHERE k.state = 'RUNNING')
+      OR r.ready <> count(*) FILTER (WHERE k.state = 'READY')
+      OR r.succeeded <> count(*) FILTER (WHERE k.state = 'SUCCEEDED')
+      OR r.failed <> count(*) FILTER (WHERE k.state = 'FAILED')
+      OR r.unfinished <> count(*) FILTER (WHERE k.finished_at IS NULL)
+      OR (r.unfinished = 0) <> (r.finished_at IS NOT NULL)`,
+  'tenant counters': `
+    SELECT t.tenant_id FROM relay.tenant_runtime t
+    LEFT JOIN relay.workflow_runs r ON r.tenant_id = t.tenant_id
+    GROUP BY t.tenant_id HAVING
+      t.active_tasks <> coalesce(sum(r.active), 0)
+      OR t.ready_tasks <> coalesce(sum(r.ready), 0)
+      OR t.open_runs <> count(r.id) FILTER (WHERE r.finished_at IS NULL)`,
+  'pending parents': `
+    SELECT k.id FROM relay.task_runs k
+    JOIN relay.task_edges e ON e.child_task_id = k.id
+    JOIN relay.task_runs p ON p.id = e.parent_task_id
+    WHERE k.state NOT IN ('SKIPPED', 'CANCELLED')
+    GROUP BY k.id, k.tenant_id
+    HAVING k.pending_parents <> count(*) FILTER (WHERE p.state <> 'SUCCEEDED')`,
+  'events without gaps': `
+    SELECT r.id FROM relay.workflow_runs r JOIN relay.run_events e ON e.run_id = r.id
+    GROUP BY r.id, r.tenant_id
+    HAVING r.next_event_seq <> count(*) + 1 OR max(e.seq) <> count(*)`,
+  'one terminal event per finished task': `
+    SELECT k.id FROM relay.task_runs k LEFT JOIN relay.run_events e
+      ON e.run_id = k.run_id AND e.payload ->> 'taskId' = k.id::text
+      AND e.type IN ('TASK_SUCCEEDED', 'TASK_FAILED', 'TASK_SKIPPED', 'TASK_CANCELLED')
+    GROUP BY k.id, k.tenant_id
+    HAVING count(e.seq) <> (k.finished_at IS NOT NULL)::integer`,
+  attempts: `
+    SELECT k.id FROM relay.task_runs k LEFT JOIN relay.task_attempts a ON a.task_id = k.id
+    GROUP BY k.id, k.tenant_id HAVING k.attempt_count <> count(a.task_id)
+      OR (k.state = 'RUNNING')::integer <>
+        count(*) FILTER (WHERE a.task_id IS NOT NULL AND a.outcome IS NULL)
+      OR count(*) FILTER (WHERE a.outcome = 'SUCCEEDED') <> (k.state = 'SUCCEEDED')::integer`,
+};
+
+/** Drives the engine through its real functions, connected as the real worker role. */
+export class TestEngine {
+  readonly api: TestApi;
+  readonly pool: Pool;
+  readonly queue: WorkQueue;
+
+  private constructor(api: TestApi) {
+    this.api = api;
+    this.pool = createPool(api.database.config('worker', { poolMax: 12 }), 'relay-test', quiet);
+    this.queue = createWorkQueue(this.pool);
+  }
+
+  static async start(): Promise<TestEngine> {
+    return new TestEngine(await TestApi.start());
+  }
+
+  async stop(): Promise<void> {
+    await this.pool.end();
+    await this.api.stop();
+  }
+
+  async tenant(limits: Readonly<Record<string, number>> = {}): Promise<TestTenant> {
+    const owner = await this.api.person(`p-${randomUUID().slice(0, 8)}`);
+    const id = await this.api.tenantOf(owner);
+    for (const [column, value] of Object.entries(limits)) {
+      await this.api.database.admin(
+        `UPDATE relay.tenant_limits SET ${column} = $2 WHERE tenant_id = $1`,
+        [id, value],
+      );
+    }
+    return { id, owner };
+  }
+
+  /** Publishes a workflow and starts it `count` times. Returns the run IDs. */
+  async runs(tenant: TestTenant, nodes: readonly TestNode[], count = 1): Promise<string[]> {
+    const base = `/tenants/${tenant.id}/workflows`;
+    const definition = {
+      schemaVersion: 1,
+      nodes: nodes.map(({ id, dependsOn = [], type = 'demo.extract', maxAttempts = 3 }) => ({
+        id,
+        dependsOn,
+        type,
+        handlerVersion: 1,
+        retry: { maxAttempts },
+      })),
+    };
+    const created = await tenant.owner.call('POST', base, { name: 'Test', definition });
+    const workflow = `${base}/${field(created.body, 'id')}`;
+    const match = { 'if-match': '"1"' };
+    const published = await tenant.owner.call('POST', `${workflow}/publish`, undefined, match);
+    assert.equal(published.status, 201, JSON.stringify(published.body));
+    const runs: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const key = { 'idempotency-key': randomUUID() };
+      const started = await tenant.owner.call('POST', `${workflow}/runs`, {}, key);
+      assert.equal(started.status, 202, JSON.stringify(started.body));
+      runs.push(field(started.body, 'id'));
+    }
+    return runs;
+  }
+
+  /** Hides work left by earlier tests, so that claims return only new tasks. */
+  async hideOldWork(): Promise<void> {
+    await this.api.database.admin('UPDATE relay.task_runs SET claimable = false');
+  }
+
+  claim(
+    workerId: string,
+    slots = 10,
+    leaseMs = 30_000,
+    handlers: readonly { type: string; version: number }[] = demoHandlers,
+  ): Promise<readonly ClaimedTask[]> {
+    return this.queue.claim({ workerId, handlers, slots, leaseMs });
+  }
+
+  succeed(workerId: string, task: ClaimedTask) {
+    return this.queue.complete(workerId, task, {
+      next: 'SUCCEEDED',
+      output: { from: task.nodeId },
+    });
+  }
+
+  fail(workerId: string, task: ClaimedTask) {
+    const error = { code: 'PERMANENT', message: 'no' } as const;
+    return this.queue.complete(workerId, task, { next: 'FAILED', error });
+  }
+
+  /** Node IDs and their task states. */
+  async states(run: string): Promise<Record<string, string>> {
+    const tasks = await this.api.database.admin(
+      'SELECT node_id, state FROM relay.task_runs WHERE run_id = $1 ORDER BY node_index',
+      [run],
+    );
+    return Object.fromEntries(
+      tasks.rows.map((row) => [String(row['node_id']), String(row['state'])]),
+    );
+  }
+
+  async runStatus(run: string): Promise<string> {
+    const found = await this.api.database.admin(
+      'SELECT status FROM relay.workflow_runs WHERE id = $1',
+      [run],
+    );
+    return String(found.rows[0]?.['status']);
+  }
+
+  async events(run: string): Promise<string[]> {
+    const events = await this.api.database.admin(
+      `SELECT type || coalesce(' ' || (payload ->> 'nodeId'), '') AS event
+       FROM relay.run_events WHERE run_id = $1 ORDER BY seq`,
+      [run],
+    );
+    return events.rows.map((row) => String(row['event']));
+  }
+
+  /** Everything the engine may change, for proving that nothing did. */
+  async snapshot(): Promise<unknown> {
+    const tables = ['tenant_runtime', 'workflow_runs', 'task_runs', 'task_attempts', 'run_events'];
+    const parts = tables.map(
+      (table) => `(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), ''))
+        FROM relay.${table} t) AS ${table}`,
+    );
+    return (await this.api.database.admin(`SELECT ${parts.join(', ')}`)).rows;
+  }
+
+  /** Compares every counter with the rows it summarizes, for all tenants. */
+  async assertConsistent(): Promise<void> {
+    for (const [name, query] of Object.entries(consistencyChecks)) {
+      assert.deepEqual((await this.api.database.admin(query)).rows, [], name);
+    }
+  }
+}
