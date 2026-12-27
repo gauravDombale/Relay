@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 2, domain and secure API. **State:** complete, waiting for the owner's approval. Phases 0 and 1 were approved on 2026-12-27.
+**Current phase:** 3, distributed execution. **State:** in progress. Phases 0, 1 and 2 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -104,8 +104,27 @@ Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Ph
 - The Keycloak check is run by hand, not in CI.
 - Start latency has not been measured. The target is checked in Phase 3 and Phase 8.
 
+**Phase 2 gate: approved.** The notes above describe the state at that gate.
+
+## Phase 3 progress
+
+| Slice | State |
+|---|---|
+| 3.1 Handler interface and demo handlers | Done |
+| 3.2 Claims with leases and fences | Done |
+| 3.3 Recording results, child readiness, skipping | Done |
+| 3.4 Worker loop, heartbeat, abort, drain | Done; F3, F6, F7, F10 and the worker's part of F19 are tested |
+| 3.5 Lease sweep, retry promotion, reconciliation | Next |
+| 3.6 Run, task, attempt and event queries | Open |
+| 3.7 Metrics and a short load check | Open |
+
+### Limits until slice 3.5
+
+- A task whose worker dies stays `RUNNING`, because nothing sweeps expired leases yet.
+- A task in `RETRY_WAIT` is not promoted yet, so a failed task that may be retried waits.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Owner approval of Phase 2. Then Phase 3, slice 3.1.
+Phase 3, slice 3.5. Stop at the Phase 3 gate for the owner's approval.

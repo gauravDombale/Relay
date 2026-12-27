@@ -126,7 +126,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 | `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
 | `idempotency_keys` | actor, operation, key, request_hash, run_id, expires_at (24 hours); unique (tenant, actor, operation, key) |
 | `schedule_firings` | schedule_id, scheduled_at, status, run_id; unique (tenant, schedule, scheduled_at) |
-| `worker_instances` | id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
+| `worker_instances` | Not built yet. id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
 
 CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
 
@@ -175,7 +175,17 @@ Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms
 5. For each task: state `RUNNING`, attempt + 1, fence + 1, owner, lease, deadline. Insert the attempt and `TASK_STARTED`.
 6. Move the run from `QUEUED` to `RUNNING` if needed. Update counters and `last_claimed_at`.
 
-### `complete_task(tenant, run, task, attempt, fence, outcome, output, error, retry_delay_ms)`
+### `heartbeat_task` and `load_task_input`
+
+Both require the current fence, the owner and an unexpired lease.
+
+- A heartbeat never extends a lease past the attempt deadline. It returns `EXTENDED`, `CANCEL_REQUESTED` (also extended, so the worker can report the end) or `LOST`. The run status is read without a lock, so a cancel that commits a moment later is seen by the next heartbeat.
+- The worker counts its lease from before it sent the request, so it always stops no later than the database expects.
+- Only the outputs that the input mapping refers to are loaded. Together they may be 4 MiB; above that the task fails with `INPUT_TOO_LARGE`. The resolved input may be 256 KiB.
+
+When a worker shuts down, it stops claiming and lets tasks finish for 80% of the shutdown limit. Then it aborts the rest without recording a failure, because the effect is unknown. A success that arrives just after the abort is still recorded.
+
+### `complete_task(tenant, task, worker, attempt, fence, next, output, error, delay_ms)`
 
 1. Lock tenant, run, task.
 2. If this attempt was already settled **by its worker's own completion** under this fence, return `ALREADY_RECORDED`. This makes a lost response safe to retry. If the scheduler settled it (`LEASE_EXPIRED` or `TIMEOUT`), return `STALE`.

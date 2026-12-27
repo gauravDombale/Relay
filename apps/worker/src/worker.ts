@@ -1,0 +1,119 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import type { ClaimedTask, WorkQueue } from '@relay/application';
+import type { HandlerRegistry } from '@relay/task-sdk';
+import type { Logger } from '@relay/telemetry';
+import { runAttempt } from './attempt.ts';
+
+export interface WorkerOptions {
+  readonly workerId: string;
+  readonly queue: WorkQueue;
+  readonly registry: HandlerRegistry;
+  readonly logger: Logger;
+  /** Tasks that may run at the same time. */
+  readonly concurrency: number;
+  readonly leaseMs: number;
+  readonly heartbeatMs: number;
+  /** Shortest and longest pause between claims while there is no work. */
+  readonly pollMs: { readonly min: number; readonly max: number };
+  /** How long running tasks may continue after `stop`. */
+  readonly drainMs: number;
+  readonly random?: () => number;
+}
+
+/** Claims tasks while it has free slots, and runs them. */
+export class Worker {
+  readonly #options: WorkerOptions;
+  readonly #random: () => number;
+  readonly #running = new Set<Promise<void>>();
+  readonly #abandon = new AbortController();
+  #stopping = false;
+  #wake: (() => void) | undefined;
+  #loop: Promise<void> | undefined;
+
+  constructor(options: WorkerOptions) {
+    this.#options = options;
+    this.#random = options.random ?? Math.random;
+  }
+
+  start(): void {
+    this.#loop ??= this.#run();
+  }
+
+  /** Stops claiming, waits for running tasks, and abandons those that take too long. */
+  async stop(): Promise<void> {
+    this.#stopping = true;
+    this.#wake?.();
+    const { drainMs, logger } = this.#options;
+    // Starts before waiting for the loop, which may itself be waiting for a free slot.
+    const timer = setTimeout(() => {
+      logger.warn({ tasks: this.#running.size }, 'abandoning tasks that did not finish in time');
+      this.#abandon.abort();
+    }, drainMs);
+    await this.#loop;
+    await Promise.all(this.#running);
+    clearTimeout(timer);
+  }
+
+  async #run(): Promise<void> {
+    const { concurrency, pollMs, logger } = this.#options;
+    let pause = pollMs.min;
+    while (!this.#stopping) {
+      const free = concurrency - this.#running.size;
+      if (free === 0) {
+        await Promise.race(this.#running);
+        continue;
+      }
+      let claimed = 0;
+      try {
+        claimed = await this.#claim(free);
+      } catch (error) {
+        logger.warn({ err: error }, 'cannot claim tasks');
+      }
+      if (claimed > 0) {
+        pause = pollMs.min;
+        continue;
+      }
+      // Jitter spreads the polls of many workers. A task that finishes here may have made
+      // others ready, so it ends the pause early.
+      if (await this.#sleep(pause * (0.5 + this.#random() / 2))) pause = pollMs.min;
+      else pause = Math.min(pollMs.max, pause * 2);
+    }
+  }
+
+  async #claim(slots: number): Promise<number> {
+    const { queue, workerId, registry, leaseMs } = this.#options;
+    const claimedAt = performance.now();
+    const tasks = await queue.claim({ workerId, handlers: registry.supported, slots, leaseMs });
+    for (const task of tasks) this.#execute(task, claimedAt);
+    return tasks.length;
+  }
+
+  #execute(task: ClaimedTask, claimedAt: number): void {
+    const attempt = runAttempt(task, claimedAt, {
+      ...this.#options,
+      shutdown: this.#abandon.signal,
+      random: this.#random,
+    }).finally(() => {
+      this.#running.delete(attempt);
+      this.#wake?.();
+    });
+    this.#running.add(attempt);
+  }
+
+  /** Resolves with true if something ended the pause early. */
+  async #sleep(ms: number): Promise<boolean> {
+    if (this.#stopping) return true;
+    const controller = new AbortController();
+    this.#wake = () => {
+      controller.abort();
+    };
+    try {
+      await delay(ms, undefined, { signal: controller.signal });
+      return false;
+    } catch {
+      return true;
+    } finally {
+      this.#wake = undefined;
+    }
+  }
+}

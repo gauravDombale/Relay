@@ -109,6 +109,39 @@ function readService(env: EnvReader, service: Exclude<ServiceName, 'migrate'>): 
   };
 }
 
+export interface WorkerConfig extends ServiceConfig {
+  readonly concurrency: number;
+  readonly leaseMs: number;
+  readonly heartbeatMs: number;
+  readonly pollMs: { readonly min: number; readonly max: number };
+  /** Shorter than the shutdown limit, so that abandoned tasks can still be logged. */
+  readonly drainMs: number;
+}
+
+export function loadWorkerConfig(source: Env): WorkerConfig {
+  const env = new EnvReader(source);
+  const base = readService(env, 'worker');
+  const leaseMs = env.integer('WORKER_LEASE_MS', { fallback: 30_000, min: 500, max: 300_000 });
+  const heartbeatMs = env.integer('WORKER_HEARTBEAT_MS', {
+    fallback: 10_000,
+    min: 100,
+    max: 100_000,
+  });
+  if (heartbeatMs * 2 > leaseMs) {
+    env.problem('WORKER_HEARTBEAT_MS must be at most half of WORKER_LEASE_MS');
+  }
+  const config: WorkerConfig = {
+    ...base,
+    concurrency: env.integer('WORKER_CONCURRENCY', { fallback: 10, min: 1, max: 100 }),
+    leaseMs,
+    heartbeatMs,
+    pollMs: { min: 250, max: 2_000 },
+    drainMs: Math.floor(base.shutdownTimeoutMs * 0.8),
+  };
+  env.finish();
+  return config;
+}
+
 export function loadServiceConfig(service: 'scheduler' | 'worker', source: Env): ServiceConfig {
   const env = new EnvReader(source);
   const config = readService(env, service);

@@ -4,6 +4,7 @@ export {
   loadApiConfig,
   loadMigrateConfig,
   loadServiceConfig,
+  loadWorkerConfig,
   type ApiConfig,
   type BaseConfig,
   type DatabaseConfig,
@@ -11,5 +12,6 @@ export {
   type LogLevel,
   type OidcConfig,
   type ServiceConfig,
+  type WorkerConfig,
   type ServiceName,
 } from './service-config.ts';

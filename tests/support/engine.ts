@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, WorkQueue } from '@relay/application';
 import { createPool, createWorkQueue, type Pool } from '@relay/persistence';
 import { createLogger } from '@relay/telemetry';
@@ -11,6 +12,20 @@ export interface TestNode {
   readonly dependsOn?: readonly string[];
   readonly type?: string;
   readonly maxAttempts?: number;
+  readonly timeoutMs?: number;
+  readonly input?: object;
+  readonly config?: object;
+}
+
+/** Asks until there is an answer. Fails after 15 seconds. */
+export async function waitFor<T>(what: string, ask: () => Promise<T | undefined>): Promise<T> {
+  const deadline = performance.now() + 15_000;
+  for (;;) {
+    const answer = await ask();
+    if (answer !== undefined) return answer;
+    assert.ok(performance.now() < deadline, `waited too long for ${what}`);
+    await delay(10);
+  }
 }
 
 export const quiet = createLogger({
@@ -103,13 +118,17 @@ export class TestEngine {
   }
 
   /** Publishes a workflow and starts it `count` times. Returns the run IDs. */
-  async runs(tenant: TestTenant, nodes: readonly TestNode[], count = 1): Promise<string[]> {
+  async runs(
+    tenant: TestTenant,
+    nodes: readonly TestNode[],
+    count = 1,
+    input: object = {},
+  ): Promise<string[]> {
     const base = `/tenants/${tenant.id}/workflows`;
     const definition = {
       schemaVersion: 1,
-      nodes: nodes.map(({ id, dependsOn = [], type = 'demo.extract', maxAttempts = 3 }) => ({
-        id,
-        dependsOn,
+      nodes: nodes.map(({ maxAttempts = 3, type = 'demo.extract', ...node }) => ({
+        ...node,
         type,
         handlerVersion: 1,
         retry: { maxAttempts },
@@ -123,7 +142,7 @@ export class TestEngine {
     const runs: string[] = [];
     for (let index = 0; index < count; index += 1) {
       const key = { 'idempotency-key': randomUUID() };
-      const started = await tenant.owner.call('POST', `${workflow}/runs`, {}, key);
+      const started = await tenant.owner.call('POST', `${workflow}/runs`, { input }, key);
       assert.equal(started.status, 202, JSON.stringify(started.body));
       runs.push(field(started.body, 'id'));
     }

@@ -18,6 +18,10 @@
     "./handlers": {
       "types": "./dist/handlers/demo.d.ts",
       "default": "./dist/handlers/demo.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
     }
   }
 }

@@ -1,4 +1,10 @@
-import type { ClaimedTask, CompletionResult, WorkQueue } from '@relay/application';
+import type {
+  ClaimedTask,
+  CompletionResult,
+  HeartbeatAnswer,
+  TaskInput,
+  WorkQueue,
+} from '@relay/application';
 import { translated } from './errors.ts';
 import type { Pool } from './pool.ts';
 import { retryConflicts } from './retry.ts';
@@ -25,6 +31,28 @@ export function createWorkQueue(pool: Pool): WorkQueue {
         ),
       );
       return result.rows;
+    },
+    loadInput: async (workerId, task) => {
+      const result = await translated(
+        pool.query<TaskInput>(
+          `SELECT node -> 'config' AS config, node -> 'input' AS input, node -> 'retry' AS retry,
+             run_input AS "runInput", outputs, too_large AS "tooLarge"
+           FROM relay.load_task_input($1, $2, $3, $4)`,
+          [task.tenantId, task.taskId, workerId, task.fence],
+        ),
+      );
+      return result.rows[0];
+    },
+    heartbeat: async (workerId, task, leaseMs) => {
+      const result = await translated(
+        pool.query<HeartbeatAnswer>(
+          `SELECT result, lease_ms AS "leaseMs" FROM relay.heartbeat_task($1, $2, $3, $4, $5)`,
+          [task.tenantId, task.taskId, workerId, task.fence, leaseMs],
+        ),
+      );
+      const row = result.rows[0];
+      if (row === undefined) throw new Error('heartbeat_task returned nothing');
+      return row;
     },
     complete: async (workerId, task, completion) => {
       const result = await translated(

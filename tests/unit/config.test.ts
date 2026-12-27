@@ -9,6 +9,7 @@ import {
   loadApiConfig,
   loadMigrateConfig,
   loadServiceConfig,
+  loadWorkerConfig,
   Secret,
   type Env,
 } from '@relay/config';
@@ -85,6 +86,23 @@ test('a secret can come from a mounted file, but not from two places', (t) => {
   assert.deepEqual(problems({ ...fromFile, DB_PASSWORD_FILE: join(directory, 'missing') }), [
     'DB_PASSWORD_FILE cannot be read',
   ]);
+});
+
+test('worker settings have safe defaults, and leave room for a missed heartbeat', () => {
+  assert.partialDeepStrictEqual(loadWorkerConfig(valid), {
+    concurrency: 10,
+    leaseMs: 30_000,
+    heartbeatMs: 10_000,
+    drainMs: 8_000,
+  });
+  const timing = { WORKER_LEASE_MS: '1000', WORKER_HEARTBEAT_MS: '501' };
+  assert.deepEqual(problems({ ...valid, ...timing }, loadWorkerConfig), [
+    'WORKER_HEARTBEAT_MS must be at most half of WORKER_LEASE_MS',
+  ]);
+  assert.deepEqual(
+    problems({ ...valid, ...timing, WORKER_HEARTBEAT_MS: '500' }, loadWorkerConfig),
+    [],
+  );
 });
 
 test('a secret cannot be printed or serialized by accident', () => {

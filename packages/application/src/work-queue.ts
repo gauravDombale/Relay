@@ -1,4 +1,4 @@
-import type { EffectClass, FailureCode, JsonObject } from '@relay/domain';
+import type { EffectClass, FailureCode, JsonObject, RetryPolicy } from '@relay/domain';
 
 /** One attempt that a worker owns until its lease ends. */
 export interface ClaimedTask {
@@ -39,8 +39,29 @@ export type Completion =
 /** STALE means that the attempt lost its task and that nothing was changed. */
 export type CompletionResult = 'ACCEPTED' | 'ALREADY_RECORDED' | 'STALE';
 
+export interface TaskInput {
+  readonly config: JsonObject;
+  /** The input mapping, with its references not yet replaced. */
+  readonly input: JsonObject;
+  readonly retry: RetryPolicy;
+  readonly runInput: JsonObject;
+  /** Outputs of the prerequisites that the mapping refers to, by node ID. */
+  readonly outputs: JsonObject;
+  /** The outputs were left out, because they exceed the limit together. */
+  readonly tooLarge: boolean;
+}
+
+export interface HeartbeatAnswer {
+  /** CANCEL_REQUESTED also extends the lease, so that the worker can report the end. */
+  readonly result: 'EXTENDED' | 'CANCEL_REQUESTED' | 'LOST';
+  readonly leaseMs: number;
+}
+
 /** What a worker may do. Each method is one short transaction. */
 export interface WorkQueue {
   claim(request: ClaimRequest): Promise<readonly ClaimedTask[]>;
+  /** Undefined means that the attempt no longer owns the task. */
+  loadInput(workerId: string, task: ClaimedTask): Promise<TaskInput | undefined>;
+  heartbeat(workerId: string, task: ClaimedTask, leaseMs: number): Promise<HeartbeatAnswer>;
   complete(workerId: string, task: ClaimedTask, completion: Completion): Promise<CompletionResult>;
 }
