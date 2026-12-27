@@ -16,7 +16,6 @@
   "dependencies": {
     "@relay/application": "0.0.0",
     "@relay/config": "0.0.0",
-    "@relay/domain": "0.0.0",
     "@relay/telemetry": "0.0.0",
     "node-pg-migrate": "9.0.1",
     "pg": "8.23.1"
