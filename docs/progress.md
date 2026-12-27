@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 1, foundation. **State:** complete, waiting for the owner's gate approval. Phase 0 was approved on 2026-12-27.
+**Current phase:** 2, domain and secure API. **State:** in progress. Phases 0 and 1 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -73,4 +73,4 @@ Run from a fresh clone of GitHub at commit `d3ecf5d`, on an Apple M2 with 8 GB o
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-After approval: merge `phase-1-foundation` into `main`, then Phase 2, slice 2.1 (graph compiler).
+Phase 2, slice 2.1 (graph compiler).
