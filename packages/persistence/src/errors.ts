@@ -13,14 +13,30 @@ const temporary = new Set([
   '40P01', // deadlock
   '40001', // serialization failure
   '53300', // too many connections
+  '25P03', // idle too long inside a transaction
   '57P01', // shutting down
+  '57P02', // crash of another connection
   '57P03', // starting up
   'ECONNREFUSED',
   'ECONNRESET',
+  'EPIPE',
+  'ETIMEDOUT',
 ]);
 
-/** The driver reports these without a code. */
-const connectionProblem = /^(timeout exceeded when trying to connect|Connection terminated)/;
+/**
+ * The driver reports these without a code. After some of them the transaction may still have
+ * been committed, so a client must repeat a start with the same idempotency key.
+ */
+const connectionProblem = new RegExp(
+  `^(${[
+    'timeout exceeded when trying to connect',
+    'timeout expired',
+    'Query read timeout',
+    'Connection terminated',
+    'Client has encountered a connection error',
+    'Client was closed',
+  ].join('|')})`,
+);
 
 /** Turns expected database errors into application errors. Others pass through unchanged. */
 export function translateError(error: unknown): unknown {

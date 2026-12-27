@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { withTenant } from '@relay/persistence';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createIdentityStore, createPool, withTenant } from '@relay/persistence';
+import { createLogger } from '@relay/telemetry';
 import { assertProblem, field, TestApi, type Answer, type Person } from '../support/api.ts';
 
 const node = (id: string, dependsOn: string[] = [], type = 'demo.extract') => ({
@@ -28,6 +30,11 @@ const diamond = {
 const runTables = ['workflow_runs', 'task_runs', 'task_edges', 'run_events', 'idempotency_keys'];
 const input = { url: 'https://example.test' };
 
+const logger = createLogger({
+  service: 'test',
+  level: 'error',
+  destination: { write: () => undefined },
+});
 let api: TestApi;
 let owner: Person;
 let tenant: string;
@@ -53,6 +60,20 @@ const start = (key: string, body: object = { input }, person = owner): Promise<A
   person.call('POST', `/tenants/${tenant}/workflows/${workflow}/runs`, body, {
     'idempotency-key': key,
   });
+
+/** Starts at the same time. Like a real client, repeats a 503 with the same key. */
+function startTogether(requests: readonly (readonly [string, object?])[]): Promise<Answer[]> {
+  return Promise.all(
+    requests.map(async ([key, body]) => {
+      let answer = await start(key, body);
+      for (let retry = 0; answer.status === 503 && retry < 10; retry += 1) {
+        await delay(200);
+        answer = await start(key, body);
+      }
+      return answer;
+    }),
+  );
+}
 
 async function rows(table: string): Promise<number> {
   const result = await api.database.admin(
@@ -173,7 +194,7 @@ describe('starting a run', () => {
 
 describe('repeating a request', () => {
   it('50 identical requests at once create one run', async () => {
-    const answers = await Promise.all(Array.from({ length: 50 }, () => start('same')));
+    const answers = await startTogether(Array.from({ length: 50 }, () => ['same']));
     assert.deepEqual(statuses(answers), { 202: 50 });
     assert.equal(new Set(answers.map(({ body }) => field(body, 'id'))).size, 1);
     const created = answers.filter(({ headers }) => headers['idempotency-replayed'] === 'false');
@@ -184,7 +205,7 @@ describe('repeating a request', () => {
   });
 
   it('50 different requests at once create 50 runs with exact counters', async () => {
-    const answers = await Promise.all(Array.from({ length: 50 }, (_, i) => start(`key-${i}`)));
+    const answers = await startTogether(Array.from({ length: 50 }, (_, i) => [`key-${i}`]));
     assert.deepEqual(statuses(answers), { 202: 50 });
     assert.equal(await rows('task_runs'), 200);
     assert.deepEqual(await counters(), { open_runs: 50, ready_tasks: 50, active_tasks: 0 });
@@ -196,10 +217,11 @@ describe('repeating a request', () => {
     assertProblem(await start('key', other), 409, 'IDEMPOTENCY_MISMATCH');
     assertProblem(await start('key', { input, version: 1 }), 409, 'IDEMPOTENCY_MISMATCH');
 
-    const race = await Promise.all(
-      Array.from({ length: 10 }, (_, i) =>
-        start('race', { input: { url: i % 2 === 0 ? 'https://a.test' : 'https://b.test' } }),
-      ),
+    const race = await startTogether(
+      Array.from({ length: 10 }, (_, i) => [
+        'race',
+        { input: { url: i % 2 === 0 ? 'https://a.test' : 'https://b.test' } },
+      ]),
     );
     assert.deepEqual(statuses(race), { 202: 5, 409: 5 });
     assert.equal(await rows('workflow_runs'), 2);
@@ -253,7 +275,7 @@ describe('quotas', () => {
   for (const column of ['max_open_runs', 'max_ready_tasks']) {
     it(`${column} is exact when many runs start at once`, async () => {
       await limit(column, 3);
-      const answers = await Promise.all(Array.from({ length: 20 }, (_, i) => start(`key-${i}`)));
+      const answers = await startTogether(Array.from({ length: 20 }, (_, i) => [`key-${i}`]));
       assert.deepEqual(statuses(answers), { 202: 3, 429: 17 });
       const refused = answers.find(({ status }) => status === 429);
       assert.ok(refused);
@@ -314,6 +336,30 @@ describe('when a start fails', () => {
     assertProblem(answer, 503, 'TEMPORARILY_UNAVAILABLE');
     await assertNothingStored();
     assert.equal((await start('key')).status, 202);
+  });
+
+  it('a database that stops answering is a temporary error, not an internal one', async () => {
+    // The driver gives up 2 s after the statement timeout.
+    const config = api.database.config('api', { poolMax: 1, statementTimeoutMs: 100 });
+    const pool = createPool(config, 'relay-frozen', logger);
+    const { container } = api.database;
+    const signal = async (name: string, pid: number) => {
+      const result = await container.exec(['bash', '-c', `kill -${name} ${pid}`]);
+      assert.equal(result.exitCode, 0, result.output);
+    };
+    const backend = await pool.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    const pid = backend.rows[0]?.pid ?? assert.fail();
+    await signal('STOP', pid);
+    try {
+      await assert.rejects(createIdentityStore(pool).tenantsOf(owner.id), {
+        name: 'ApplicationError',
+        code: 'TEMPORARILY_UNAVAILABLE',
+      });
+    } finally {
+      await signal('CONT', pid);
+    }
+    assert.equal((await createIdentityStore(pool).tenantsOf(owner.id)).length, 1);
+    await pool.end();
   });
 
   it('a lock that takes too long is a temporary error, not a hang', async () => {
