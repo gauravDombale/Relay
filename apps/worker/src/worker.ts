@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, WorkQueue } from '@relay/application';
 import type { HandlerRegistry } from '@relay/task-sdk';
-import type { Logger } from '@relay/telemetry';
+import { Metrics, type Logger } from '@relay/telemetry';
 import { runAttempt } from './attempt.ts';
 
 export interface WorkerOptions {
@@ -18,12 +18,15 @@ export interface WorkerOptions {
   /** How long running tasks may continue after `stop`. */
   readonly drainMs: number;
   readonly random?: () => number;
+  readonly metrics?: Metrics;
 }
 
 /** Claims tasks while it has free slots, and runs them. */
 export class Worker {
   readonly #options: WorkerOptions;
   readonly #random: () => number;
+  readonly #claimSeconds: (seconds: number, labels: { readonly result: string }) => void;
+  readonly #countAttempt: (labels: { readonly result: string }) => void;
   readonly #running = new Set<Promise<void>>();
   readonly #abandon = new AbortController();
   #stopping = false;
@@ -33,6 +36,15 @@ export class Worker {
   constructor(options: WorkerOptions) {
     this.#options = options;
     this.#random = options.random ?? Math.random;
+    const metrics = options.metrics ?? new Metrics();
+    this.#claimSeconds = metrics.duration('relay_worker_claim_seconds', 'Time to claim tasks', [
+      'result',
+    ]);
+    this.#countAttempt = metrics.counter('relay_worker_attempts_total', 'Attempts by result', [
+      'result',
+    ]);
+    metrics.gauge('relay_worker_running_tasks', 'Tasks running now', () => this.#running.size);
+    metrics.gauge('relay_worker_slots', 'Tasks that may run at once', () => options.concurrency);
   }
 
   start(): void {
@@ -83,7 +95,14 @@ export class Worker {
   async #claim(slots: number): Promise<number> {
     const { queue, workerId, registry, leaseMs } = this.#options;
     const claimedAt = performance.now();
-    const tasks = await queue.claim({ workerId, handlers: registry.supported, slots, leaseMs });
+    let result = 'failed';
+    let tasks: readonly ClaimedTask[];
+    try {
+      tasks = await queue.claim({ workerId, handlers: registry.supported, slots, leaseMs });
+      result = tasks.length > 0 ? 'claimed' : 'empty';
+    } finally {
+      this.#claimSeconds((performance.now() - claimedAt) / 1_000, { result });
+    }
     for (const task of tasks) this.#execute(task, claimedAt);
     return tasks.length;
   }
@@ -93,7 +112,8 @@ export class Worker {
       ...this.#options,
       shutdown: this.#abandon.signal,
       random: this.#random,
-    }).finally(() => {
+    }).then((result) => {
+      this.#countAttempt({ result });
       this.#running.delete(attempt);
       this.#wake?.();
     });

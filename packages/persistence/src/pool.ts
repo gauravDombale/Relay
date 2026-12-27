@@ -1,6 +1,6 @@
 import pg from 'pg';
 import type { DatabaseConfig } from '@relay/config';
-import type { Logger } from '@relay/telemetry';
+import type { Logger, Metrics } from '@relay/telemetry';
 
 export type Pool = pg.Pool;
 
@@ -44,4 +44,15 @@ export function createPool(config: DatabaseConfig, applicationName: string, logg
     logger.warn({ err: error }, 'idle database connection lost');
   });
   return pool;
+}
+
+/** A growing number of waiting requests means that the pool or the database is too slow. */
+export function observePool(pool: Pool, metrics: Metrics): void {
+  metrics.gauge('relay_database_connections', 'Open connections', () => pool.totalCount);
+  metrics.gauge('relay_database_connections_idle', 'Unused connections', () => pool.idleCount);
+  metrics.gauge(
+    'relay_database_requests_waiting',
+    'Requests that wait for a connection',
+    () => pool.waitingCount,
+  );
 }

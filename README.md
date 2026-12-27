@@ -45,7 +45,7 @@ To sign in through a real OpenID provider instead, start the stack with `npm run
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |
 | `scripts/scan.sh image relay/api:dev` | Scans a built image |
 
-`test:e2e`, `test:chaos`, `test:load` and `demo:seed` are not built yet and fail on purpose.
+`npm run test:load` runs a short load check; see the [results and their limits](docs/performance/phase-3-load.md). `test:e2e`, `test:chaos` and `demo:seed` are not built yet and fail on purpose.
 
 ## Design
 

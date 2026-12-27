@@ -44,10 +44,15 @@ for (const service of services) {
 
 // One test, because each step depends on the state left by the previous one.
 it('readiness follows the database, and SIGTERM stops every process cleanly', async (t) => {
+  const metricsPort = await freePort();
+  const metricsOrigin = `http://127.0.0.1:${metricsPort}`;
   const running = await Promise.all(
     services.map(async (service) => {
       const port = await freePort();
-      const run = startProcess(service, environment(database, service, port));
+      const run = startProcess(service, {
+        ...environment(database, service, port),
+        METRICS_PORT: String(metricsPort),
+      });
       t.after(() => run.child.kill('SIGKILL'));
       return { service, run, url: `http://127.0.0.1:${port}/health` };
     }),
@@ -59,6 +64,24 @@ it('readiness follows the database, and SIGTERM stops every process cleanly', as
   await all('ready', 503); // The schema has not been migrated.
   await migrate(database.config('migrator'), createLogger({ service: 'test', level: 'error' }));
   await all('ready', 200);
+
+  for (const { service, url } of running) {
+    const own = url.replace('/health', '');
+    if (service === 'api') {
+      await fetch(`${own}/api/v1/tenants/3f0c1c1e-0000-4000-8000-000000000000/runs?limit=7`);
+      assert.equal((await fetch(`${own}/metrics`)).status, 404); // Users can reach this port.
+    }
+    const text = await (await fetch(`${service === 'api' ? metricsOrigin : own}/metrics`)).text();
+    assert.match(text, /^relay_database_connections \d+$/m, service);
+    assert.match(text, /^process_cpu_seconds_total/m, service);
+    assert.ok(!text.includes('3f0c1c1e'), 'metrics never contain an ID');
+    const specific = {
+      api: 'relay_api_request_seconds_count{method="GET",route="/api/v1/tenants/:tenantId/runs",status="401"} 1',
+      scheduler: 'relay_scheduler_last_sweep_timestamp_seconds',
+      worker: 'relay_worker_running_tasks 0',
+    }[service];
+    assert.ok(text.includes(specific), text);
+  }
 
   await database.admin('ALTER ROLE relay_api NOLOGIN');
   await database.admin(

@@ -3,7 +3,7 @@ import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from '@fastify/typ
 import { fastify, LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
 import type { AccessService, RunService, WorkflowService } from '@relay/application';
-import type { Logger, ReadinessProbe } from '@relay/telemetry';
+import type { Logger, Metrics, ReadinessProbe } from '@relay/telemetry';
 import { registerAuth, type AuthOptions, type Sessions } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
 import { registerOpenApi } from './openapi.ts';
@@ -23,6 +23,7 @@ export interface ApiOptions extends AuthOptions {
 export interface ServerOptions {
   readonly logger: Logger;
   readonly probe: ReadinessProbe;
+  readonly metrics?: Metrics;
   /** Everything beyond health. Left out only by tests of the server itself. */
   readonly api?: ApiOptions;
   /** Shortened by tests. */
@@ -76,9 +77,20 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
   });
+  const observeRequest = options.metrics?.duration(
+    'relay_api_request_seconds',
+    'Time to answer a request',
+    ['method', 'route', 'status'],
+  );
   app.addHook('onResponse', async (request, reply) => {
-    // Successful health checks run every few seconds and would drown everything else.
     const route = request.routeOptions.url ?? 'unmatched';
+    // The route's pattern, not its URL, so that no ID and no unlimited set of values gets in.
+    observeRequest?.(reply.elapsedTime / 1_000, {
+      method: request.method,
+      route,
+      status: String(reply.statusCode),
+    });
+    // Successful health checks run every few seconds and would drown everything else.
     const level = route.startsWith('/health/') && reply.statusCode < 400 ? 'debug' : 'info';
     request.log[level](
       {

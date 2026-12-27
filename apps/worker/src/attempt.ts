@@ -31,6 +31,10 @@ export interface AttemptOptions {
   readonly random: () => number;
 }
 
+/** ABANDONED and LOST attempts are recovered by the scheduler. */
+export type AttemptResult =
+  'SUCCEEDED' | 'RETRY_WAIT' | 'FAILED' | 'STALE' | 'ABANDONED' | 'LOST' | 'ERROR';
+
 /** Why the handler was told to stop. */
 type StopReason = 'LEASE_ENDED' | 'CANCELLED' | 'SHUTDOWN';
 
@@ -224,14 +228,14 @@ async function whileHeld<T>(
 }
 
 /**
- * Runs one claimed task to its end. Never throws. The returned promise settles only when the
+ * Runs one claimed task to its end, and tells what became of it. Never throws. The returned promise settles only when the
  * handler has really stopped, so a handler that ignores its signal keeps its slot.
  */
 export async function runAttempt(
   task: ClaimedTask,
   claimedAt: number,
   parent: AttemptOptions,
-): Promise<void> {
+): Promise<AttemptResult> {
   const { tenantId, runId, taskId, nodeId, attempt } = task;
   const logger = parent.logger.child({ tenantId, runId, taskId, nodeId, attempt });
   const options = { ...parent, logger };
@@ -242,7 +246,7 @@ export async function runAttempt(
     const loaded = await whileHeld(lease, logger, () => queue.loadInput(workerId, task));
     if (loaded === undefined) {
       logger.warn('the task was lost before it started');
-      return;
+      return 'LOST';
     }
     let completion: Completion;
     try {
@@ -273,13 +277,16 @@ export async function runAttempt(
       // Whether the work happened is unknown here. The scheduler recovers it by effect class.
       // A success that came just after the shutdown signal is known, so it is reported.
       logger.warn({ reason: lease.stopped }, 'attempt abandoned');
-      return;
+      return 'ABANDONED';
     }
     // Repeating this is safe: a second call is answered with ALREADY_RECORDED.
     const result = await whileHeld(lease, logger, () => queue.complete(workerId, task, completion));
     logger.info({ result: result ?? 'LEASE_ENDED', next: completion.next }, 'attempt finished');
+    if (result === undefined) return 'LOST';
+    return result === 'STALE' ? 'STALE' : completion.next;
   } catch (error) {
     logger.error({ err: error }, 'attempt failed inside the worker');
+    return 'ERROR';
   } finally {
     lease.finish();
     await heartbeats;

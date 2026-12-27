@@ -116,7 +116,7 @@ Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Ph
 | 3.4 Worker loop, heartbeat, abort, drain | Done; F3, F6, F7, F10 and the worker's part of F19 are tested |
 | 3.5 Lease sweep, retry promotion, reconciliation | Done; F4, F5 and F9 are tested with real processes, `SIGKILL` and a PostgreSQL crash |
 | 3.6 Run, task, attempt and event queries | Done; pages stay complete while runs start and progress |
-| 3.7 Metrics and a short load check | Next |
+| 3.7 Metrics and a short load check | Done; [results and limits](performance/phase-3-load.md) |
 
 ### Problems the tests found, now fixed
 

@@ -1,6 +1,6 @@
 export { translateError } from './errors.ts';
 export { isDatabaseReady, migrate, requiredMigration } from './migrate.ts';
-export { createPool, type Pool } from './pool.ts';
+export { createPool, observePool, type Pool } from './pool.ts';
 export { TransactionAbortedError, withTransaction, type TransactionClient } from './transaction.ts';
 export { withTenant } from './tenant.ts';
 export { createIdentityStore } from './identity-store.ts';

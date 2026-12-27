@@ -112,6 +112,15 @@ test('the scheduler looks often enough to recover a lost worker within 10 second
   });
 });
 
+test('metrics of the API never share the port that is open to users', () => {
+  const api = { ...valid, PUBLIC_ORIGIN: 'http://localhost:3000', HTTP_PORT: '3000' };
+  assert.equal(loadApiConfig(api).metricsPort, undefined);
+  assert.equal(loadApiConfig({ ...api, METRICS_PORT: '9464' }).metricsPort, 9464);
+  assert.deepEqual(problems({ ...api, METRICS_PORT: '3000' }, loadApiConfig), [
+    'METRICS_PORT must differ from HTTP_PORT, which is open to users',
+  ]);
+});
+
 test('a secret cannot be printed or serialized by accident', () => {
   const secret = new Secret(canary);
   for (const text of [

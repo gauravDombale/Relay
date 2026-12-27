@@ -173,6 +173,8 @@ export interface ApiConfig extends ServiceConfig {
   readonly publicOrigin: string;
   readonly oidc: OidcConfig | undefined;
   readonly devLogin: boolean;
+  /** Private port for metrics. Without it, the API offers none. */
+  readonly metricsPort: number | undefined;
 }
 
 /** Accepts an origin or issuer URL. Plain HTTP is allowed only outside production. */
@@ -207,6 +209,12 @@ export function loadApiConfig(source: Env): ApiConfig {
         clientSecret: env.secret('OIDC_CLIENT_SECRET'),
       }
     : undefined;
+  const metricsPort = env.has('METRICS_PORT')
+    ? env.integer('METRICS_PORT', { fallback: 0, min: 1, max: 65_535 })
+    : undefined;
+  if (metricsPort === base.http.port) {
+    env.problem('METRICS_PORT must differ from HTTP_PORT, which is open to users');
+  }
   env.finish();
-  return { ...base, publicOrigin, oidc, devLogin };
+  return { ...base, publicOrigin, oidc, devLogin, metricsPort };
 }

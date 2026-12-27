@@ -1,6 +1,12 @@
 import { ConfigError, loadSchedulerConfig } from '@relay/config';
-import { createPool, createRecoveryQueue, isDatabaseReady } from '@relay/persistence';
-import { createLogger, createReadiness, runService, startHealthServer } from '@relay/telemetry';
+import { createPool, createRecoveryQueue, isDatabaseReady, observePool } from '@relay/persistence';
+import {
+  createLogger,
+  createReadiness,
+  Metrics,
+  runService,
+  startHealthServer,
+} from '@relay/telemetry';
 import { Scheduler } from './scheduler.ts';
 
 try {
@@ -11,10 +17,18 @@ try {
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     start: async () => {
       const pool = createPool(config.database, 'relay-scheduler', logger);
+      const metrics = new Metrics();
+      metrics.observeProcess();
+      observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
-      const health = await startHealthServer({ ...config.http, probe: readiness.probe });
+      const health = await startHealthServer({ ...config.http, probe: readiness.probe, metrics });
       logger.info({ port: health.port }, 'health endpoint listening');
-      const scheduler = new Scheduler({ ...config, logger, queue: createRecoveryQueue(pool) });
+      const scheduler = new Scheduler({
+        ...config,
+        logger,
+        metrics,
+        queue: createRecoveryQueue(pool),
+      });
       scheduler.start();
       return {
         stop: async () => {

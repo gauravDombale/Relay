@@ -145,7 +145,7 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
 | `workflow_schedules (next_fire_at) WHERE enabled` | Due schedules |
 
-Heartbeats change `lease_expires_at`, which is indexed, so they cannot use heap-only updates. This is acceptable because short tasks finish before their first heartbeat. Phase 3 will measure it.
+Heartbeats change `lease_expires_at`, which is indexed, so they cannot use heap-only updates. This is acceptable because short tasks finish before their first heartbeat. Measured in Phase 3: 0.34 ms and 436 bytes of write-ahead log per heartbeat ([load check](performance/phase-3-load.md)).
 
 ## 4. Transactions
 

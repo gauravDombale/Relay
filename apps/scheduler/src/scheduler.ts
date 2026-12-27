@@ -6,7 +6,7 @@ import {
   type RecoveryQueue,
 } from '@relay/application';
 import { decideRetry } from '@relay/domain';
-import type { Logger } from '@relay/telemetry';
+import { Metrics, type Labels, type Logger } from '@relay/telemetry';
 
 export interface SchedulerOptions {
   readonly queue: RecoveryQueue;
@@ -16,6 +16,7 @@ export interface SchedulerOptions {
   /** Pause between checking all counters. */
   readonly reconcileMs: number;
   readonly random?: () => number;
+  readonly metrics?: Metrics;
 }
 
 const batch = 100;
@@ -42,11 +43,40 @@ export class Scheduler {
   readonly #options: SchedulerOptions;
   readonly #random: () => number;
   readonly #stopping = new AbortController();
+  readonly #passSeconds: (seconds: number, labels: Labels) => void;
+  readonly #countRecovered: (labels: Labels) => void;
+  readonly #countReleased: (labels: Labels, by: number) => void;
+  readonly #countInconsistency: (labels: Labels) => void;
+  #lastSweepAt = 0;
   #loops: Promise<unknown> | undefined;
 
   constructor(options: SchedulerOptions) {
     this.#options = options;
     this.#random = options.random ?? Math.random;
+    const metrics = options.metrics ?? new Metrics();
+    this.#passSeconds = metrics.duration('relay_scheduler_pass_seconds', 'Time for one pass', [
+      'pass',
+      'result',
+    ]);
+    this.#countRecovered = metrics.counter(
+      'relay_scheduler_recovered_attempts_total',
+      'Attempts ended because their lease expired',
+      ['code'],
+    );
+    this.#countReleased = metrics.counter(
+      'relay_scheduler_released_retries_total',
+      'Retries made ready',
+    );
+    this.#countInconsistency = metrics.counter(
+      'relay_scheduler_inconsistencies_total',
+      'Problems found by reconciliation. Anything above 0 is a bug',
+      ['problem'],
+    );
+    metrics.gauge(
+      'relay_scheduler_last_sweep_timestamp_seconds',
+      'When the last complete sweep ended. An old value means that recovery has stopped',
+      () => this.#lastSweepAt,
+    );
   }
 
   start(): void {
@@ -66,11 +96,16 @@ export class Scheduler {
   async #repeat(name: string, pauseMs: number, pass: () => Promise<void>): Promise<void> {
     const { signal } = this.#stopping;
     while (!signal.aborted) {
+      const startedAt = performance.now();
+      let result = 'failed';
       try {
         await pass();
+        result = 'succeeded';
+        if (name === 'sweep') this.#lastSweepAt = Date.now() / 1_000;
       } catch (error) {
         this.#options.logger.warn({ err: error, pass: name }, 'pass failed; it will be repeated');
       }
+      this.#passSeconds((performance.now() - startedAt) / 1_000, { pass: name, result });
       await delay(pauseMs, undefined, { signal }).catch(() => undefined);
     }
   }
@@ -96,6 +131,7 @@ export class Scheduler {
       try {
         const recovery = recoveryFor(lease, this.#random);
         if (await queue.settleExpired(lease, recovery)) {
+          this.#countRecovered({ code: recovery.error.code });
           log.warn({ next: recovery.next, code: recovery.error.code }, 'attempt recovered');
         }
       } catch (error) {
@@ -111,7 +147,9 @@ export class Scheduler {
       if (this.#stopping.signal.aborted) return;
       try {
         const promoted = await queue.promoteRetries(tenantId, batch);
-        if (promoted > 0) logger.info({ tenantId, promoted }, 'retries are ready');
+        if (promoted === 0) continue;
+        this.#countReleased({}, promoted);
+        logger.info({ tenantId, promoted }, 'retries are ready');
       } catch (error) {
         logger.error({ err: error, tenantId }, 'cannot release retries');
       }
@@ -128,6 +166,7 @@ export class Scheduler {
         if (this.#stopping.signal.aborted) return;
         try {
           for (const found of await queue.findInconsistencies(tenantId)) {
+            this.#countInconsistency({ problem: found.problem });
             logger.error({ tenantId, ...found }, 'inconsistent state found');
           }
         } catch (error) {

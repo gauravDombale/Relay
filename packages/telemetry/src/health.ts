@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Metrics } from './metrics.ts';
 
 export type CheckResult = 'ok' | 'failed';
 export interface Readiness {
@@ -39,11 +40,12 @@ export interface HealthServer {
   close(): Promise<void>;
 }
 
-/** Minimal health endpoint for processes that have no public API. */
+/** Health and metrics for operators. It has no authentication, so it must stay private. */
 export async function startHealthServer(options: {
   readonly host: string;
   readonly port: number;
   readonly probe: ReadinessProbe;
+  readonly metrics?: Metrics;
 }): Promise<HealthServer> {
   const server: Server = createServer(
     { requestTimeout: 5_000, headersTimeout: 5_000, connectionsCheckingInterval: 1_000 },
@@ -63,6 +65,20 @@ export async function startHealthServer(options: {
             checks: result.checks,
           });
         });
+      } else if (req.url === '/metrics' && options.metrics !== undefined) {
+        const { metrics } = options;
+        metrics.render().then(
+          (text) => {
+            res.writeHead(200, {
+              'content-type': metrics.contentType,
+              'cache-control': 'no-store',
+            });
+            res.end(text);
+          },
+          () => {
+            send(500, { status: 'unavailable' });
+          },
+        );
       } else {
         send(404, { status: 'not found' });
       }

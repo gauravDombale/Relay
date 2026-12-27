@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigError, loadWorkerConfig } from '@relay/config';
-import { createPool, createWorkQueue, isDatabaseReady } from '@relay/persistence';
+import { createPool, createWorkQueue, isDatabaseReady, observePool } from '@relay/persistence';
 import { createRegistry } from '@relay/task-sdk';
-import { createLogger, createReadiness, runService, startHealthServer } from '@relay/telemetry';
+import {
+  createLogger,
+  createReadiness,
+  Metrics,
+  runService,
+  startHealthServer,
+} from '@relay/telemetry';
 import { demoHandlers } from './handlers/demo.ts';
 import { Worker } from './worker.ts';
 
@@ -20,13 +26,17 @@ try {
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     start: async () => {
       const pool = createPool(config.database, 'relay-worker', logger);
+      const metrics = new Metrics();
+      metrics.observeProcess();
+      observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
-      const health = await startHealthServer({ ...config.http, probe: readiness.probe });
+      const health = await startHealthServer({ ...config.http, probe: readiness.probe, metrics });
       logger.info({ port: health.port }, 'health endpoint listening');
       const worker = new Worker({
         ...config,
         workerId,
         logger,
+        metrics,
         queue: createWorkQueue(pool),
         registry: createRegistry(demoHandlers),
       });
