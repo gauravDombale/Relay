@@ -53,6 +53,7 @@ Each phase ends at its gate in the [specification](specification.md). Each item 
 | 4.6 | Run and task-type concurrency, fairness, backpressure |
 | 4.7 | Schedules, DST and misfires; **added** overlap policy |
 | 4.8 | **Added:** run timeout |
+| 4.9 | **Added:** read-only list of a tenant's failed tasks, the "dead-task view" of the specification |
 | 5.2 | Workflow editor, graph view, versions, start form |
 | 5.3 | Live events with replay |
 | 5.4 | Controls, schedules, members, tokens, audit |

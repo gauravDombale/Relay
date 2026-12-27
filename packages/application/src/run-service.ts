@@ -11,6 +11,7 @@ import { authorized, type Operation, type RequestContext } from './guard.ts';
 import { rolesWith } from './identity.ts';
 import { toPage, type Page, type PageRequest } from './pagination.ts';
 import type {
+  ControlledRun,
   Run,
   RunEvent,
   RunSummary,
@@ -102,6 +103,31 @@ export class RunService {
       requestHash,
       versionId: found.version.id,
       input: checkInput(found.version, input),
+    });
+  }
+
+  /**
+   * Starts no further tasks and asks running ones to stop. The run ends when they have ended.
+   * Effects that already happened outside are not undone.
+   */
+  async cancel(context: RequestContext, runId: string, reason?: string): Promise<ControlledRun> {
+    const operation: Operation = {
+      permission: 'run:write',
+      action: 'run.cancel',
+      resourceType: 'run',
+      resourceId: runId,
+    };
+    await authorized(this.#stores, context, operation, async (store) => {
+      if (!(await store.hasRun(runId))) throw notFound('The run');
+    });
+    return this.#stores.controlRun({
+      tenantId: context.tenantId,
+      actor: context.identity,
+      allowedRoles: rolesWith('run:write'),
+      requestId: context.requestId,
+      runId,
+      control: 'cancel',
+      reason,
     });
   }
 

@@ -117,7 +117,7 @@ describe('SQL and TypeScript agree about tasks', () => {
     { id: 'last', dependsOn: ['task'] },
   ];
   type Operation = (run: string) => Promise<void>;
-  const operations: Partial<Record<TaskEvent, Operation>> = {
+  const operations: Record<TaskEvent, Operation> = {
     CLAIM: async () => {
       await engine.claim(worker);
     },
@@ -131,21 +131,20 @@ describe('SQL and TypeScript agree about tasks', () => {
     RETRY_DUE: async () => {
       await createRecoveryQueue(engine.schedulerPool).promoteRetries(tenant.id, 100);
     },
+    CANCEL_PENDING: async (run) => {
+      assert.equal((await engine.cancel(tenant, run)).status, 200);
+    },
     PARENTS_SUCCEEDED: (run) => complete(run, 'parent', completions.SUCCEED),
     PARENT_DID_NOT_SUCCEED: (run) => complete(run, 'parent', completions.FAIL_FINAL),
   };
-  /** Events whose SQL does not exist yet, with the slice that adds it. */
-  const planned: Partial<Record<TaskEvent, string>> = { CANCEL_PENDING: '4.2' };
 
-  it('every event is either tested or planned', () => {
-    const covered = [...Object.keys(operations), ...Object.keys(planned)];
-    assert.deepEqual(covered.sort(), [...taskEvents].sort());
+  it('every event is tested', () => {
+    assert.deepEqual(Object.keys(operations).sort(), [...taskEvents].sort());
   });
 
   for (const state of taskStates) {
     for (const event of taskEvents) {
       const operation = operations[event];
-      if (operation === undefined) continue;
       it(`${state} + ${event} -> ${nextTaskState(state, event) ?? 'no change'}`, async () => {
         const [run] = await engine.runs(tenant, nodes);
         assert.ok(run);
@@ -173,9 +172,13 @@ describe('SQL and TypeScript agree about runs', () => {
     ALL_TASKS_SUCCEEDED: settle(completions.SUCCEED),
     ALL_TASKS_SETTLED_WITH_FAILURE: settle(completions.FAIL_FINAL),
     ACTIVE_TASKS_SETTLED: settle(completions.SUCCEED),
+    CANCEL: async (run) => {
+      await forceTask(run, 'a', 'RUNNING');
+      return () => engine.cancel(tenant, run);
+    },
   };
+  /** Events whose SQL does not exist yet, with the slice that adds it. */
   const planned: Partial<Record<RunEvent, string>> = {
-    CANCEL: '4.2',
     PAUSE: '4.4',
     RESUME_STARTED: '4.4',
     RESUME_UNSTARTED: '4.4',
@@ -191,7 +194,7 @@ describe('SQL and TypeScript agree about runs', () => {
       const operation = operations[event];
       // The same completion is a different event in a run that is being cancelled.
       const cancelling = event === 'ACTIVE_TASKS_SETTLED';
-      const settles = event !== 'TASK_CLAIMED';
+      const settles = event !== 'TASK_CLAIMED' && event !== 'CANCEL';
       if (operation === undefined || (settles && cancelling !== (state === 'CANCELLING'))) continue;
       it(`${state} + ${event} -> ${nextRunState(state, event) ?? 'no change'}`, async () => {
         const [run] = await engine.runs(tenant, [{ id: 'a' }]);

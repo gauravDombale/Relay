@@ -60,6 +60,10 @@ export function translateError(error: unknown): unknown {
       );
     case 'RL003':
       return new ApplicationError('FORBIDDEN', 'You do not have permission to do this');
+    case 'RL006':
+      return new ApplicationError('NOT_FOUND', 'The run was not found');
+    case 'RL007':
+      return new ApplicationError('INVALID_TRANSITION', 'The run has already ended');
     case '23503':
       return new ApplicationError('NOT_FOUND', 'A referenced item was not found');
     default:

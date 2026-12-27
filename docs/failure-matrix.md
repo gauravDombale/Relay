@@ -1,6 +1,6 @@
 # Demo workflow and failure matrix
 
-Status: F1 to F12 are covered by automated tests that run in CI. Search the tests for the number, for example `(F5)`. The rest is expected behaviour, not yet tested. Evidence for each phase is in [progress](progress.md).
+Status: F1 to F13 are covered by automated tests that run in CI. Search the tests for the number, for example `(F5)`. The rest is expected behaviour, not yet tested. Evidence for each phase is in [progress](progress.md).
 
 ## Demo workflow
 

@@ -5,7 +5,7 @@ import type { ClaimedTask, WorkQueue } from '@relay/application';
 import { createPool, createWorkQueue, type Pool } from '@relay/persistence';
 import { createLogger } from '@relay/telemetry';
 import { demoHandlers } from '@relay/worker/handlers';
-import { field, TestApi, type Person } from './api.ts';
+import { field, TestApi, type Answer, type Person } from './api.ts';
 
 export interface TestNode {
   readonly id: string;
@@ -166,6 +166,11 @@ export class TestEngine {
       runs.push(field(started.body, 'id'));
     }
     return runs;
+  }
+
+  /** Cancels a run through the API, as the tenant's owner. */
+  cancel(tenant: TestTenant, run: string, body: object = {}): Promise<Answer> {
+    return tenant.owner.call('POST', `/tenants/${tenant.id}/runs/${run}/cancel`, body);
   }
 
   /** Hides work left by earlier tests, so that claims return only new tasks. */

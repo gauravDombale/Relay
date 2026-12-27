@@ -214,6 +214,20 @@ export const StartedRun = Type.Object(
   strict,
 );
 export const RunParams = Type.Object({ tenantId: Uuid, runId: Uuid }, strict);
+export const CancelRun = Type.Object(
+  {
+    reason: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 200,
+        pattern: '^[^\\u0000-\\u001f]*$',
+        description: 'Shown to everyone who can see the run',
+      }),
+    ),
+  },
+  strict,
+);
+export const ControlledRun = Type.Object({ id: Uuid, status: RunStatus }, strict);
 const runFields = {
   id: Uuid,
   workflowId: Uuid,

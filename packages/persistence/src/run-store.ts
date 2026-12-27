@@ -1,4 +1,6 @@
 import type {
+  ControlledRun,
+  ControlRunCommand,
   Run,
   RunEvent,
   RunStore,
@@ -140,4 +142,26 @@ export async function startRun(pool: Pool, command: StartRunCommand): Promise<St
   const run = result.rows[0];
   if (run === undefined) throw new Error('start_run returned nothing');
   return run;
+}
+
+/** One statement, for the same reason. */
+export async function controlRun(pool: Pool, command: ControlRunCommand): Promise<ControlledRun> {
+  const result = await retryConflicts(() =>
+    pool.query<{ status: string }>(
+      'SELECT relay.control_run($1, $2, $3, $4, $5, $6, $7, $8) AS status',
+      [
+        command.tenantId,
+        command.actor.kind,
+        command.actor.id,
+        command.allowedRoles,
+        command.requestId,
+        command.runId,
+        command.control,
+        command.reason ?? null,
+      ],
+    ),
+  );
+  const row = result.rows[0];
+  if (row === undefined) throw new Error('control_run returned nothing');
+  return { id: command.runId, status: row.status };
 }

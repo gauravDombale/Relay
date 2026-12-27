@@ -160,7 +160,7 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `heartbeat_task` | worker | one task only |
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
-| `control_run` | api | tenant, run, tasks by id (rerun uses `start_run`) |
+| `control_run`, which calls `cancel_run` | api | tenant, run, tasks by id (pause and resume follow in slice 4.4; rerun uses `start_run`) |
 | `settle_expired`, `promote_retries`, later `expire_runs` | scheduler | one tenant: tenant, runs by id, tasks by id |
 | `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
 | `fire_schedule` | scheduler | schedule, tenant, new rows |
@@ -195,6 +195,16 @@ When a worker shuts down, it stops claiming and lets tasks finish for 80% of the
 5. Success: store the output, decrement `pending_parents` on the children, and ready those that reach 0.
 6. Failure: `RETRY_WAIT` if retryable with attempts left. Otherwise `FAILED`, then skip all blocked descendants.
 7. Append events, update counters, and finish the run when `unfinished = 0`.
+
+### `control_run(tenant, actor, roles, request, run, control, reason)`
+
+It has the API's own rights: it checks the caller's access again, applies the control and writes the audit entry. The change itself is in `cancel_run`, which has the engine's rights and therefore refuses any tenant except the one the transaction is limited to.
+
+1. Lock tenant, then run. If it is already `CANCELLING` or `CANCELLED`, return the status and change nothing. If it ended in another way, answer 409 `INVALID_TRANSITION`.
+2. Lock the `BLOCKED`, `READY` and `RETRY_WAIT` tasks by ID and make them `CANCELLED`.
+3. Append the events and update the counters. If nothing is running, the run is `CANCELLED` at once. Otherwise `complete_task` or `settle_expired` ends it with the last attempt.
+
+A handler that stops because of the cancel is stored with the code `CANCELLED`. If its effect cannot be repeated and may have happened, the code is `REVIEW_REQUIRED`.
 
 ### Retry policy
 
@@ -343,7 +353,7 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
 | GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |
 | GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
-| POST `/runs/:id/cancel` | editor | Idempotent | R1 |
+| POST `/runs/:id/cancel` | editor | Idempotent; optional `reason`; answers 200 with the status | R1 |
 | POST `/runs/:id/pause`, `/resume`, `/rerun` | editor | `rerun` needs `Idempotency-Key` | R2 |
 | GET `/runs/:id/events/stream` | viewer | SSE | R2 |
 | `/schedules` CRUD, enable, disable | admin | | R2 |

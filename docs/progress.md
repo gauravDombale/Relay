@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** slice 4.1 is done, slice 4.2 is next. Phases 0 to 3 were approved on 2026-12-27.
+**Current phase:** 4, reliability and controls. **State:** slices 4.1 and 4.2 are done, slice 4.3 is next. Phases 0 to 3 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -154,7 +154,7 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 - Problems found by reconciliation are logged and counted. Alerts arrive in Phase 6, and repair is manual.
 - A forward jump of the database clock ends leases early. This happened once, after the laptop had slept. Work is then repeated and the old results are rejected, so nothing is corrupted, but an uncertain `NON_IDEMPOTENT` task goes to review. Database servers need a steadily synchronized clock.
 - The handlers are demonstrations without external effects. The provider that proves deduplication arrives in slice 4.3.
-- A run cannot be cancelled yet, and its deadline is stored but not enforced.
+- A run cannot be cancelled yet, and its deadline is stored but not enforced. (Cancel was added in slice 4.2.)
 
 **Phase 3 gate: approved.** The notes above describe the state at that gate.
 
@@ -163,6 +163,7 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 | Slice | State |
 |---|---|
 | 4.1 Retry classification, backoff, exhaustion, skipping | Done; F11 and F12 are tested |
+| 4.2 Cancel | Done; F13 is tested |
 
 ### Slice 4.1, 2026-12-27
 
@@ -175,12 +176,24 @@ The behaviour was already built in Phase 3, so this slice added the missing proo
 
 Checks: 92 unit, 7 contract and 266 integration tests; all pass, none skipped.
 
-## Open decisions
+### Slice 4.2, 2026-12-27
 
-- **Failed-task view.** Phase 4 of the [specification](specification.md) asks for a "dead-task view", but no backlog slice contains it and the API design has no route for it. Proposal: a read-only list of a tenant's `FAILED` tasks, as its own R2 slice. Failed tasks are already visible in each run.
+- `POST /runs/:id/cancel` gives up everything that has not started, in one transaction, and asks running tasks to stop. Repeating it changes nothing. A run that succeeded or failed answers 409.
+- **F13:** each order of cancel against claim and completion is forced by queueing both calls behind the tenant's lock. A further test cancels 24 runs while 4 workers claim, retry and complete.
+- The SQL and domain tables now also agree about cancelling.
+- 6 of 6 deliberate mistakes were caught.
+- Found and fixed: a handler stopped by a cancel would have been stored as an unexpected failure, and a cancel without a body was refused.
+
+Checks: 92 unit, 7 contract and 302 integration tests; all pass, none skipped. The first full run failed: the readiness check still accepted a database without the new migration. That is fixed.
+
+**Limits:** a worker notices a cancel at its next heartbeat, so after up to about 10 s. Effects that already happened are not undone. If a task succeeds after the cancel, its result is discarded, so the task shows `CANCELLED` although its effect happened.
+
+### Decision
+
+The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.2: cancel a run (F13).
+Slice 4.3: fake idempotent provider and `REVIEW_REQUIRED` (F14, F15).
