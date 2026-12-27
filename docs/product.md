@@ -1,6 +1,6 @@
 # Product requirements
 
-Status: **Approved 2026-12-27.** Nothing described here is implemented. The name Relay was confirmed on 2026-12-27.
+Status: **Approved 2026-12-27.** See [progress](progress.md) for what is built. The name Relay was confirmed on 2026-12-27.
 
 ## Purpose
 

@@ -1,6 +1,6 @@
 # Threat model
 
-Status: **Approved 2026-12-27.** Controls are planned, not implemented. Review again at the Phase 2, 4 and 6 gates.
+Status: **Approved 2026-12-27.** Controls marked Phase 1 or 2 are implemented and tested; the rest are planned. Reviewed at the Phase 2 gate; review again at the Phase 4 and 6 gates.
 
 ## Assets
 
@@ -45,7 +45,7 @@ flowchart LR
 
 ## Abuse cases
 
-1. An editor sends another tenant's workflow ID in their own tenant's URL. Expected: 404 and an audit entry.
+1. An editor sends another tenant's workflow ID in their own tenant's URL. Expected: 404 and a request log entry. There is no audit entry, because Relay cannot tell a foreign ID from one that never existed without looking outside the tenant.
 2. A client reuses an idempotency key with a different body. Expected: 409 and no new run.
 3. A tenant creates thousands of paused runs to slow claims for others. Expected: paused tasks are outside the ready index, and open runs are capped.
 4. A handler returns text designed to look like instructions or markup. Expected: treated as data only.
@@ -54,6 +54,8 @@ flowchart LR
 
 | Risk | Why it remains |
 |---|---|
+| Unlimited sign-in attempts and requests | Rate limits are planned for Phase 6. Relay is for local use only until then |
+| Stored definitions and versions have no total limit per tenant | Each is at most 1 MiB. The total (`max_stored_bytes`) is enforced from slice 4.6 |
 | A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
 | Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |
 | Database administrators can read payloads | No per-tenant encryption in v1 |

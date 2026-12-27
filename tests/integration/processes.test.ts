@@ -52,6 +52,7 @@ function environment(service: Service, port: number): NodeJS.ProcessEnv {
     DB_PORT: String(config.port),
     DB_TLS: 'disable',
     DB_PASSWORD: config.password.reveal(),
+    ...(service === 'api' && { PUBLIC_ORIGIN: `http://127.0.0.1:${port}` }),
   };
 }
 

@@ -17,6 +17,15 @@
     },
     {
       "path": "../../packages/persistence"
+    },
+    {
+      "path": "../../packages/application"
+    },
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/domain"
     }
   ]
 }

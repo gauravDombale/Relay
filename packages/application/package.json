@@ -1,0 +1,20 @@
+{
+  "name": "@relay/application",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@relay/contracts": "0.0.0",
+    "@relay/domain": "0.0.0",
+    "canonicalize": "5.1.0"
+  }
+}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -54,9 +54,9 @@ describe('migrations', () => {
       migrate(database.config('migrator'), logger),
       migrate(database.config('migrator'), logger),
     ]);
-    assert.deepEqual(results.map((names) => names.length).sort(), [0, 1]);
-    assert.deepEqual(results.flat(), [requiredMigration]);
-    assert.equal(await count('schema_migrations'), 1);
+    assert.ok(results.some((names) => names.length === 0));
+    assert.equal(results.flat().at(-1), requiredMigration);
+    assert.equal(await count('schema_migrations'), results.flat().length);
   });
 
   it('make the database ready for every runtime role', async () => {
@@ -72,22 +72,22 @@ describe('migrations', () => {
     t.after(() => {
       rmSync(directory, { recursive: true });
     });
-    const foundation = `${requiredMigration}.sql`;
-    copyFileSync(join('packages/persistence/migrations', foundation), join(directory, foundation));
-    writeFileSync(join(directory, '0002_good.sql'), 'CREATE TABLE relay.first (id int);');
+    cpSync('packages/persistence/migrations', directory, { recursive: true });
+    writeFileSync(join(directory, '9998_good.sql'), 'CREATE TABLE relay.first (id int);');
     writeFileSync(
-      join(directory, '0003_bad.sql'),
+      join(directory, '9999_bad.sql'),
       'CREATE TABLE relay.second (id int); SELECT 1 / 0;',
     );
+    const before = await count('schema_migrations');
     await assert.rejects(
       migrate(database.config('migrator'), logger, directory),
       /division by zero/,
     );
-    const tables = await database.admin(
-      "SELECT tablename FROM pg_tables WHERE schemaname = 'relay' ORDER BY 1",
+    const left = await database.admin(
+      "SELECT 1 FROM pg_tables WHERE schemaname = 'relay' AND tablename IN ('first', 'second')",
     );
-    assert.deepEqual(tables.rows, [{ tablename: 'schema_migrations' }]);
-    assert.equal(await count('schema_migrations'), 1);
+    assert.equal(left.rowCount, 0);
+    assert.equal(await count('schema_migrations'), before);
   });
 });
 

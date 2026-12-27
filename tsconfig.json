@@ -1,12 +1,35 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/config" },
-    { "path": "packages/telemetry" },
-    { "path": "packages/persistence" },
-    { "path": "packages/test-support" },
-    { "path": "apps/api" },
-    { "path": "apps/scheduler" },
-    { "path": "apps/worker" }
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/application"
+    },
+    {
+      "path": "packages/config"
+    },
+    {
+      "path": "packages/telemetry"
+    },
+    {
+      "path": "packages/persistence"
+    },
+    {
+      "path": "packages/test-support"
+    },
+    {
+      "path": "apps/api"
+    },
+    {
+      "path": "apps/scheduler"
+    },
+    {
+      "path": "apps/worker"
+    }
   ]
 }

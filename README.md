@@ -4,7 +4,7 @@
 
 A multi-tenant workflow engine built on TypeScript and PostgreSQL. It is designed to run versioned task graphs on distributed workers and to recover when they fail.
 
-**Status: Phase 1 of 9, foundation.** The processes start, connect to the database, report health and stop cleanly. **They do not run workflows yet.** See [progress](docs/progress.md).
+**Status: Phase 2 of 9, secure API.** You can sign in, create tenants, draft and publish workflows, and start runs. **Nothing executes the runs yet:** workers arrive in Phase 3, so a started run stays `QUEUED`. See [progress](docs/progress.md).
 
 ## Run it locally
 
@@ -20,6 +20,20 @@ npm run dev:down    # stops everything and keeps the data
 `dev:up` creates random passwords in `infra/.secrets/`, which Git ignores. To change the port or the number of workers, copy `.env.example` to `.env`.
 
 The database keeps its original passwords. If you delete `infra/.secrets/`, also run `npm run dev:reset -- --yes`, which **deletes the local database**.
+
+## Try the API
+
+The local stack has a development login without a password. It is refused in production.
+
+```sh
+api=http://localhost:3000
+curl -c /tmp/relay-cookies -H 'content-type: application/json' -d '{"name":"demo"}' $api/auth/dev-login
+curl -b /tmp/relay-cookies $api/api/v1/me      # shows your csrfToken, which every change needs
+```
+
+Send the token as `x-csrf-token` with `POST`, `PUT`, `PATCH` and `DELETE`. All routes are in [docs/api/openapi.json](docs/api/openapi.json).
+
+To sign in through a real OpenID provider instead, start the stack with `npm run dev:up:keycloak` and open `http://localhost:3000/auth/login`. The user is `demo`, and the password is in `infra/.secrets/keycloak_demo_password`. `npm run test:sign-in` checks the whole flow. Keycloak needs about 768 MB more memory.
 
 ## Check it
 

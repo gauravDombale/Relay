@@ -80,12 +80,19 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/Dockerfile
-      args: { WORKSPACE: apps/api }
+      args: { WORKSPACE: apps/api, INCLUDE_DEV_LOGIN: 'yes' }
     image: relay/api:dev
     environment:
       <<: *environment
       DB_PASSWORD_FILE: /run/secrets/relay_api_password
-    secrets: [relay_api_password]
+      PUBLIC_ORIGIN: http://localhost:${RELAY_API_PORT:-3000}
+      # Passwordless, so the port is published on this computer only.
+      DEV_LOGIN: enabled
+      # Set by `npm run dev:up:keycloak`. Without it, only the development login works.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: relay
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_password
+    secrets: [relay_api_password, oidc_client_password]
     healthcheck: *healthcheck
     networks: [private, edge]
     ports: ['127.0.0.1:${RELAY_API_PORT:-3000}:3000']
@@ -117,6 +124,38 @@ services:
     secrets: [relay_worker_password]
     healthcheck: *healthcheck
 
+  # Optional: a real OpenID provider for local use. It needs up to 768 MB of memory.
+  keycloak:
+    profiles: [auth]
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    init: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 768m
+    pids_limit: 300
+    entrypoint: [/bin/bash, /relay/start.sh]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      # The same address must work in the browser and inside the API container.
+      KC_HOSTNAME: http://keycloak.localhost:8080
+      KC_HEALTH_ENABLED: 'true'
+      RELAY_ORIGIN: http://localhost:${RELAY_API_PORT:-3000}
+    secrets: [keycloak_admin_password, keycloak_demo_password, oidc_client_password]
+    volumes:
+      - ./docker/keycloak/start.sh:/relay/start.sh:ro
+      - ./docker/keycloak/healthy.sh:/relay/healthy.sh:ro
+      - ./docker/keycloak/relay-realm.json:/opt/keycloak/data/import/relay-realm.json:ro
+    networks:
+      edge: { aliases: [keycloak.localhost] }
+    ports: ['127.0.0.1:8080:8080']
+    healthcheck:
+      test: [CMD, /bin/bash, /relay/healthy.sh]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 60s
+      start_interval: 2s
+
 networks:
   # No route to the internet or the host.
   private: { internal: true }
@@ -131,3 +170,6 @@ secrets:
   relay_api_password: { file: .secrets/relay_api_password }
   relay_scheduler_password: { file: .secrets/relay_scheduler_password }
   relay_worker_password: { file: .secrets/relay_worker_password }
+  oidc_client_password: { file: .secrets/oidc_client_password }
+  keycloak_admin_password: { file: .secrets/keycloak_admin_password }
+  keycloak_demo_password: { file: .secrets/keycloak_demo_password }

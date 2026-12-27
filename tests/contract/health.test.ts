@@ -6,14 +6,14 @@ import { createLogger, type Readiness } from '@relay/telemetry';
 
 const canary = 'canary-90cc12';
 
-function setup(readiness: Readiness = { ready: true, checks: { database: 'ok' } }) {
+async function setup(readiness: Readiness = { ready: true, checks: { database: 'ok' } }) {
   const lines: string[] = [];
   const logger = createLogger({
     service: 'api',
     level: 'debug',
     destination: { write: (line: string) => void lines.push(line) },
   });
-  const app = buildServer({
+  const app = await buildServer({
     logger,
     probe: () => Promise.resolve(readiness),
     requestTimeoutMs: 500,
@@ -22,7 +22,7 @@ function setup(readiness: Readiness = { ready: true, checks: { database: 'ok' } 
 }
 
 test('health endpoints follow their contract', async () => {
-  const { app } = setup();
+  const { app } = await setup();
   const live = await app.inject('/health/live');
   assert.equal(live.statusCode, 200);
   assert.deepEqual(live.json(), { status: 'live' });
@@ -30,7 +30,7 @@ test('health endpoints follow their contract', async () => {
   assert.equal(ready.statusCode, 200);
   assert.deepEqual(ready.json(), { status: 'ready', checks: { database: 'ok' } });
 
-  const down = setup({ ready: false, checks: { database: 'failed' } }).app;
+  const { app: down } = await setup({ ready: false, checks: { database: 'failed' } });
   const unavailable = await down.inject('/health/ready');
   assert.equal(unavailable.statusCode, 503);
   assert.deepEqual(unavailable.json(), { status: 'unavailable', checks: { database: 'failed' } });
@@ -38,7 +38,7 @@ test('health endpoints follow their contract', async () => {
 });
 
 test('errors are Problem Details with a stable code and the request ID', async () => {
-  const { app } = setup();
+  const { app } = await setup();
   app.post('/echo', () => ({}));
   const cases = [
     { response: await app.inject('/missing'), status: 404, code: 'NOT_FOUND' },
@@ -83,7 +83,7 @@ test('errors are Problem Details with a stable code and the request ID', async (
 });
 
 test('an internal error reveals nothing to the client or the log', async () => {
-  const { app, lines } = setup();
+  const { app, lines } = await setup();
   app.get('/fail', () => {
     throw new Error(`cannot reach postgres://relay:${canary}@db/relay`);
   });
@@ -96,7 +96,7 @@ test('an internal error reveals nothing to the client or the log', async () => {
 });
 
 test('request logs carry the request ID and route, never the query string', async () => {
-  const { app, lines } = setup();
+  const { app, lines } = await setup();
   await app.inject({
     url: `/missing?code=${canary}`,
     headers: { 'x-request-id': 'client-id-1234', authorization: `Bearer ${canary}` },
@@ -109,7 +109,7 @@ test('request logs carry the request ID and route, never the query string', asyn
 });
 
 test('an unsafe request ID from the client is replaced', async () => {
-  const { app } = setup();
+  const { app } = await setup();
   for (const value of ['short', 'x'.repeat(65), 'bad value here', 'a;b=c-12345']) {
     const response = await app.inject({ url: '/health/live', headers: { 'x-request-id': value } });
     assert.match(String(response.headers['x-request-id']), /^[0-9a-f-]{36}$/);
@@ -117,7 +117,7 @@ test('an unsafe request ID from the client is replaced', async () => {
 });
 
 test('a body that never finishes is cut off by the request timeout', async (t) => {
-  const { app } = setup();
+  const { app } = await setup();
   app.post('/echo', () => ({}));
   await app.listen({ host: '127.0.0.1', port: 0 });
   t.after(() => app.close());
