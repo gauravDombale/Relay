@@ -148,6 +148,46 @@ describe('the lease', () => {
     assert.equal((await taskOf(run))['attempt_count'], 1);
   });
 
+  it('survives a claim whose answer is slow', async () => {
+    const queue: WorkQueue = {
+      ...engine.queue,
+      claim: async (request) => {
+        const tasks = await engine.queue.claim(request);
+        if (tasks.length > 0) await delay(500); // Uses up half of the lease.
+        return tasks;
+      },
+    };
+    const handle: TaskHandler = async (_input, { signal }) => {
+      await delay(1_000, undefined, { signal });
+      return {};
+    };
+    startWorker({ queue, registry: always(handle), leaseMs: 1_000, heartbeatMs: 500 });
+    const run = await startRun([{ id: 'a' }]);
+    assert.equal(await finished(run), 'SUCCEEDED');
+    assert.equal((await taskOf(run))['attempt_count'], 1);
+  });
+
+  it('survives two failed heartbeats in a row', async () => {
+    let failures = 2;
+    const queue: WorkQueue = {
+      ...engine.queue,
+      heartbeat: (...args) => {
+        failures -= 1;
+        return failures >= 0
+          ? Promise.reject(new ApplicationError('TEMPORARILY_UNAVAILABLE', 'down'))
+          : engine.queue.heartbeat(...args);
+      },
+    };
+    const handle: TaskHandler = async (_input, { signal }) => {
+      await delay(1_800, undefined, { signal });
+      return {};
+    };
+    startWorker({ queue, registry: always(handle), leaseMs: 1_200, heartbeatMs: 400 });
+    const run = await startRun([{ id: 'a' }]);
+    assert.equal(await finished(run), 'SUCCEEDED');
+    assert.equal((await taskOf(run))['attempt_count'], 1);
+  });
+
   it('ends at the attempt deadline, however often it is extended', async () => {
     let stoppedAfter = 0;
     const handle: TaskHandler = async (_input, { signal }) => {

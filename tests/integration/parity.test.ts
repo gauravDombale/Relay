@@ -16,6 +16,7 @@ import {
   type TaskEvent,
   type TaskState,
 } from '@relay/domain';
+import { createRecoveryQueue } from '@relay/persistence';
 import { TestEngine, type TestTenant } from '../support/engine.ts';
 
 // The TypeScript transition tables are the specification. This test puts real rows into every
@@ -127,11 +128,14 @@ describe('SQL and TypeScript agree about tasks', () => {
       await forceRun(run, 'CANCELLING');
       await complete(run, 'task', completions.SUCCEED);
     },
+    RETRY_DUE: async () => {
+      await createRecoveryQueue(engine.schedulerPool).promoteRetries(tenant.id, 100);
+    },
     PARENTS_SUCCEEDED: (run) => complete(run, 'parent', completions.SUCCEED),
     PARENT_DID_NOT_SUCCEED: (run) => complete(run, 'parent', completions.FAIL_FINAL),
   };
   /** Events whose SQL does not exist yet, with the slice that adds it. */
-  const planned: Partial<Record<TaskEvent, string>> = { RETRY_DUE: '3.5', CANCEL_PENDING: '4.2' };
+  const planned: Partial<Record<TaskEvent, string>> = { CANCEL_PENDING: '4.2' };
 
   it('every event is either tested or planned', () => {
     const covered = [...Object.keys(operations), ...Object.keys(planned)];

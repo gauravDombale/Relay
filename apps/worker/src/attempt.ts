@@ -36,6 +36,7 @@ type StopReason = 'LEASE_ENDED' | 'CANCELLED' | 'SHUTDOWN';
 
 const maxMessage = 1_000;
 const databaseRetryMs = 200;
+const minHeartbeatMs = 50;
 const bytesOf = (value: JsonObject): number => Buffer.byteLength(JSON.stringify(value));
 
 /** An expected end of the attempt, before or instead of a handler result. */
@@ -104,7 +105,9 @@ class Lease {
     const { queue, workerId, leaseMs, heartbeatMs, logger } = this.#options;
     const { signal } = this.#finished;
     for (;;) {
-      await delay(heartbeatMs, undefined, { signal }).catch(() => undefined);
+      // Sooner when little time is left, after a slow claim or a failed heartbeat.
+      const pause = Math.min(heartbeatMs, (this.#endsAt - performance.now()) / 2);
+      await delay(Math.max(minHeartbeatMs, pause), undefined, { signal }).catch(() => undefined);
       if (signal.aborted || !this.isHeld) return;
       const sentAt = performance.now();
       try {

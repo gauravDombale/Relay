@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { migrate } from '@relay/persistence';
 import { createLogger } from '@relay/telemetry';
 import { startDatabase, type TestDatabase } from '@relay/test-support';
+import { environment, freePort, services, startProcess } from '../support/processes.ts';
 
-const services = ['api', 'scheduler', 'worker'] as const;
-type Service = (typeof services)[number];
 let database: TestDatabase;
 
 before(async () => {
@@ -17,44 +14,6 @@ before(async () => {
 after(async () => {
   await database.stop();
 });
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert.ok(typeof address === 'object' && address !== null);
-  await new Promise((resolve) => server.close(resolve));
-  return address.port;
-}
-
-function start(service: Service, env: NodeJS.ProcessEnv) {
-  const child: ChildProcess = spawn(process.execPath, [`apps/${service}/dist/main.js`], {
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let output = '';
-  child.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-  child.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-  const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
-    child.once('exit', (code, signal) => {
-      resolve({ code, signal });
-    });
-  });
-  return { child, exited, output: () => output };
-}
-
-function environment(service: Service, port: number): NodeJS.ProcessEnv {
-  const config = database.config(service);
-  return {
-    NODE_ENV: 'test',
-    HTTP_PORT: String(port),
-    DB_HOST: config.host,
-    DB_PORT: String(config.port),
-    DB_TLS: 'disable',
-    DB_PASSWORD: config.password.reveal(),
-    ...(service === 'api' && { PUBLIC_ORIGIN: `http://127.0.0.1:${port}` }),
-  };
-}
 
 /** Polls with a deadline. Returns undefined while the process is not listening yet. */
 async function waitForStatus(url: string, expected: number): Promise<void> {
@@ -74,7 +33,7 @@ async function waitForStatus(url: string, expected: number): Promise<void> {
 for (const service of services) {
   describe(`the ${service} process`, () => {
     it('refuses to start without its settings, and names them', async () => {
-      const run = start(service, { DB_PASSWORD: 'canary-31ffe0' });
+      const run = startProcess(service, { DB_PASSWORD: 'canary-31ffe0' });
       assert.deepEqual(await run.exited, { code: 1, signal: null });
       assert.match(run.output(), /NODE_ENV is required/);
       assert.match(run.output(), /DB_HOST is required/);
@@ -88,7 +47,7 @@ it('readiness follows the database, and SIGTERM stops every process cleanly', as
   const running = await Promise.all(
     services.map(async (service) => {
       const port = await freePort();
-      const run = start(service, environment(service, port));
+      const run = startProcess(service, environment(database, service, port));
       t.after(() => run.child.kill('SIGKILL'));
       return { service, run, url: `http://127.0.0.1:${port}/health` };
     }),

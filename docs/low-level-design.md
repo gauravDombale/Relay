@@ -161,7 +161,8 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
 | `control_run` | api | tenant, run, tasks by id (rerun uses `start_run`) |
-| `promote_retries`, `sweep_leases`, `expire_runs` | scheduler | per tenant: tenant, runs by id, tasks by id |
+| `settle_expired`, `promote_retries`, later `expire_runs` | scheduler | one tenant: tenant, runs by id, tasks by id |
+| `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
 | `fire_schedule` | scheduler | schedule, tenant, new rows |
 
 Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms, `statement_timeout` 5 s, `idle_in_transaction_session_timeout` 5 s. Candidates are read without locks, then locked in order and **rechecked**. Expiry checks use `clock_timestamp()` after the locks are held.
@@ -302,7 +303,7 @@ sequenceDiagram
   participant W2 as worker 2
   W1->>D: claim (fence 1)
   Note over W1: stalls, heartbeats stop
-  S->>D: sweep_leases() after 30 s
+  S->>D: expired_leases(), then settle_expired(fence 1), after 30 s
   D->>D: attempt 1 LEASE_EXPIRED, task RETRY_WAIT
   S->>D: promote_retries()
   W2->>D: claim (fence 2)
@@ -314,7 +315,11 @@ sequenceDiagram
 
 The sweep and retry promotion each run every 2 s, backoff after a lost lease is capped at 3 s, and an idle worker polls at least every 2 s. The worst case is 2 + 3 + 2 + 2 = 9 s, within the 10 s target while a slot is free.
 
-The sweep also enforces attempt timeouts. A lease never extends past the attempt deadline, so a timed-out attempt always has an expired lease. It is recorded as `TIMEOUT` when the deadline has passed and `LEASE_EXPIRED` otherwise.
+The sweep also enforces attempt timeouts. A lease never extends past the attempt deadline, so a timed-out attempt always has an expired lease. It is recorded as `TIMEOUT` when the lease ran up to the deadline and `LEASE_EXPIRED` otherwise. Both values are stored, so a late sweep gives the same answer.
+
+The sweep has two steps. The scheduler reads a list of expired leases without locks, at most 100 and at most 20 per tenant. `domain` decides between retry, failure and review. Then one call per task checks the fence and the lease again under the locks and applies the decision. If a tenant is locked, the pass skips the rest of its tasks and continues with other tenants.
+
+A worker sends its next heartbeat after the normal interval or half of the remaining lease, whichever is shorter. So a slow claim or two failed heartbeats in a row do not lose a healthy task.
 
 ## 6. Schedules (R2)
 
@@ -359,4 +364,4 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 
 ## 8. Reconciliation
 
-Every 60 s, in bounded batches, the scheduler compares counters with actual rows and looks for impossible states, such as a non-terminal run with no unfinished tasks or a blocked task with no pending parents. It **reports and alerts**. Repair is a separate, audited operator command.
+Every 60 s, one tenant per statement, the scheduler compares counters with actual rows and looks for impossible states, such as a non-terminal run with no unfinished tasks or a blocked task with no pending parents. It **reports and alerts**. Repair is a separate, audited operator command.

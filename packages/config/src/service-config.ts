@@ -142,9 +142,22 @@ export function loadWorkerConfig(source: Env): WorkerConfig {
   return config;
 }
 
-export function loadServiceConfig(service: 'scheduler' | 'worker', source: Env): ServiceConfig {
+export interface SchedulerConfig extends ServiceConfig {
+  readonly sweepMs: number;
+  readonly reconcileMs: number;
+}
+
+export function loadSchedulerConfig(source: Env): SchedulerConfig {
   const env = new EnvReader(source);
-  const config = readService(env, service);
+  const config: SchedulerConfig = {
+    ...readService(env, 'scheduler'),
+    sweepMs: env.integer('SCHEDULER_SWEEP_MS', { fallback: 2_000, min: 50, max: 60_000 }),
+    reconcileMs: env.integer('SCHEDULER_RECONCILE_MS', {
+      fallback: 60_000,
+      min: 100,
+      max: 3_600_000,
+    }),
+  };
   env.finish();
   return config;
 }

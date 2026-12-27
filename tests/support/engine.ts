@@ -17,9 +17,13 @@ export interface TestNode {
   readonly config?: object;
 }
 
-/** Asks until there is an answer. Fails after 15 seconds. */
-export async function waitFor<T>(what: string, ask: () => Promise<T | undefined>): Promise<T> {
-  const deadline = performance.now() + 15_000;
+/** Asks until there is an answer. Fails after the time limit. */
+export async function waitFor<T>(
+  what: string,
+  ask: () => Promise<T | undefined>,
+  limitMs = 15_000,
+): Promise<T> {
+  const deadline = performance.now() + limitMs;
   for (;;) {
     const answer = await ask();
     if (answer !== undefined) return answer;
@@ -89,11 +93,17 @@ export class TestEngine {
   readonly api: TestApi;
   readonly pool: Pool;
   readonly queue: WorkQueue;
+  readonly schedulerPool: Pool;
 
   private constructor(api: TestApi) {
     this.api = api;
     this.pool = createPool(api.database.config('worker', { poolMax: 12 }), 'relay-test', quiet);
     this.queue = createWorkQueue(this.pool);
+    this.schedulerPool = createPool(
+      api.database.config('scheduler', { poolMax: 8 }),
+      'relay-test',
+      quiet,
+    );
   }
 
   static async start(): Promise<TestEngine> {
@@ -102,6 +112,7 @@ export class TestEngine {
 
   async stop(): Promise<void> {
     await this.pool.end();
+    await this.schedulerPool.end();
     await this.api.stop();
   }
 

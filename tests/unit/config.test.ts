@@ -8,7 +8,7 @@ import {
   ConfigError,
   loadApiConfig,
   loadMigrateConfig,
-  loadServiceConfig,
+  loadSchedulerConfig,
   loadWorkerConfig,
   Secret,
   type Env,
@@ -22,7 +22,7 @@ const valid: Env = {
   DB_PASSWORD: canary,
 };
 
-function problems(env: Env, load = (source: Env): unknown => loadServiceConfig('worker', source)) {
+function problems(env: Env, load: (source: Env) => unknown = loadWorkerConfig) {
   try {
     load(env);
   } catch (error) {
@@ -33,7 +33,7 @@ function problems(env: Env, load = (source: Env): unknown => loadServiceConfig('
 }
 
 test('a valid environment loads with the documented defaults', () => {
-  const config = loadServiceConfig('worker', valid);
+  const config = loadWorkerConfig(valid);
   assert.equal(config.database.user, 'relay_worker');
   assert.equal(config.database.poolMax, 5);
   assert.equal(config.database.lockTimeoutMs, 500);
@@ -79,7 +79,7 @@ test('a secret can come from a mounted file, but not from two places', (t) => {
   const file = join(directory, 'password');
   writeFileSync(file, `${canary}\n`);
   const fromFile = { ...valid, DB_PASSWORD: undefined, DB_PASSWORD_FILE: file };
-  assert.equal(loadServiceConfig('worker', fromFile).database.password.reveal(), canary);
+  assert.equal(loadWorkerConfig(fromFile).database.password.reveal(), canary);
   assert.equal(problems({ ...valid, DB_PASSWORD_FILE: file }).length, 1);
   writeFileSync(file, '\n');
   assert.deepEqual(problems(fromFile), ['DB_PASSWORD_FILE points to an empty file']);
@@ -103,6 +103,13 @@ test('worker settings have safe defaults, and leave room for a missed heartbeat'
     problems({ ...valid, ...timing, WORKER_HEARTBEAT_MS: '500' }, loadWorkerConfig),
     [],
   );
+});
+
+test('the scheduler looks often enough to recover a lost worker within 10 seconds', () => {
+  assert.partialDeepStrictEqual(loadSchedulerConfig(valid), {
+    sweepMs: 2_000,
+    reconcileMs: 60_000,
+  });
 });
 
 test('a secret cannot be printed or serialized by accident', () => {

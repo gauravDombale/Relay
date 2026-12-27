@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, Completion } from '@relay/application';
-import { withTenant } from '@relay/persistence';
+import { createRecoveryQueue, withTenant } from '@relay/persistence';
 import { TestEngine, type TestNode, type TestTenant } from '../support/engine.ts';
 
 const worker = randomUUID();
@@ -43,17 +43,7 @@ const retry: Completion = {
   delayMs: 0,
   error: { code: 'TRANSIENT', message: 'try again' },
 };
-/** Stands in for the scheduler, which promotes retries from slice 3.5. */
-const promote = (run: string) =>
-  engine.api.database.admin(
-    `WITH due AS (UPDATE relay.task_runs SET state = 'READY'
-       WHERE run_id = $1 AND state = 'RETRY_WAIT' RETURNING tenant_id),
-     runs AS (UPDATE relay.workflow_runs SET ready = ready + (SELECT count(*) FROM due)
-       WHERE id = $1)
-     UPDATE relay.tenant_runtime SET ready_tasks = ready_tasks + (SELECT count(*) FROM due)
-     WHERE tenant_id IN (SELECT tenant_id FROM due)`,
-    [run],
-  );
+const promote = () => createRecoveryQueue(engine.schedulerPool).promoteRetries(tenant.id, 10);
 
 describe('fan-out and fan-in', () => {
   it('runs the demo workflow in order and finishes the run', async () => {
@@ -142,7 +132,7 @@ describe('failures', () => {
       const { a } = await engine.states(run);
       assert.equal(a, attempt < 3 ? 'RETRY_WAIT' : 'FAILED');
       await engine.assertConsistent();
-      if (attempt < 3) await promote(run);
+      if (attempt < 3) await promote();
     }
     assert.deepEqual(await engine.states(run), { a: 'FAILED', b: 'SKIPPED' });
   });
@@ -154,7 +144,7 @@ describe('failures', () => {
       error: { code: 'TRANSIENT', message: 'try again', effectNotPerformed: true },
     });
     assert.deepEqual(await engine.states(run), { pay: 'RETRY_WAIT' });
-    await promote(run);
+    await promote();
     await engine.queue.complete(worker, await claimOne(), retry);
     assert.deepEqual(await engine.states(run), { pay: 'FAILED' });
     const task = await engine.api.database.admin(
