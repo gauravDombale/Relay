@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'phase-*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      - run: npm run check
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      - run: npm run test:integration
+
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version }
+      - run: npm run dev:up
+      - run: curl --fail --silent --show-error http://127.0.0.1:3000/health/ready
+      - if: failure()
+        run: docker compose -f infra/compose.yaml logs --no-color
+      - run: npm run dev:down
+      - name: Scan every image
+        run: |
+          # The first scan downloads the vulnerability data that the others reuse.
+          status=0
+          scripts/scan.sh image relay/api:dev || status=1
+          pids=()
+          for image in scheduler worker migrate; do
+            scripts/scan.sh image "relay/$image:dev" >"$RUNNER_TEMP/$image.txt" 2>&1 &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          cat "$RUNNER_TEMP"/{scheduler,worker,migrate}.txt
+          exit "$status"
+
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: scripts/scan.sh secrets
+      - run: npm ci
+      - run: scripts/scan.sh dependencies
+      - run: scripts/scan.sh sbom
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: sbom, path: artifacts/sbom.cdx.json }

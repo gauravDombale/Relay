@@ -1,0 +1,93 @@
+import { randomUUID } from 'node:crypto';
+import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { fastify, LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import { Type } from 'typebox';
+import type { Logger, ReadinessProbe } from '@relay/telemetry';
+import { registerProblems } from './problems.ts';
+
+export interface ServerOptions {
+  readonly logger: Logger;
+  readonly probe: ReadinessProbe;
+  /** Shortened by tests. */
+  readonly requestTimeoutMs?: number;
+}
+
+const acceptableRequestId = /^[A-Za-z0-9_-]{8,64}$/;
+
+const Live = Type.Object({ status: Type.Literal('live') }, { additionalProperties: false });
+const Ready = Type.Object(
+  {
+    status: Type.Union([Type.Literal('ready'), Type.Literal('unavailable')]),
+    checks: Type.Record(Type.String(), Type.Union([Type.Literal('ok'), Type.Literal('failed')])),
+  },
+  { additionalProperties: false },
+);
+
+export function buildServer(options: ServerOptions): FastifyInstance {
+  const requestTimeout = options.requestTimeoutMs ?? 10_000;
+  const loggerInstance: FastifyBaseLogger = options.logger;
+  const app: FastifyInstance = fastify({
+    loggerInstance,
+    // Replaced below: the default log line includes the full URL, which can carry secrets.
+    logController: new LogController({
+      disableRequestLogging: true,
+      requestIdLogLabel: 'requestId',
+    }),
+    genReqId: (request) => {
+      const supplied = request.headers['x-request-id'];
+      return typeof supplied === 'string' && acceptableRequestId.test(supplied)
+        ? supplied
+        : randomUUID();
+    },
+    // Definitions may be 1 MiB; the margin allows for the surrounding JSON.
+    bodyLimit: 1_200_000,
+    // Fastify defaults to no limit, which allows slow-body attacks (GHSA-5jx6-q7gq-p2vm).
+    requestTimeout,
+    // Node ignores a requestTimeout below headersTimeout (60 s by default), and looks for
+    // expired requests only every 30 s. Both must be set or the limit above does nothing.
+    http: { headersTimeout: requestTimeout, connectionsCheckingInterval: 1_000 },
+    connectionTimeout: 30_000,
+    keepAliveTimeout: 65_000,
+    routerOptions: { maxParamLength: 100 },
+  });
+  app.setValidatorCompiler(TypeBoxValidatorCompiler);
+
+  registerProblems(app);
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+  });
+  app.addHook('onResponse', async (request, reply) => {
+    // Successful health checks run every few seconds and would drown everything else.
+    const route = request.routeOptions.url ?? 'unmatched';
+    const level = route.startsWith('/health/') && reply.statusCode < 400 ? 'debug' : 'info';
+    request.log[level](
+      {
+        method: request.method,
+        route,
+        status: reply.statusCode,
+        durationMs: Math.round(reply.elapsedTime),
+      },
+      'request completed',
+    );
+  });
+
+  const routes = app.withTypeProvider<TypeBoxTypeProvider>();
+  routes.get('/health/live', { schema: { response: { 200: Live } } }, () => ({
+    status: 'live' as const,
+  }));
+  routes.get(
+    '/health/ready',
+    { schema: { response: { 200: Ready, 503: Ready } } },
+    async (_, reply) => {
+      const { ready, checks } = await options.probe();
+      return reply
+        .code(ready ? 200 : 503)
+        .send({ status: ready ? ('ready' as const) : ('unavailable' as const), checks });
+    },
+  );
+
+  return app;
+}

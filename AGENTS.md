@@ -82,11 +82,19 @@ Breaking any of these is a bug, even if tests pass.
 
 ## Commands
 
-**Not available yet; Phase 1 creates them.** Update this section when they work.
+| Command | Purpose |
+|---|---|
+| `npm ci` | Install exactly what the lockfile says |
+| `npm run check` | Format, lint, types, unit and contract tests, in parallel |
+| `npm run test:integration` | Real PostgreSQL tests; needs Docker |
+| `npm run format` | Fix formatting |
+| `npm run dev:up`, `dev:down` | Start or stop the local stack; data is kept |
+| `npm run db:migrate` | Apply migrations to the local stack |
+| `scripts/scan.sh` | Secret, dependency, SBOM and image scans |
 
-`npm ci`, then `npm run` with: `format:check`, `lint`, `typecheck`, `build`, `test:unit`, `test:integration`, `test:contract`, `test:e2e`, `test:chaos`, `test:load`, `db:migrate`, `dev:up`, `dev:down`, `demo:seed`
+Commit only when `npm run check` and the relevant integration tests pass. Do not pipe their output in a way that hides the exit code.
 
-A script whose feature does not exist yet must say so and fail, not pretend to pass.
+`test:e2e`, `test:chaos`, `test:load` and `demo:seed` are not built yet. A script whose feature does not exist must say so and fail, not pretend to pass.
 
 ## Done means
 

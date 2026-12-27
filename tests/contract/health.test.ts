@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { connect } from 'node:net';
+import { test } from 'node:test';
+import { buildServer } from '@relay/api/server';
+import { createLogger, type Readiness } from '@relay/telemetry';
+
+const canary = 'canary-90cc12';
+
+function setup(readiness: Readiness = { ready: true, checks: { database: 'ok' } }) {
+  const lines: string[] = [];
+  const logger = createLogger({
+    service: 'api',
+    level: 'debug',
+    destination: { write: (line: string) => void lines.push(line) },
+  });
+  const app = buildServer({
+    logger,
+    probe: () => Promise.resolve(readiness),
+    requestTimeoutMs: 500,
+  });
+  return { app, lines };
+}
+
+test('health endpoints follow their contract', async () => {
+  const { app } = setup();
+  const live = await app.inject('/health/live');
+  assert.equal(live.statusCode, 200);
+  assert.deepEqual(live.json(), { status: 'live' });
+  const ready = await app.inject('/health/ready');
+  assert.equal(ready.statusCode, 200);
+  assert.deepEqual(ready.json(), { status: 'ready', checks: { database: 'ok' } });
+
+  const down = setup({ ready: false, checks: { database: 'failed' } }).app;
+  const unavailable = await down.inject('/health/ready');
+  assert.equal(unavailable.statusCode, 503);
+  assert.deepEqual(unavailable.json(), { status: 'unavailable', checks: { database: 'failed' } });
+  assert.equal((await down.inject('/health/live')).statusCode, 200);
+});
+
+test('errors are Problem Details with a stable code and the request ID', async () => {
+  const { app } = setup();
+  app.post('/echo', () => ({}));
+  const cases = [
+    { response: await app.inject('/missing'), status: 404, code: 'NOT_FOUND' },
+    {
+      response: await app.inject({
+        method: 'POST',
+        url: '/echo',
+        headers: { 'content-type': 'application/json' },
+        payload: '{broken',
+      }),
+      status: 400,
+      code: 'INVALID_REQUEST',
+    },
+    {
+      response: await app.inject({
+        method: 'POST',
+        url: '/echo',
+        payload: { text: 'x'.repeat(1_300_000) },
+      }),
+      status: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+    },
+    {
+      response: await app.inject({
+        method: 'POST',
+        url: '/echo',
+        headers: { 'content-type': 'text/csv' },
+        payload: 'a,b',
+      }),
+      status: 415,
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+    },
+  ];
+  for (const { response, status, code } of cases) {
+    assert.equal(response.statusCode, status);
+    assert.match(response.headers['content-type'] ?? '', /^application\/problem\+json/);
+    const body = response.json<Record<string, unknown>>();
+    assert.equal(body['code'], code);
+    assert.equal(body['status'], status);
+    assert.equal(body['requestId'], response.headers['x-request-id']);
+  }
+});
+
+test('an internal error reveals nothing to the client or the log', async () => {
+  const { app, lines } = setup();
+  app.get('/fail', () => {
+    throw new Error(`cannot reach postgres://relay:${canary}@db/relay`);
+  });
+  const response = await app.inject('/fail');
+  assert.equal(response.statusCode, 500);
+  assert.equal(response.json<Record<string, unknown>>()['code'], 'INTERNAL_ERROR');
+  assert.ok(!response.body.includes('postgres'));
+  assert.ok(lines.some((line) => line.includes('cannot reach')));
+  assert.ok(!lines.join('').includes(canary));
+});
+
+test('request logs carry the request ID and route, never the query string', async () => {
+  const { app, lines } = setup();
+  await app.inject({
+    url: `/missing?code=${canary}`,
+    headers: { 'x-request-id': 'client-id-1234', authorization: `Bearer ${canary}` },
+  });
+  const entry = JSON.parse(lines.at(-1) ?? '') as Record<string, unknown>;
+  assert.equal(entry['requestId'], 'client-id-1234');
+  assert.equal(entry['route'], 'unmatched');
+  assert.equal(entry['status'], 404);
+  assert.ok(!lines.join('').includes(canary));
+});
+
+test('an unsafe request ID from the client is replaced', async () => {
+  const { app } = setup();
+  for (const value of ['short', 'x'.repeat(65), 'bad value here', 'a;b=c-12345']) {
+    const response = await app.inject({ url: '/health/live', headers: { 'x-request-id': value } });
+    assert.match(String(response.headers['x-request-id']), /^[0-9a-f-]{36}$/);
+  }
+});
+
+test('a body that never finishes is cut off by the request timeout', async (t) => {
+  const { app } = setup();
+  app.post('/echo', () => ({}));
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  t.after(() => app.close());
+  const address = app.server.address();
+  assert.ok(typeof address === 'object' && address !== null);
+  const started = performance.now();
+  const socket = connect(address.port, '127.0.0.1');
+  socket.on('error', () => undefined);
+  socket.write(
+    'POST /echo HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{\r\n',
+  );
+  let answer = '';
+  socket.on('data', (chunk) => (answer += chunk.toString()));
+  await new Promise((resolve) => socket.once('close', resolve));
+  assert.match(answer, /^HTTP\/1\.1 408/);
+  assert.ok(performance.now() - started < 5_000);
+});
