@@ -5,6 +5,12 @@
       "path": "packages/domain"
     },
     {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/application"
+    },
+    {
       "path": "packages/config"
     },
     {

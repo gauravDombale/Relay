@@ -80,11 +80,14 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/Dockerfile
-      args: { WORKSPACE: apps/api }
+      args: { WORKSPACE: apps/api, INCLUDE_DEV_LOGIN: 'yes' }
     image: relay/api:dev
     environment:
       <<: *environment
       DB_PASSWORD_FILE: /run/secrets/relay_api_password
+      PUBLIC_ORIGIN: http://localhost:${RELAY_API_PORT:-3000}
+      # Passwordless, so the port is published on this computer only.
+      DEV_LOGIN: enabled
     secrets: [relay_api_password]
     healthcheck: *healthcheck
     networks: [private, edge]

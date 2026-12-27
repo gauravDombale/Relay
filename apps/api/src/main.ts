@@ -1,10 +1,17 @@
-import { ConfigError, loadServiceConfig } from '@relay/config';
-import { createPool, isDatabaseReady } from '@relay/persistence';
+import { AccessService } from '@relay/application';
+import { ConfigError, loadApiConfig } from '@relay/config';
+import {
+  createIdentityStore,
+  createPool,
+  createTenantStores,
+  isDatabaseReady,
+} from '@relay/persistence';
 import { createLogger, createReadiness, runService } from '@relay/telemetry';
+import { createOidcSignIn } from './auth/oidc.ts';
 import { buildServer } from './server.ts';
 
 try {
-  const config = loadServiceConfig('api', process.env);
+  const config = loadApiConfig(process.env);
   const logger = createLogger({ service: 'api', level: config.logLevel });
   await runService({
     logger,
@@ -12,7 +19,19 @@ try {
     start: async () => {
       const pool = createPool(config.database, 'relay-api', logger);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
-      const app = buildServer({ logger, probe: readiness.probe });
+      // Loaded only on request, because production images do not contain the file.
+      const devLogin = config.devLogin ? await import('./auth/dev-login.ts') : undefined;
+      const app = await buildServer({
+        logger,
+        probe: readiness.probe,
+        api: {
+          identities: createIdentityStore(pool),
+          access: new AccessService(createTenantStores(pool)),
+          publicOrigin: config.publicOrigin,
+          signIn: config.oidc && createOidcSignIn(config.oidc, config.publicOrigin),
+          ...(devLogin && { devLogin: devLogin.registerDevLogin }),
+        },
+      });
       await app.listen({ host: config.http.host, port: config.http.port });
       return {
         stop: async () => {

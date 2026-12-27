@@ -28,15 +28,17 @@ RUN mkdir -p /out/usr/lib /out/usr/local/bin \
   && cp -L "$(ldd /usr/local/bin/node | awk '/libatomic/ { print $3 }')" /out/usr/lib/libatomic.so.1 \
   && ln -s "/relay/${WORKSPACE}/dist/${ENTRY}" entry.js
 COPY --from=dependencies /relay/node_modules node_modules
-COPY --from=build /relay/packages/config/package.json packages/config/package.json
-COPY --from=build /relay/packages/config/dist packages/config/dist
-COPY --from=build /relay/packages/telemetry/package.json packages/telemetry/package.json
-COPY --from=build /relay/packages/telemetry/dist packages/telemetry/dist
-COPY --from=build /relay/packages/persistence/package.json packages/persistence/package.json
-COPY --from=build /relay/packages/persistence/dist packages/persistence/dist
 COPY --from=build /relay/packages/persistence/migrations packages/persistence/migrations
+# Compiled packages only: no sources, and no test support.
+RUN --mount=type=bind,from=build,source=/relay/packages,target=/built \
+  for name in domain contracts application config telemetry persistence; do \
+    mkdir -p "packages/$name" && cp -r "/built/$name/package.json" "/built/$name/dist" "packages/$name/" || exit 1; \
+  done
 COPY --from=build /relay/${WORKSPACE}/package.json ${WORKSPACE}/package.json
 COPY --from=build /relay/${WORKSPACE}/dist ${WORKSPACE}/dist
+# The passwordless development login is left out unless a build asks for it.
+ARG INCLUDE_DEV_LOGIN=no
+RUN [ "$INCLUDE_DEV_LOGIN" = yes ] || rm -f ${WORKSPACE}/dist/auth/dev-login.*
 
 # Minimal Debian 13: no shell, package manager or other tools. See ADR 0008.
 FROM ${RUNTIME_IMAGE} AS runtime

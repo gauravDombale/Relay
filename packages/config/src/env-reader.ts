@@ -30,6 +30,10 @@ export class EnvReader {
     this.#problems.push(message);
   }
 
+  has(name: string): boolean {
+    return this.#read(name) !== undefined;
+  }
+
   string(name: string, fallback?: string): string {
     const value = this.#read(name) ?? fallback;
     if (value === undefined) {

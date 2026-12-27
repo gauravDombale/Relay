@@ -94,12 +94,8 @@ export function loadMigrateConfig(source: Env): BaseConfig {
   return config;
 }
 
-export function loadServiceConfig(
-  service: Exclude<ServiceName, 'migrate'>,
-  source: Env,
-): ServiceConfig {
-  const env = new EnvReader(source);
-  const config: ServiceConfig = {
+function readService(env: EnvReader, service: Exclude<ServiceName, 'migrate'>): ServiceConfig {
+  return {
     ...readBase(env, service),
     http: {
       host: env.string('HTTP_HOST', '127.0.0.1'),
@@ -111,6 +107,60 @@ export function loadServiceConfig(
       max: 300_000,
     }),
   };
+}
+
+export function loadServiceConfig(service: 'scheduler' | 'worker', source: Env): ServiceConfig {
+  const env = new EnvReader(source);
+  const config = readService(env, service);
   env.finish();
   return config;
+}
+
+export interface OidcConfig {
+  readonly issuer: string;
+  readonly clientId: string;
+  readonly clientSecret: Secret;
+}
+
+export interface ApiConfig extends ServiceConfig {
+  /** The one origin that browsers use, for example `https://relay.example.com`. */
+  readonly publicOrigin: string;
+  readonly oidc: OidcConfig | undefined;
+  readonly devLogin: boolean;
+}
+
+/** Accepts an origin or issuer URL. Plain HTTP is allowed only outside production. */
+function readUrl(env: EnvReader, name: string, environment: Environment): string {
+  const value = env.string(name);
+  if (value === '') return value;
+  const url = URL.parse(value);
+  if (url === null || !['http:', 'https:'].includes(url.protocol) || url.username !== '') {
+    env.problem(`${name} must be an http or https URL without credentials`);
+  } else if (environment === 'production' && url.protocol !== 'https:') {
+    env.problem(`${name} must use https in production`);
+  }
+  return value;
+}
+
+export function loadApiConfig(source: Env): ApiConfig {
+  const env = new EnvReader(source);
+  const base = readService(env, 'api');
+  const publicOrigin = readUrl(env, 'PUBLIC_ORIGIN', base.environment);
+  if (publicOrigin !== '' && URL.parse(publicOrigin)?.origin !== publicOrigin) {
+    env.problem('PUBLIC_ORIGIN must be an origin, without a path or trailing slash');
+  }
+  const devLogin = env.oneOf('DEV_LOGIN', ['disabled', 'enabled'], 'disabled') === 'enabled';
+  if (devLogin && base.environment === 'production') {
+    env.problem('DEV_LOGIN cannot be enabled in production');
+  }
+  const wantsOidc = env.has('OIDC_ISSUER') || base.environment === 'production';
+  const oidc = wantsOidc
+    ? {
+        issuer: readUrl(env, 'OIDC_ISSUER', base.environment),
+        clientId: env.string('OIDC_CLIENT_ID'),
+        clientSecret: env.secret('OIDC_CLIENT_SECRET'),
+      }
+    : undefined;
+  env.finish();
+  return { ...base, publicOrigin, oidc, devLogin };
 }

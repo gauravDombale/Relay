@@ -1,0 +1,30 @@
+import type { Problem } from '@relay/domain';
+
+export type ApplicationErrorCode =
+  | 'NOT_FOUND'
+  | 'FORBIDDEN'
+  | 'CONFLICT'
+  | 'LAST_OWNER'
+  | 'QUOTA_EXCEEDED'
+  | 'REVISION_MISMATCH'
+  | 'INVALID_DEFINITION'
+  | 'INVALID_INPUT'
+  | 'NOT_PUBLISHED'
+  | 'IDEMPOTENCY_MISMATCH'
+  | 'TEMPORARILY_UNAVAILABLE';
+
+/** An expected failure with a stable public code. Messages are safe to show to clients. */
+export class ApplicationError extends Error {
+  readonly code: ApplicationErrorCode;
+  readonly problems: readonly Problem[];
+
+  constructor(code: ApplicationErrorCode, message: string, problems: readonly Problem[] = []) {
+    super(message);
+    this.name = 'ApplicationError';
+    this.code = code;
+    this.problems = problems;
+  }
+}
+
+export const notFound = (what: string): ApplicationError =>
+  new ApplicationError('NOT_FOUND', `${what} was not found`);

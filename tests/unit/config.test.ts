@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
-import { ConfigError, loadMigrateConfig, loadServiceConfig, Secret, type Env } from '@relay/config';
+import {
+  ConfigError,
+  loadApiConfig,
+  loadMigrateConfig,
+  loadServiceConfig,
+  Secret,
+  type Env,
+} from '@relay/config';
 
 const canary = 'canary-5f1d9c';
 const valid: Env = {
@@ -14,9 +21,9 @@ const valid: Env = {
   DB_PASSWORD: canary,
 };
 
-function problems(env: Env): readonly string[] {
+function problems(env: Env, load = (source: Env): unknown => loadServiceConfig('worker', source)) {
   try {
-    loadServiceConfig('api', env);
+    load(env);
   } catch (error) {
     assert.ok(error instanceof ConfigError);
     return error.problems;
@@ -71,7 +78,7 @@ test('a secret can come from a mounted file, but not from two places', (t) => {
   const file = join(directory, 'password');
   writeFileSync(file, `${canary}\n`);
   const fromFile = { ...valid, DB_PASSWORD: undefined, DB_PASSWORD_FILE: file };
-  assert.equal(loadServiceConfig('api', fromFile).database.password.reveal(), canary);
+  assert.equal(loadServiceConfig('worker', fromFile).database.password.reveal(), canary);
   assert.equal(problems({ ...valid, DB_PASSWORD_FILE: file }).length, 1);
   writeFileSync(file, '\n');
   assert.deepEqual(problems(fromFile), ['DB_PASSWORD_FILE points to an empty file']);
@@ -89,5 +96,34 @@ test('a secret cannot be printed or serialized by accident', () => {
   ]) {
     assert.ok(!text.includes(canary));
     assert.ok(text.includes('[REDACTED]'));
+  }
+});
+
+test('the API refuses unsafe sign-in settings in production', () => {
+  const api = { ...valid, PUBLIC_ORIGIN: 'http://localhost:3000', DEV_LOGIN: 'enabled' };
+  assert.equal(loadApiConfig(api).devLogin, true);
+  assert.equal(loadApiConfig({ ...api, DEV_LOGIN: undefined }).devLogin, false);
+
+  const production = {
+    ...valid,
+    NODE_ENV: 'production',
+    DB_TLS: undefined,
+    PUBLIC_ORIGIN: 'https://relay.test',
+    OIDC_ISSUER: 'https://issuer.test',
+    OIDC_CLIENT_ID: 'relay',
+    OIDC_CLIENT_SECRET: canary,
+  };
+  assert.deepEqual(problems(production, loadApiConfig), []);
+  const refused: [Env, string][] = [
+    [{ DEV_LOGIN: 'enabled' }, 'DEV_LOGIN cannot be enabled in production'],
+    [{ PUBLIC_ORIGIN: 'http://relay.test' }, 'PUBLIC_ORIGIN must use https in production'],
+    [{ OIDC_ISSUER: 'http://issuer.test' }, 'OIDC_ISSUER must use https in production'],
+    [{ OIDC_ISSUER: undefined }, 'OIDC_ISSUER is required'],
+  ];
+  for (const [change, problem] of refused) {
+    assert.deepEqual(problems({ ...production, ...change }, loadApiConfig), [problem]);
+  }
+  for (const origin of ['relay.test', 'http://relay.test/', 'http://a:b@relay.test', 'ftp://x']) {
+    assert.ok(problems({ ...api, PUBLIC_ORIGIN: origin }, loadApiConfig).length > 0, origin);
   }
 });

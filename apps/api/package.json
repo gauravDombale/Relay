@@ -7,17 +7,31 @@
     "dist"
   ],
   "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@fastify/swagger": "9.10.0",
     "@fastify/type-provider-typebox": "6.3.1",
+    "@relay/application": "0.0.0",
     "@relay/config": "0.0.0",
+    "@relay/contracts": "0.0.0",
+    "@relay/domain": "0.0.0",
     "@relay/persistence": "0.0.0",
     "@relay/telemetry": "0.0.0",
     "fastify": "5.12.10",
+    "openid-client": "6.9.1",
     "typebox": "1.4.12"
   },
   "exports": {
     "./server": {
       "types": "./dist/server.d.ts",
       "default": "./dist/server.js"
+    },
+    "./oidc": {
+      "types": "./dist/auth/oidc.d.ts",
+      "default": "./dist/auth/oidc.js"
+    },
+    "./dev-login": {
+      "types": "./dist/auth/dev-login.d.ts",
+      "default": "./dist/auth/dev-login.js"
     }
   }
 }

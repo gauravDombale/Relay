@@ -1,9 +1,16 @@
 import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
+import { ApplicationError, type ApplicationErrorCode } from '@relay/application';
 
-interface Problem {
+export interface Problem {
   readonly status: number;
   readonly code: string;
   readonly title: string;
+  readonly detail?: string;
+  readonly problems?: readonly {
+    readonly code: string;
+    readonly path: string;
+    readonly message: string;
+  }[];
 }
 
 /** Framework rejections that a client can cause, mapped to stable public codes. */
@@ -15,6 +22,20 @@ const clientProblems: Readonly<Record<number, Omit<Problem, 'status'>>> = {
   415: { code: 'UNSUPPORTED_MEDIA_TYPE', title: 'The content type is not supported' },
 };
 
+const applicationStatus: Readonly<Record<ApplicationErrorCode, number>> = {
+  NOT_FOUND: 404,
+  FORBIDDEN: 403,
+  CONFLICT: 409,
+  LAST_OWNER: 409,
+  IDEMPOTENCY_MISMATCH: 409,
+  NOT_PUBLISHED: 409,
+  REVISION_MISMATCH: 412,
+  INVALID_DEFINITION: 422,
+  INVALID_INPUT: 422,
+  QUOTA_EXCEEDED: 429,
+  TEMPORARILY_UNAVAILABLE: 503,
+};
+
 export function sendProblem(reply: FastifyReply, problem: Problem): FastifyReply {
   return reply
     .code(problem.status)
@@ -23,17 +44,34 @@ export function sendProblem(reply: FastifyReply, problem: Problem): FastifyReply
     .send({ type: 'about:blank', ...problem, requestId: reply.request.id });
 }
 
-/** Every error from a parsed request leaves as RFC 9457 Problem Details, without internal messages. */
+/** Every error from a parsed request leaves as RFC 9457 Problem Details, without internals. */
 export function registerProblems(app: FastifyInstance): void {
   app.setNotFoundHandler((_request, reply) =>
     sendProblem(reply, { status: 404, code: 'NOT_FOUND', title: 'The resource was not found' }),
   );
-  app.setErrorHandler((error: FastifyError, request, reply) => {
+  app.setErrorHandler((error: FastifyError | ApplicationError, request, reply) => {
+    if (error instanceof ApplicationError) {
+      const status = applicationStatus[error.code];
+      request.log.info({ code: error.code }, 'request refused');
+      if (status === 429 || status === 503) reply.header('retry-after', status === 429 ? '5' : '1');
+      return sendProblem(reply, {
+        status,
+        code: error.code,
+        title: error.message,
+        ...(error.problems.length === 0 ? {} : { problems: error.problems }),
+      });
+    }
     const status = error.statusCode ?? 500;
     const known = clientProblems[status];
     if (known !== undefined) {
       request.log.info({ code: known.code, reason: error.code }, 'request rejected');
-      return sendProblem(reply, { status, ...known });
+      // Messages can name an unexpected property, but never repeat a submitted value.
+      const problems = error.validation?.slice(0, 20).map((issue) => ({
+        code: 'INVALID_REQUEST',
+        path: `${error.validationContext ?? 'request'}${issue.instancePath.slice(0, 200)}`,
+        message: (issue.message ?? 'is invalid').slice(0, 200),
+      }));
+      return sendProblem(reply, { status, ...known, ...(problems && { problems }) });
     }
     request.log.error({ err: error }, 'request failed');
     return sendProblem(reply, {
