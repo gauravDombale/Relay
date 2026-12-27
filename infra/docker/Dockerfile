@@ -31,7 +31,7 @@ COPY --from=dependencies /relay/node_modules node_modules
 COPY --from=build /relay/packages/persistence/migrations packages/persistence/migrations
 # Compiled packages only: no sources, and no test support.
 RUN --mount=type=bind,from=build,source=/relay/packages,target=/built \
-  for name in domain contracts application config telemetry persistence; do \
+  for name in domain contracts task-sdk application config telemetry persistence; do \
     mkdir -p "packages/$name" && cp -r "/built/$name/package.json" "/built/$name/dist" "packages/$name/" || exit 1; \
   done
 COPY --from=build /relay/${WORKSPACE}/package.json ${WORKSPACE}/package.json

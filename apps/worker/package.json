@@ -7,8 +7,17 @@
     "dist"
   ],
   "dependencies": {
+    "@relay/application": "0.0.0",
     "@relay/config": "0.0.0",
+    "@relay/domain": "0.0.0",
     "@relay/persistence": "0.0.0",
+    "@relay/task-sdk": "0.0.0",
     "@relay/telemetry": "0.0.0"
+  },
+  "exports": {
+    "./handlers": {
+      "types": "./dist/handlers/demo.d.ts",
+      "default": "./dist/handlers/demo.js"
+    }
   }
 }
