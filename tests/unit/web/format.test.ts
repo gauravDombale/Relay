@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import { duration, tickLabel, ticks } from '@relay/web/format';
+import { contentSecurityPolicy, readSettings } from '@relay/web/settings';
+
+it('writes durations without losing or inventing a unit', () => {
+  const cases: [number, string][] = [
+    [-5, '0.0 s'],
+    [440, '0.4 s'],
+    [59_940, '59.9 s'],
+    [59_960, '1 min 0 s'],
+    [245_000, '4 min 5 s'],
+    [3_599_600, '1 h 0 min'],
+    [7_380_000, '2 h 3 min'],
+  ];
+  for (const [ms, text] of cases) assert.equal(duration(ms), text);
+});
+
+it('puts few, round ticks on every time axis', () => {
+  assert.deepEqual(ticks(5_300).map(tickLabel), ['0', '1 s', '2 s', '3 s', '4 s', '5 s']);
+  assert.deepEqual(ticks(95_000).map(tickLabel), ['0', '30 s', '1 min', '1 min 30 s']);
+  assert.deepEqual(ticks(5_400_000).map(tickLabel), [
+    '0',
+    '15 min',
+    '30 min',
+    '45 min',
+    '1 h',
+    '1 h 15 min',
+    '1 h 30 min',
+  ]);
+  for (const span of [1, 1_000, 59_999, 3_600_000, 86_400_000, 30 * 86_400_000]) {
+    assert.ok(ticks(span).length <= 7, String(span));
+  }
+});
+
+it('refuses settings that would send requests somewhere unexpected', () => {
+  assert.deepEqual(readSettings({ API_ORIGIN: 'http://api:3000' }), {
+    apiOrigin: 'http://api:3000',
+    devLogin: false,
+  });
+  for (const value of [
+    undefined,
+    '',
+    'api:3000',
+    'file:///etc',
+    'http://api:3000/v1',
+    'http://u:p@api',
+  ]) {
+    assert.throws(() => readSettings({ API_ORIGIN: value }), /API_ORIGIN/);
+  }
+  assert.throws(
+    () => readSettings({ API_ORIGIN: 'http://api:3000', DEV_LOGIN: 'yes' }),
+    /DEV_LOGIN/,
+  );
+});
+
+it('allows only scripts with the nonce, and eval only in development', () => {
+  const policy = contentSecurityPolicy('abc', false);
+  assert.match(policy, /script-src 'self' 'nonce-abc' 'strict-dynamic';/);
+  assert.match(policy, /default-src 'none'/);
+  assert.match(policy, /frame-ancestors 'none'/);
+  assert.doesNotMatch(policy, /unsafe/);
+  assert.match(contentSecurityPolicy('abc', true), /'unsafe-eval'/);
+});

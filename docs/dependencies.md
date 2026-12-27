@@ -58,7 +58,7 @@ All have rolling support unless noted. Source: npm registry.
 | Engine | `cron-parser` 5.12.0, `canonicalize` 5.1.0 |
 | Telemetry | `pino` 10.4.0, `@prometheus-io/client` 0.16.1, `@opentelemetry/api` 1.10.0, `@opentelemetry/sdk-node` 0.303.0, `@opentelemetry/exporter-trace-otlp-http` 0.303.0 |
 | Web | `next` 16.5.3 (LTS to 2027-10-22; start upgrade by 2027-07-24), `react` and `react-dom` 19.3.1, `@xyflow/react` 13.1.0, `openapi-fetch` 0.17.0 |
-| Development | `openapi-typescript` 7.13.0, `eslint` 10.17.0, `typescript-eslint` 8.77.0, `prettier` 3.10.3, `fast-check` 5.0.1, `testcontainers` and `@testcontainers/postgresql` 12.2.4, `@playwright/test` 1.66.1, `@types/node` 26.6.12, `@types/pg` 8.23.1 |
+| Development | `openapi-typescript` 7.13.0, `eslint` 10.17.0, `typescript-eslint` 8.77.0, `prettier` 3.10.3, `fast-check` 5.0.1, `testcontainers` and `@testcontainers/postgresql` 12.2.4, `@playwright/test` 1.66.1, `@types/node` 26.6.12, `@types/pg` 8.23.1, **added in slice 5.1:** `@types/react` 19.3.4 and `@types/react-dom` 19.3.0 |
 
 **Check performed:** this set resolved together with strict peer checking and the override below: 443 lockfile entries, `npm audit` reported 0 known vulnerabilities. Only the metadata was resolved. Building and running on Node 26 is a Phase 1 check.
 
@@ -73,7 +73,7 @@ All have rolling support unless noted. Source: npm registry.
 | The original specification named Compose v2; 5.8.1 is installed | v5 agreed on 2026-12-27. Docker documents [both as supported](https://docs.docker.com/compose/intro/history/), using the same Compose Specification |
 | Local npm is 12.2.3; Node 26.15.1 bundles 11.21.3 | CI and images use the bundled 11.21.3; newer versions are accepted locally |
 | `cpu-features`, `protobufjs` and `ssh2` have install scripts | Install with scripts disabled; allow individually only if needed |
-| LGPL-3.0 terms apply to 14 entries, all optional platform binaries of `sharp`, used by Next.js image optimization | Not needed by the console; disable image optimization and confirm in Phase 5 that they are absent from the image |
+| LGPL-3.0 terms apply to 14 entries, all optional platform binaries of `sharp`, used by Next.js image optimization | Not needed by the console. Image optimization is off, and the image build fails if they are present (confirmed in slice 5.1) |
 | `ssh2`, `cpu-features` and `buildcheck` have no license field in the lockfile | Test-only, through `testcontainers`. Their license files were checked on 2026-12-27 and contain the MIT text |
 | Fastify [GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm) (high) | Fixed in 5.12.9; the pin is newer. Also set `requestTimeout` |
 | RabbitMQ 4.4 | Not used. Community support ends 2027-07-31, before a late-2027 adoption would make sense |

@@ -17,4 +17,7 @@ export const handlerDescriptors = [
   { type: 'demo.classify', version: 1, effectClass: 'PURE', configSchema: demoConfig },
   { type: 'demo.notify', version: 1, effectClass: 'IDEMPOTENT', configSchema: demoConfig },
   { type: 'demo.charge', version: 1, effectClass: 'NON_IDEMPOTENT', configSchema: demoConfig },
+  // These have a real, lasting effect at the demo provider.
+  { type: 'demo.notify', version: 2, effectClass: 'IDEMPOTENT', configSchema: demoConfig },
+  { type: 'demo.charge', version: 2, effectClass: 'NON_IDEMPOTENT', configSchema: demoConfig },
 ] as const;

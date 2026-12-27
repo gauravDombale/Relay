@@ -27,6 +27,7 @@ const applicationStatus: Readonly<Record<ApplicationErrorCode, number>> = {
   FORBIDDEN: 403,
   LAST_OWNER: 409,
   IDEMPOTENCY_MISMATCH: 409,
+  INVALID_TRANSITION: 409,
   NOT_PUBLISHED: 409,
   REVISION_MISMATCH: 412,
   INVALID_DEFINITION: 422,

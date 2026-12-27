@@ -26,7 +26,7 @@ export interface ClaimRequest {
 
 /** Stored and shown to users. */
 export interface TaskFailure {
-  readonly code: FailureCode | 'REVIEW_REQUIRED';
+  readonly code: FailureCode | 'REVIEW_REQUIRED' | 'CANCELLED';
   readonly message: string;
   readonly effectNotPerformed?: boolean;
 }

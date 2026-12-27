@@ -3,9 +3,17 @@ import tseslint from 'typescript-eslint';
 import { boundaryConfigs } from './eslint.boundaries.js';
 
 export default defineConfig(
-  globalIgnores(['**/dist/', 'coverage/', 'artifacts/']),
+  globalIgnores([
+    '**/dist/',
+    'coverage/',
+    'artifacts/',
+    '**/.next/',
+    '**/next-env.d.ts',
+    // Generated from the API's document by `npm run openapi`.
+    'apps/web/src/api/schema.d.ts',
+  ]),
   {
-    files: ['**/*.ts'],
+    files: ['**/*.ts', '**/*.tsx'],
     extends: [tseslint.configs.strictTypeChecked],
     languageOptions: { parserOptions: { projectService: true } },
     rules: {

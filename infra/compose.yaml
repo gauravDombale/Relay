@@ -85,7 +85,8 @@ services:
     environment:
       <<: *environment
       DB_PASSWORD_FILE: /run/secrets/relay_api_password
-      PUBLIC_ORIGIN: http://localhost:${RELAY_API_PORT:-3000}
+      # Browsers use the console's address, which forwards to this service.
+      PUBLIC_ORIGIN: http://localhost:${RELAY_WEB_PORT:-3001}
       # Passwordless, so the port is published on this computer only.
       DEV_LOGIN: enabled
       # Reachable only from other containers.
@@ -98,6 +99,29 @@ services:
     healthcheck: *healthcheck
     networks: [private, edge]
     ports: ['127.0.0.1:${RELAY_API_PORT:-3000}:3000']
+
+  web:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile.web
+    image: relay/web:dev
+    mem_limit: 256m
+    environment:
+      API_ORIGIN: http://api:3000
+      # Only shows the form. The API decides whether the login exists.
+      DEV_LOGIN: enabled
+    healthcheck:
+      <<: *healthcheck
+      test:
+        - CMD
+        - /usr/local/bin/node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/live').then((r) => process.exit(Number(!r.ok)), () => process.exit(1))"
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [private, edge]
+    ports: ['127.0.0.1:${RELAY_WEB_PORT:-3001}:3000']
 
   scheduler:
     <<: *service
@@ -141,7 +165,7 @@ services:
       # The same address must work in the browser and inside the API container.
       KC_HOSTNAME: http://keycloak.localhost:8080
       KC_HEALTH_ENABLED: 'true'
-      RELAY_ORIGIN: http://localhost:${RELAY_API_PORT:-3000}
+      RELAY_ORIGIN: http://localhost:${RELAY_WEB_PORT:-3001}
     secrets: [keycloak_admin_password, keycloak_demo_password, oidc_client_password]
     volumes:
       - ./docker/keycloak/start.sh:/relay/start.sh:ro

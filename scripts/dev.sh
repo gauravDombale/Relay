@@ -33,6 +33,8 @@ case "${1:-}" in
     compose build
     compose up --detach --wait --wait-timeout 120
     echo "Relay API: http://$(compose port api 3000)/health/ready"
+    # localhost, not 127.0.0.1: the API accepts changes only from this exact address.
+    echo "Relay console: http://localhost:$(compose port web 3000 | sed 's/.*://')"
     ;;
   migrate)
     create_secrets

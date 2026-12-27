@@ -5,13 +5,16 @@ import type { ClaimedTask, WorkQueue } from '@relay/application';
 import { createPool, createWorkQueue, type Pool } from '@relay/persistence';
 import { createLogger } from '@relay/telemetry';
 import { demoHandlers } from '@relay/worker/handlers';
-import { field, TestApi, type Person } from './api.ts';
+import { field, TestApi, type Answer, type Person } from './api.ts';
 
 export interface TestNode {
   readonly id: string;
   readonly dependsOn?: readonly string[];
   readonly type?: string;
+  readonly handlerVersion?: number;
   readonly maxAttempts?: number;
+  /** Also used as the longest delay, so that every attempt waits up to this long. */
+  readonly retryDelayMs?: number;
   readonly timeoutMs?: number;
   readonly input?: object;
   readonly config?: object;
@@ -138,11 +141,17 @@ export class TestEngine {
     const base = `/tenants/${tenant.id}/workflows`;
     const definition = {
       schemaVersion: 1,
-      nodes: nodes.map(({ maxAttempts = 3, type = 'demo.extract', ...node }) => ({
+      nodes: nodes.map(({ maxAttempts = 3, retryDelayMs, type = 'demo.extract', ...node }) => ({
+        handlerVersion: 1,
         ...node,
         type,
-        handlerVersion: 1,
-        retry: { maxAttempts },
+        retry: {
+          maxAttempts,
+          ...(retryDelayMs !== undefined && {
+            baseDelayMs: retryDelayMs,
+            maxDelayMs: retryDelayMs,
+          }),
+        },
       })),
     };
     const created = await tenant.owner.call('POST', base, { name: 'Test', definition });
@@ -158,6 +167,11 @@ export class TestEngine {
       runs.push(field(started.body, 'id'));
     }
     return runs;
+  }
+
+  /** Cancels a run through the API, as the tenant's owner. */
+  cancel(tenant: TestTenant, run: string, body: object = {}): Promise<Answer> {
+    return tenant.owner.call('POST', `/tenants/${tenant.id}/runs/${run}/cancel`, body);
   }
 
   /** Hides work left by earlier tests, so that claims return only new tasks. */

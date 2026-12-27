@@ -16,8 +16,8 @@
   },
   "exports": {
     "./handlers": {
-      "types": "./dist/handlers/demo.d.ts",
-      "default": "./dist/handlers/demo.js"
+      "types": "./dist/handlers/index.d.ts",
+      "default": "./dist/handlers/index.js"
     },
     "./worker": {
       "types": "./dist/worker.d.ts",

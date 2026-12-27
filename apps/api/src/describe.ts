@@ -8,7 +8,11 @@ const unavailable = (): Promise<never> =>
 
 /** Builds the OpenAPI document from the real routes, without a database. */
 export async function describeApi(): Promise<object> {
-  const stores: TenantStores = { inTenant: unavailable, startRun: unavailable };
+  const stores: TenantStores = {
+    inTenant: unavailable,
+    startRun: unavailable,
+    controlRun: unavailable,
+  };
   const identities: IdentityStore = {
     login: unavailable,
     findSession: unavailable,

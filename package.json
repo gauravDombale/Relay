@@ -17,14 +17,15 @@
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0",
     "build": "tsc -b",
-    "typecheck": "tsc -b && tsc -p tests",
+    "build:web": "npm run build --workspace apps/web",
+    "typecheck": "tsc -b && tsc -p tests && tsc -p apps/web",
     "test:unit": "tsc -b && node --test 'tests/unit/**/*.test.ts'",
     "test:contract": "tsc -b && node --test 'tests/contract/**/*.test.ts'",
     "test:integration": "tsc -b && node --test --test-concurrency=2 --test-timeout=120000 'tests/integration/**/*.test.ts'",
-    "test:e2e": "node scripts/not-implemented.mjs test:e2e 5",
+    "test:e2e": "tsc -b && npm run build:web && node --test --test-concurrency=1 --test-timeout=180000 'tests/e2e/**/*.test.ts'",
     "test:chaos": "node scripts/not-implemented.mjs test:chaos 8",
     "test:load": "tsc -b && node tests/load/load.ts",
-    "demo:seed": "node scripts/not-implemented.mjs demo:seed 5",
+    "demo:seed": "node scripts/seed-demo.mjs",
     "check": "scripts/check.sh",
     "dev:up": "scripts/dev.sh up",
     "dev:up:keycloak": "scripts/dev.sh up --keycloak",
@@ -33,15 +34,22 @@
     "dev:reset": "scripts/dev.sh reset",
     "db:migrate": "scripts/dev.sh migrate",
     "test:coverage": "scripts/coverage.sh",
-    "openapi": "tsc -b && node scripts/openapi.mjs"
+    "openapi": "tsc -b && node scripts/openapi.mjs && prettier --write docs/api/openapi.json"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "fast-check": "5.0.1",
     "jose": "6.3.1",
+    "openapi-typescript": "7.13.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }

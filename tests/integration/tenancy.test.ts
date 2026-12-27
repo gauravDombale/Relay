@@ -105,7 +105,7 @@ describe('every database function', () => {
   it('has a fixed search path, and is closed to PUBLIC', async () => {
     const unsafe = await database.admin(`
       SELECT p.oid::regprocedure::text AS name FROM pg_proc p
-      WHERE p.pronamespace = 'relay'::regnamespace
+      WHERE p.pronamespace IN ('relay'::regnamespace, 'demo_provider'::regnamespace)
         AND (p.proconfig IS NULL
           OR NOT p.proconfig::text LIKE '%search_path=pg_catalog, pg_temp%'
           OR has_function_privilege('public', p.oid, 'EXECUTE'))`);
@@ -115,11 +115,13 @@ describe('every database function', () => {
   it('runs with raised rights only as relay_engine', async () => {
     const wrong = await database.admin(`
       SELECT p.oid::regprocedure::text AS name FROM pg_proc p
-      WHERE p.pronamespace = 'relay'::regnamespace AND p.prosecdef
+      WHERE p.pronamespace IN ('relay'::regnamespace, 'demo_provider'::regnamespace)
+        AND p.prosecdef
         AND p.proowner <> 'relay_engine'::regrole`);
     assert.deepEqual(wrong.rows, []);
     const canCreate = await database.admin(
-      "SELECT has_schema_privilege('relay_engine', 'relay', 'CREATE') AS yes",
+      `SELECT has_schema_privilege('relay_engine', 'relay', 'CREATE')
+         OR has_schema_privilege('relay_engine', 'demo_provider', 'CREATE') AS yes`,
     );
     assert.equal(canCreate.rows[0]?.['yes'], false);
   });

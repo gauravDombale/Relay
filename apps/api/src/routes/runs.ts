@@ -35,6 +35,31 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
     },
   );
 
+  app.post(
+    '/tenants/:tenantId/runs/:runId/cancel',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary:
+          'Cancel a run. Running tasks are asked to stop, and effects that already happened are ' +
+          'not undone. Repeating a cancel changes nothing',
+        params: contract.RunParams,
+        body: contract.CancelRun,
+        response: { 200: contract.ControlledRun, ...problemResponses },
+      },
+      // The reason is optional, so the whole body is too.
+      preValidation: (request, _reply, done) => {
+        const body: unknown = request.body;
+        if (body === undefined || body === null) request.body = {};
+        done();
+      },
+    },
+    async (request) => {
+      const { params, body } = request;
+      return runs.cancel(contextOf(request, params), params.runId, body.reason);
+    },
+  );
+
   app.get(
     '/tenants/:tenantId/runs/:runId',
     {

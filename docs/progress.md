@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** slice 4.1 is next. Phases 0 to 3 were approved on 2026-12-27.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. R2 has started with slice 4.4.
 
 ## Phase 0 checklist
 
@@ -154,12 +154,94 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 - Problems found by reconciliation are logged and counted. Alerts arrive in Phase 6, and repair is manual.
 - A forward jump of the database clock ends leases early. This happened once, after the laptop had slept. Work is then repeated and the old results are rejected, so nothing is corrupted, but an uncertain `NON_IDEMPOTENT` task goes to review. Database servers need a steadily synchronized clock.
 - The handlers are demonstrations without external effects. The provider that proves deduplication arrives in slice 4.3.
-- A run cannot be cancelled yet, and its deadline is stored but not enforced.
+- A run cannot be cancelled yet, and its deadline is stored but not enforced. (Cancel was added in slice 4.2.)
 
 **Phase 3 gate: approved.** The notes above describe the state at that gate.
+
+## Phase 4 progress
+
+| Slice | State |
+|---|---|
+| 4.1 Retry classification, backoff, exhaustion, skipping | Done; F11 and F12 are tested |
+| 4.2 Cancel | Done; F13 is tested |
+| 4.3 Demo provider and `REVIEW_REQUIRED` | Done; F14 and F15 are tested |
+
+### Slice 4.1, 2026-12-27
+
+The behaviour was already built in Phase 3, so this slice added the missing proof and changed no engine code.
+
+- **F11:** the only scheduler gets `SIGKILL` while retries wait. They stay stored and overdue, and a new scheduler releases each one once. Uses real processes.
+- **F12:** two tasks use up their attempts with a real worker and scheduler. Everything below them is skipped once, while another branch is still running and then finishes.
+- Failure codes and `Retry-After` are followed from the handler to the stored due time, including the 15-minute limit.
+- Of 5 deliberate mistakes, the new tests caught 4. The fifth, releasing retries too early, is caught by the existing scheduler tests.
+
+Checks: 92 unit, 7 contract and 266 integration tests; all pass, none skipped.
+
+### Slice 4.2, 2026-12-27
+
+- `POST /runs/:id/cancel` gives up everything that has not started, in one transaction, and asks running tasks to stop. Repeating it changes nothing. A run that succeeded or failed answers 409.
+- **F13:** each order of cancel against claim and completion is forced by queueing both calls behind the tenant's lock. A further test cancels 24 runs while 4 workers claim, retry and complete.
+- The SQL and domain tables now also agree about cancelling.
+- 6 of 6 deliberate mistakes were caught.
+- Found and fixed: a handler stopped by a cancel would have been stored as an unexpected failure, and a cancel without a body was refused.
+
+Checks: 92 unit, 7 contract and 302 integration tests; all pass, none skipped. The first full run failed: the readiness check still accepted a database without the new migration. That is fixed.
+
+**Limits:** a worker notices a cancel at its next heartbeat, so after up to about 10 s. Effects that already happened are not undone. If a task succeeds after the cancel, its result is discarded, so the task shows `CANCELLED` although its effect happened.
+
+### Slice 4.3, 2026-12-27
+
+- A durable demo provider in its own schema, reached over its own connections and committed separately from the engine. `notify` recognizes Relay's key. `charge` does not, so a repeat would charge twice.
+- `demo.notify` and `demo.charge` got a version 2 that uses it. Version 1 is unchanged, because released versions never change.
+- **F14 and F15:** a real worker gets `SIGKILL` after the effect has happened and before Relay can record it. The notification is repeated with the same key and happens once. The charge is not repeated: the task fails with `REVIEW_REQUIRED`.
+- The same holds when the worker survives and only the provider's answer is lost. A charge that certainly did not happen is retried.
+- 4 of 4 deliberate mistakes were caught.
+
+Checks: 94 unit, 7 contract and 311 integration tests; all pass, none skipped.
+
+**Limits:** the provider is a stand-in on the same database server, so it proves the engine's behaviour, not that of a real provider. It remembers keys forever, while real ones forget them after some time. Its rows are not cleaned up until retention arrives in Phase 6. A person who reviews a charge has to look it up in the database; there is no screen or route for it.
+
+### Decision
+
+The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
+
+## Phase 5 progress
+
+### Slice 5.1, 2026-12-27
+
+- A Next.js console: sign-in and sign-out, workspaces, a run list, and a read-only page per run. The page asks for news every 2 s and stops when the run has finished.
+- The timeline has one row per task and one bar per attempt, built only from the stored events. A lost attempt stays visible next to the one that replaced it. The same facts are in a table.
+- The console's server forwards `/api` and `/auth`, so the browser sees one origin. It decides nothing about access. Its types are generated from the API's document, and a contract test fails when they are out of date.
+- Pages carry a strict content security policy with a new nonce each time.
+- Runs now include `workflowName`. A failed sign-in leads people back to the sign-in page; programs still get Problem Details.
+
+| Acceptance | Result |
+|---|---|
+| A viewer can follow a recovered run | Pass; in a real browser, without a reload, while a real worker gets `SIGKILL` |
+| Another tenant is denied | Pass; the API answers 404 and the page shows nothing of the run |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | 109, 8, 312 and 9; all pass, none skipped |
+| Deliberate mistakes in the console | 6 of 6 caught by the browser tests |
+| Sign-in through a real Keycloak, through the console | Pass, with `npm run test:sign-in` |
+| Console image | No fixable high or critical findings; the image optimizer and its LGPL libraries are absent; 156 MB of memory used |
+| npm advisories | 0 known vulnerabilities |
+
+Found and fixed: with a wrong API address the console's server kept running without answering; now it stops with a message. It also tried to write a cache to its read-only disk.
+
+`npm run demo:seed` now gives a development user a workspace with example runs. Without it, a new user sees an empty console, because workspaces can only be created through the API. Slice 5.4 adds this to the console.
+
+One integration run had 4 failures in timing tests while the laptop slept for most of it. The full run after it passed.
+
+**Limits:** the console cannot change anything except the session. The run list has no filters. Task outputs are not shown. Someone who follows a link while signed out lands on the workspaces page after signing in. The browser tests use Chromium only, and a full accessibility review is slice 5.5.
+
+**Conflict found:** the R1 demo asked to show the rejected stale result in the timeline, but the specification says that stale results never change history. The specification wins; the [backlog](backlog.md) says what the page does instead.
+
+**R1: approved** by the owner on 2026-12-27, including the added type packages and [ADR 0010](adr/0010-console-as-same-origin-proxy.md)'s design.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.1: retry classification, backoff, exhaustion and skip propagation.
+Slice 4.4: pause and resume.

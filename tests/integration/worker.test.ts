@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ApplicationError, type WorkQueue } from '@relay/application';
+import { createRecoveryQueue } from '@relay/persistence';
+import { Scheduler } from '@relay/scheduler/scheduler';
 import { TaskError, type HandlerRegistry, type TaskHandler } from '@relay/task-sdk';
 import { createLogger } from '@relay/telemetry';
 import { Worker, type WorkerOptions } from '@relay/worker/worker';
@@ -380,6 +382,116 @@ describe('failures', () => {
       [run],
     );
     assert.deepEqual(join.rows, [{ code: 'INPUT_TOO_LARGE' }]);
+  });
+});
+
+describe('retries', () => {
+  it('end when the attempts are used up, and other branches continue (F12)', async () => {
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const handle: TaskHandler = async (_input, { nodeId }) => {
+      if (nodeId.startsWith('bad')) throw new TaskError('TRANSIENT', 'still down');
+      if (nodeId === 'good') await released;
+      return {};
+    };
+    const scheduler = new Scheduler({
+      queue: createRecoveryQueue(engine.schedulerPool),
+      logger,
+      sweepMs: 20,
+      reconcileMs: 1_000,
+    });
+    const run = await startRun([
+      { id: 'bad-1', retryDelayMs: 10 },
+      { id: 'bad-2', retryDelayMs: 10, maxAttempts: 2 },
+      { id: 'good' },
+      { id: 'join', dependsOn: ['bad-1', 'bad-2'] },
+      { id: 'last', dependsOn: ['join', 'good'] },
+      { id: 'after-good', dependsOn: ['good'] },
+    ]);
+    startWorker({ registry: always(handle) });
+    scheduler.start();
+    try {
+      const failed = { 'bad-1': 'FAILED', 'bad-2': 'FAILED', join: 'SKIPPED', last: 'SKIPPED' };
+      await waitFor('both tasks to use up their attempts', async () => {
+        const states = await engine.states(run);
+        return (states['bad-1'] === 'FAILED' && states['bad-2'] === 'FAILED') || undefined;
+      });
+      // The other branch is certainly still running, because this test holds it back.
+      assert.deepEqual(await engine.states(run), {
+        ...failed,
+        good: 'RUNNING',
+        'after-good': 'BLOCKED',
+      });
+      assert.equal(await engine.runStatus(run), 'RUNNING');
+      release();
+      assert.equal(await finished(run), 'FAILED');
+      assert.deepEqual(await engine.states(run), {
+        ...failed,
+        good: 'SUCCEEDED',
+        'after-good': 'SUCCEEDED',
+      });
+    } finally {
+      release();
+      await scheduler.stop();
+    }
+    const attempts = await engine.api.database.admin(
+      `SELECT k.node_id AS node, a.attempt_no AS attempt, a.outcome, a.error ->> 'code' AS code
+       FROM relay.task_attempts a JOIN relay.task_runs k ON k.id = a.task_id
+       WHERE a.run_id = $1 AND k.node_id LIKE 'bad%' ORDER BY 1, 2`,
+      [run],
+    );
+    const failure = { outcome: 'FAILED', code: 'TRANSIENT' };
+    assert.deepEqual(attempts.rows, [
+      { node: 'bad-1', attempt: 1, ...failure },
+      { node: 'bad-1', attempt: 2, ...failure },
+      { node: 'bad-1', attempt: 3, ...failure },
+      { node: 'bad-2', attempt: 1, ...failure },
+      { node: 'bad-2', attempt: 2, ...failure },
+    ]);
+  });
+
+  it('follow the kind of failure, and wait as long as the provider asks', async () => {
+    const errors: Record<string, Error> = {
+      transient: new TaskError('TRANSIENT', 'x'),
+      unexpected: new Error('x'),
+      'asks-less': new TaskError('RATE_LIMITED', 'x', { retryAfterMs: 1_000 }),
+      'asks-more': new TaskError('RATE_LIMITED', 'x', { retryAfterMs: 420_000 }),
+      'asks-too-much': new TaskError('RATE_LIMITED', 'x', { retryAfterMs: 86_400_000 }),
+      'asks-nonsense': new TaskError('RATE_LIMITED', 'x', { retryAfterMs: Number.NaN }),
+      permanent: new TaskError('PERMANENT', 'x', { retryAfterMs: 1_000 }),
+      auth: new TaskError('AUTH', 'x'),
+      validation: new TaskError('VALIDATION', 'x'),
+    };
+    startWorker({
+      registry: always((_input, { nodeId }) => Promise.reject(errors[nodeId] ?? assert.fail())),
+      random: () => 0.5,
+    });
+    // Long delays, so that no later test finds these retries due.
+    const run = await startRun(Object.keys(errors).map((id) => ({ id, retryDelayMs: 600_000 })));
+    const settled = await waitFor('every task to fail once', async () => {
+      const tasks = await engine.api.database.admin(
+        `SELECT k.node_id AS node, k.state, a.attempt_no AS attempt,
+           CASE WHEN k.state = 'RETRY_WAIT' THEN
+             (extract(epoch FROM k.available_at - a.finished_at) * 1000)::integer END AS wait
+         FROM relay.task_runs k JOIN relay.task_attempts a ON a.task_id = k.id
+         WHERE k.run_id = $1 AND a.finished_at IS NOT NULL ORDER BY k.node_index`,
+        [run],
+      );
+      return tasks.rows.length === Object.keys(errors).length ? tasks.rows : undefined;
+    });
+    const waits = (node: string, wait: number) => ({ node, state: 'RETRY_WAIT', attempt: 1, wait });
+    const fails = (node: string) => ({ node, state: 'FAILED', attempt: 1, wait: null });
+    assert.deepEqual(settled, [
+      waits('transient', 300_000),
+      waits('unexpected', 300_000),
+      waits('asks-less', 300_000),
+      waits('asks-more', 420_000),
+      waits('asks-too-much', 900_000),
+      waits('asks-nonsense', 300_000),
+      fails('permanent'),
+      fails('auth'),
+      fails('validation'),
+    ]);
   });
 });
 

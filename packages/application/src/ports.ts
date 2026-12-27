@@ -1,4 +1,4 @@
-import type { CompiledWorkflow, JsonObject } from '@relay/domain';
+import type { CompiledWorkflow, JsonObject, RunControl } from '@relay/domain';
 import type { Identity, Role, TokenScope } from './identity.ts';
 import type { PageRequest } from './pagination.ts';
 
@@ -132,6 +132,7 @@ export interface StartedRun {
 export interface Run {
   readonly id: string;
   readonly workflowId: string;
+  readonly workflowName: string;
   readonly version: number;
   readonly status: string;
   readonly input: JsonObject;
@@ -206,6 +207,23 @@ export interface StartRunCommand {
   readonly input: JsonObject;
 }
 
+export interface ControlRunCommand {
+  readonly tenantId: string;
+  readonly actor: Identity;
+  /** Roles that may control runs. The database checks them again inside the transaction. */
+  readonly allowedRoles: readonly Role[];
+  readonly requestId: string;
+  readonly runId: string;
+  /** Pause and resume follow in slice 4.4. */
+  readonly control: Extract<RunControl, 'cancel'>;
+  readonly reason: string | undefined;
+}
+
+export interface ControlledRun {
+  readonly id: string;
+  readonly status: string;
+}
+
 export interface RunStore {
   listRuns(page: PageRequest): Promise<readonly RunSummary[]>;
   hasRun(id: string): Promise<boolean>;
@@ -249,4 +267,6 @@ export interface TenantStores {
   inTenant<T>(tenantId: string, work: (store: TenantStore) => Promise<T>): Promise<T>;
   /** Commits the run and its whole graph, or nothing. */
   startRun(command: StartRunCommand): Promise<StartedRun>;
+  /** Commits the whole change, or nothing. Repeating it returns the current status. */
+  controlRun(command: ControlRunCommand): Promise<ControlledRun>;
 }

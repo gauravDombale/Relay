@@ -10,6 +10,7 @@ export type ApplicationErrorCode =
   | 'INVALID_INPUT'
   | 'NOT_PUBLISHED'
   | 'IDEMPOTENCY_MISMATCH'
+  | 'INVALID_TRANSITION'
   | 'TEMPORARILY_UNAVAILABLE';
 
 /** An expected failure with a stable public code. Messages are safe to show to clients. */

@@ -33,7 +33,7 @@ export interface AttemptOptions {
 
 /** ABANDONED and LOST attempts are recovered by the scheduler. */
 export type AttemptResult =
-  'SUCCEEDED' | 'RETRY_WAIT' | 'FAILED' | 'STALE' | 'ABANDONED' | 'LOST' | 'ERROR';
+  'SUCCEEDED' | 'RETRY_WAIT' | 'FAILED' | 'CANCELLED' | 'STALE' | 'ABANDONED' | 'LOST' | 'ERROR';
 
 /** Why the handler was told to stop. */
 type StopReason = 'LEASE_ENDED' | 'CANCELLED' | 'SHUTDOWN';
@@ -204,6 +204,21 @@ function completionFor(
     : { next: 'FAILED', error: stored };
 }
 
+/** For a handler that stopped because the run was cancelled. The database never repeats it. */
+function stoppedByCancel(task: ClaimedTask, started: boolean): Completion {
+  // Someone must find out whether the effect happened, although the run is over.
+  const uncertain = started && task.effectClass === 'NON_IDEMPOTENT';
+  return {
+    next: 'FAILED',
+    error: {
+      code: uncertain ? 'REVIEW_REQUIRED' : 'CANCELLED',
+      message: started
+        ? 'The run was cancelled while the handler was working'
+        : 'The run was cancelled before the handler started',
+    },
+  };
+}
+
 /**
  * Repeats a database call through short outages, while the lease lasts. Returns undefined if
  * the lease ended first. Other errors are thrown.
@@ -249,11 +264,13 @@ export async function runAttempt(
       return 'LOST';
     }
     let completion: Completion;
+    let started = false;
     try {
       const handle = options.registry.find(task.handlerType, task.handlerVersion);
       if (handle === undefined) throw new Rejected('PERMANENT', 'The handler is not registered');
       const input = readInput(loaded);
       lease.signal.throwIfAborted();
+      started = true;
       const output: unknown = await handle(input, {
         tenantId,
         runId,
@@ -270,7 +287,12 @@ export async function runAttempt(
       if (lease.stopped === undefined && !(error instanceof TaskError)) {
         logger.warn({ err: error }, 'the handler failed');
       }
-      completion = completionFor(task, loaded, error, options.random);
+      // A failure that the handler understands says more than the cancellation does.
+      const understood = error instanceof TaskError || error instanceof Rejected;
+      completion =
+        lease.stopped === 'CANCELLED' && !understood
+          ? stoppedByCancel(task, started)
+          : completionFor(task, loaded, error, options.random);
     }
     const interrupted = lease.stopped === 'SHUTDOWN' && completion.next !== 'SUCCEEDED';
     if (lease.stopped === 'LEASE_ENDED' || interrupted) {
@@ -283,7 +305,8 @@ export async function runAttempt(
     const result = await whileHeld(lease, logger, () => queue.complete(workerId, task, completion));
     logger.info({ result: result ?? 'LEASE_ENDED', next: completion.next }, 'attempt finished');
     if (result === undefined) return 'LOST';
-    return result === 'STALE' ? 'STALE' : completion.next;
+    if (result === 'STALE') return 'STALE';
+    return lease.stopped === 'CANCELLED' ? 'CANCELLED' : completion.next;
   } catch (error) {
     logger.error({ err: error }, 'attempt failed inside the worker');
     return 'ERROR';

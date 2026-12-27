@@ -1,6 +1,6 @@
 # Demo workflow and failure matrix
 
-Status: F1 to F10 are covered by automated tests that run in CI. Search the tests for the number, for example `(F5)`. The rest is expected behaviour, not yet tested. Evidence for each phase is in [progress](progress.md).
+Status: F1 to F15 are covered by automated tests that run in CI. Search the tests for the number, for example `(F5)`. The rest is expected behaviour, not yet tested. Evidence for each phase is in [progress](progress.md).
 
 ## Demo workflow
 
@@ -16,7 +16,7 @@ flowchart LR
 | extract, classify | `PURE` | Parallel execution on different workers |
 | notify | `IDEMPOTENT` | Fan-in, and deduplication at a durable fake provider |
 
-Handlers are deterministic. A run input selects which failure to inject.
+Handlers are deterministic. The node's `config` selects a delay and failures to inject. Deduplication needs `demo.notify` version 2, which has a real effect at the demo provider; version 1 only pretends. `demo.charge` version 2 is its `NON_IDEMPOTENT` counterpart.
 
 ## Failure matrix
 
