@@ -25,7 +25,7 @@
     "test:e2e": "tsc -b && npm run build:web && node --test --test-concurrency=1 --test-timeout=180000 'tests/e2e/**/*.test.ts'",
     "test:chaos": "node scripts/not-implemented.mjs test:chaos 8",
     "test:load": "tsc -b && node tests/load/load.ts",
-    "demo:seed": "node scripts/not-implemented.mjs demo:seed 5",
+    "demo:seed": "node scripts/seed-demo.mjs",
     "check": "scripts/check.sh",
     "dev:up": "scripts/dev.sh up",
     "dev:up:keycloak": "scripts/dev.sh up --keycloak",

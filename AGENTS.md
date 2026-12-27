@@ -92,6 +92,7 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run dev:up:keycloak` | Start the local stack with a real sign-in provider |
 | `npm run test:sign-in` | Check a real sign-in; needs `dev:up:keycloak` |
 | `npm run db:migrate` | Apply migrations to the local stack |
+| `npm run demo:seed -- <name>` | Give a development user a workspace with example runs; needs `dev:up` |
 | `npm run test:e2e` | Builds the console and tests it in a real browser; needs Docker and `npx playwright install chromium` |
 | `npm run test:load` | Short load check on real processes; needs Docker |
 | `npm run openapi` | Rewrite `docs/api/openapi.json` and the console's types after changing routes |
@@ -99,7 +100,7 @@ Breaking any of these is a bug, even if tests pass.
 
 Commit only when `npm run check` and the relevant integration tests pass. Do not pipe their output in a way that hides the exit code.
 
-`test:chaos` and `demo:seed` are not built yet. A script whose feature does not exist must say so and fail, not pretend to pass.
+`test:chaos` is not built yet. A script whose feature does not exist must say so and fail, not pretend to pass.
 
 ## Done means
 

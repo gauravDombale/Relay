@@ -24,7 +24,13 @@ The database keeps its original passwords. If you delete `infra/.secrets/`, also
 
 ## Try it
 
-The local stack has a development login without a password. It is refused in production. Sign in to the console with the same name that you use here, such as `demo`, and you see that user's workspaces and runs.
+The local stack has a development login without a password. It is refused in production. A new user has no workspace, and the console cannot create one yet. This command creates one with example runs:
+
+```sh
+npm run demo:seed -- demo      # then sign in to http://localhost:3001 as "demo"
+```
+
+The examples succeed, retry, fail, get cancelled, and run slowly enough to watch. You can also use the API directly:
 
 ```sh
 api=http://localhost:3000
@@ -47,7 +53,7 @@ To sign in through a real OpenID provider instead, start the stack with `npm run
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |
 | `scripts/scan.sh image relay/api:dev` | Scans a built image |
 
-`npm run test:load` runs a short load check; see the [results and their limits](docs/performance/phase-3-load.md). `test:chaos` and `demo:seed` are not built yet and fail on purpose.
+`npm run test:load` runs a short load check; see the [results and their limits](docs/performance/phase-3-load.md). `test:chaos` is not built yet and fails on purpose.
 
 ## Design
 

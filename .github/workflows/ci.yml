@@ -63,6 +63,8 @@ jobs:
       - run: npm run dev:up
       - run: curl --fail --silent --show-error http://127.0.0.1:3000/health/ready
       - run: curl --fail --silent --show-error --output /dev/null http://localhost:3001/sign-in
+      # Twice, because the second start reuses what the first created.
+      - run: npm run demo:seed && npm run demo:seed
       - if: failure()
         run: docker compose -f infra/compose.yaml logs --no-color
       - run: npm run dev:down

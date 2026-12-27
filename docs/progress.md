@@ -230,6 +230,8 @@ The specification asks for a "dead-task view" that no slice contained. It is now
 
 Found and fixed: with a wrong API address the console's server kept running without answering; now it stops with a message. It also tried to write a cache to its read-only disk.
 
+`npm run demo:seed` now gives a development user a workspace with example runs. Without it, a new user sees an empty console, because workspaces can only be created through the API until R2.
+
 One integration run had 4 failures in timing tests while the laptop slept for most of it. The full run after it passed.
 
 **Limits:** the console cannot change anything except the session. The run list has no filters. Task outputs are not shown. Someone who follows a link while signed out lands on the workspaces page after signing in. The browser tests use Chromium only, and a full accessibility review is slice 5.5.
