@@ -10,6 +10,15 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
+      "path": "../../packages/domain"
+    },
+    {
+      "path": "../../packages/application"
+    },
+    {
+      "path": "../../packages/task-sdk"
+    },
+    {
       "path": "../../packages/config"
     },
     {

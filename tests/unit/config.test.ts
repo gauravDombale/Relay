@@ -8,7 +8,8 @@ import {
   ConfigError,
   loadApiConfig,
   loadMigrateConfig,
-  loadServiceConfig,
+  loadSchedulerConfig,
+  loadWorkerConfig,
   Secret,
   type Env,
 } from '@relay/config';
@@ -21,7 +22,7 @@ const valid: Env = {
   DB_PASSWORD: canary,
 };
 
-function problems(env: Env, load = (source: Env): unknown => loadServiceConfig('worker', source)) {
+function problems(env: Env, load: (source: Env) => unknown = loadWorkerConfig) {
   try {
     load(env);
   } catch (error) {
@@ -32,7 +33,7 @@ function problems(env: Env, load = (source: Env): unknown => loadServiceConfig('
 }
 
 test('a valid environment loads with the documented defaults', () => {
-  const config = loadServiceConfig('worker', valid);
+  const config = loadWorkerConfig(valid);
   assert.equal(config.database.user, 'relay_worker');
   assert.equal(config.database.poolMax, 5);
   assert.equal(config.database.lockTimeoutMs, 500);
@@ -78,12 +79,45 @@ test('a secret can come from a mounted file, but not from two places', (t) => {
   const file = join(directory, 'password');
   writeFileSync(file, `${canary}\n`);
   const fromFile = { ...valid, DB_PASSWORD: undefined, DB_PASSWORD_FILE: file };
-  assert.equal(loadServiceConfig('worker', fromFile).database.password.reveal(), canary);
+  assert.equal(loadWorkerConfig(fromFile).database.password.reveal(), canary);
   assert.equal(problems({ ...valid, DB_PASSWORD_FILE: file }).length, 1);
   writeFileSync(file, '\n');
   assert.deepEqual(problems(fromFile), ['DB_PASSWORD_FILE points to an empty file']);
   assert.deepEqual(problems({ ...fromFile, DB_PASSWORD_FILE: join(directory, 'missing') }), [
     'DB_PASSWORD_FILE cannot be read',
+  ]);
+});
+
+test('worker settings have safe defaults, and leave room for a missed heartbeat', () => {
+  assert.partialDeepStrictEqual(loadWorkerConfig(valid), {
+    concurrency: 10,
+    leaseMs: 30_000,
+    heartbeatMs: 10_000,
+    drainMs: 8_000,
+  });
+  const timing = { WORKER_LEASE_MS: '1000', WORKER_HEARTBEAT_MS: '501' };
+  assert.deepEqual(problems({ ...valid, ...timing }, loadWorkerConfig), [
+    'WORKER_HEARTBEAT_MS must be at most half of WORKER_LEASE_MS',
+  ]);
+  assert.deepEqual(
+    problems({ ...valid, ...timing, WORKER_HEARTBEAT_MS: '500' }, loadWorkerConfig),
+    [],
+  );
+});
+
+test('the scheduler looks often enough to recover a lost worker within 10 seconds', () => {
+  assert.partialDeepStrictEqual(loadSchedulerConfig(valid), {
+    sweepMs: 2_000,
+    reconcileMs: 60_000,
+  });
+});
+
+test('metrics of the API never share the port that is open to users', () => {
+  const api = { ...valid, PUBLIC_ORIGIN: 'http://localhost:3000', HTTP_PORT: '3000' };
+  assert.equal(loadApiConfig(api).metricsPort, undefined);
+  assert.equal(loadApiConfig({ ...api, METRICS_PORT: '9464' }).metricsPort, 9464);
+  assert.deepEqual(problems({ ...api, METRICS_PORT: '3000' }, loadApiConfig), [
+    'METRICS_PORT must differ from HTTP_PORT, which is open to users',
   ]);
 });
 

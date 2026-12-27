@@ -109,9 +109,55 @@ function readService(env: EnvReader, service: Exclude<ServiceName, 'migrate'>): 
   };
 }
 
-export function loadServiceConfig(service: 'scheduler' | 'worker', source: Env): ServiceConfig {
+export interface WorkerConfig extends ServiceConfig {
+  readonly concurrency: number;
+  readonly leaseMs: number;
+  readonly heartbeatMs: number;
+  readonly pollMs: { readonly min: number; readonly max: number };
+  /** Shorter than the shutdown limit, so that abandoned tasks can still be logged. */
+  readonly drainMs: number;
+}
+
+export function loadWorkerConfig(source: Env): WorkerConfig {
   const env = new EnvReader(source);
-  const config = readService(env, service);
+  const base = readService(env, 'worker');
+  const leaseMs = env.integer('WORKER_LEASE_MS', { fallback: 30_000, min: 500, max: 300_000 });
+  const heartbeatMs = env.integer('WORKER_HEARTBEAT_MS', {
+    fallback: 10_000,
+    min: 100,
+    max: 100_000,
+  });
+  if (heartbeatMs * 2 > leaseMs) {
+    env.problem('WORKER_HEARTBEAT_MS must be at most half of WORKER_LEASE_MS');
+  }
+  const config: WorkerConfig = {
+    ...base,
+    concurrency: env.integer('WORKER_CONCURRENCY', { fallback: 10, min: 1, max: 100 }),
+    leaseMs,
+    heartbeatMs,
+    pollMs: { min: 250, max: 2_000 },
+    drainMs: Math.floor(base.shutdownTimeoutMs * 0.8),
+  };
+  env.finish();
+  return config;
+}
+
+export interface SchedulerConfig extends ServiceConfig {
+  readonly sweepMs: number;
+  readonly reconcileMs: number;
+}
+
+export function loadSchedulerConfig(source: Env): SchedulerConfig {
+  const env = new EnvReader(source);
+  const config: SchedulerConfig = {
+    ...readService(env, 'scheduler'),
+    sweepMs: env.integer('SCHEDULER_SWEEP_MS', { fallback: 2_000, min: 50, max: 60_000 }),
+    reconcileMs: env.integer('SCHEDULER_RECONCILE_MS', {
+      fallback: 60_000,
+      min: 100,
+      max: 3_600_000,
+    }),
+  };
   env.finish();
   return config;
 }
@@ -127,6 +173,8 @@ export interface ApiConfig extends ServiceConfig {
   readonly publicOrigin: string;
   readonly oidc: OidcConfig | undefined;
   readonly devLogin: boolean;
+  /** Private port for metrics. Without it, the API offers none. */
+  readonly metricsPort: number | undefined;
 }
 
 /** Accepts an origin or issuer URL. Plain HTTP is allowed only outside production. */
@@ -161,6 +209,12 @@ export function loadApiConfig(source: Env): ApiConfig {
         clientSecret: env.secret('OIDC_CLIENT_SECRET'),
       }
     : undefined;
+  const metricsPort = env.has('METRICS_PORT')
+    ? env.integer('METRICS_PORT', { fallback: 0, min: 1, max: 65_535 })
+    : undefined;
+  if (metricsPort === base.http.port) {
+    env.problem('METRICS_PORT must differ from HTTP_PORT, which is open to users');
+  }
   env.finish();
-  return { ...base, publicOrigin, oidc, devLogin };
+  return { ...base, publicOrigin, oidc, devLogin, metricsPort };
 }

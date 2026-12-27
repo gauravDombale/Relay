@@ -89,12 +89,16 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run test:integration` | Real PostgreSQL tests; needs Docker |
 | `npm run format` | Fix formatting |
 | `npm run dev:up`, `dev:down` | Start or stop the local stack; data is kept |
+| `npm run dev:up:keycloak` | Start the local stack with a real sign-in provider |
+| `npm run test:sign-in` | Check a real sign-in; needs `dev:up:keycloak` |
 | `npm run db:migrate` | Apply migrations to the local stack |
+| `npm run test:load` | Short load check on real processes; needs Docker |
+| `npm run openapi` | Rewrite `docs/api/openapi.json` after changing routes |
 | `scripts/scan.sh` | Secret, dependency, SBOM and image scans |
 
 Commit only when `npm run check` and the relevant integration tests pass. Do not pipe their output in a way that hides the exit code.
 
-`test:e2e`, `test:chaos`, `test:load` and `demo:seed` are not built yet. A script whose feature does not exist must say so and fail, not pretend to pass.
+`test:e2e`, `test:chaos` and `demo:seed` are not built yet. A script whose feature does not exist must say so and fail, not pretend to pass.
 
 ## Done means
 

@@ -1,0 +1,36 @@
+import type { EffectClass, RetryPolicy } from '@relay/domain';
+import type { Completion } from './work-queue.ts';
+
+/** An attempt whose worker stopped extending its lease. */
+export interface ExpiredLease {
+  readonly tenantId: string;
+  readonly runId: string;
+  readonly taskId: string;
+  readonly nodeId: string;
+  readonly attempt: number;
+  readonly fence: string;
+  readonly effectClass: EffectClass;
+  readonly retry: RetryPolicy;
+  /** The attempt used all its time. Otherwise its worker disappeared. */
+  readonly timedOut: boolean;
+}
+
+export type Recovery = Exclude<Completion, { readonly next: 'SUCCEEDED' }>;
+
+export interface Inconsistency {
+  readonly problem: 'RUN_COUNTERS' | 'RUN_CANNOT_PROGRESS' | 'PENDING_PARENTS' | 'TENANT_COUNTERS';
+  readonly runId: string | null;
+}
+
+/** What a scheduler may do. Each method is one short transaction, for at most one tenant. */
+export interface RecoveryQueue {
+  expiredLeases(limit: number): Promise<readonly ExpiredLease[]>;
+  /** False means that the attempt was no longer expired, and that nothing was changed. */
+  settleExpired(lease: ExpiredLease, recovery: Recovery): Promise<boolean>;
+  tenantsWithDueRetries(limit: number): Promise<readonly string[]>;
+  /** Returns how many tasks became ready. */
+  promoteRetries(tenantId: string, limit: number): Promise<number>;
+  /** Pages through all tenants. Starts at the beginning without `after`. */
+  tenants(limit: number, after?: string): Promise<readonly string[]>;
+  findInconsistencies(tenantId: string): Promise<readonly Inconsistency[]>;
+}

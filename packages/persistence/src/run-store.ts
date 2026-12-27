@@ -1,23 +1,101 @@
-import type { Run, RunStore, StartedRun, StartRunCommand } from '@relay/application';
+import type {
+  Run,
+  RunEvent,
+  RunStore,
+  RunSummary,
+  StartedRun,
+  StartRunCommand,
+  Task,
+  TaskAttempt,
+  TaskSummary,
+} from '@relay/application';
 import type { Pool } from './pool.ts';
 import { retryConflicts } from './retry.ts';
 import { isoTime } from './sql.ts';
 import type { TransactionClient } from './transaction.ts';
 
+const runColumns = `r.id, r.workflow_id AS "workflowId", v.version_no AS version, r.status,
+  r.total, r.succeeded, r.failed, r.unfinished, r.cancel_reason AS "cancelReason",
+  ${isoTime('r.created_at')} AS "createdAt", ${isoTime('r.deadline_at')} AS "deadlineAt",
+  ${isoTime('r.started_at')} AS "startedAt", ${isoTime('r.finished_at')} AS "finishedAt"`;
+const runTables = `relay.workflow_runs r
+  JOIN relay.workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.version_id`;
+/** Only the parts of a stored error that are meant for users. */
+const errorOf = (column: string): string =>
+  `CASE WHEN ${column} IS NOT NULL THEN jsonb_build_object(
+     'code', ${column} -> 'code', 'message', ${column} -> 'message') END AS error`;
+const taskColumns = `k.id, k.run_id AS "runId", k.node_id AS "nodeId", k.state,
+  k.handler_type AS "handlerType", k.handler_version AS "handlerVersion",
+  k.effect_class AS "effectClass", k.attempt_count AS attempts, k.max_attempts AS "maxAttempts",
+  CASE WHEN k.state = 'RETRY_WAIT' THEN ${isoTime('k.available_at')} END AS "retryAt",
+  ${errorOf('k.error')}, ${isoTime('k.finished_at')} AS "finishedAt"`;
+
 export function createRunStore(client: TransactionClient, tenantId: string): RunStore {
+  const exists = async (table: 'workflow_runs' | 'task_runs', id: string): Promise<boolean> => {
+    const result = await client.query(
+      `SELECT 1 FROM relay.${table} WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, id],
+    );
+    return result.rows.length === 1;
+  };
+
   return {
     findRun: async (id) => {
       const result = await client.query<Run>(
-        `SELECT r.id, r.workflow_id AS "workflowId", v.version_no AS version, r.status, r.input,
-           r.total, r.succeeded, r.failed, r.unfinished, r.cancel_reason AS "cancelReason",
-           ${isoTime('r.created_at')} AS "createdAt", ${isoTime('r.deadline_at')} AS "deadlineAt",
-           ${isoTime('r.started_at')} AS "startedAt", ${isoTime('r.finished_at')} AS "finishedAt"
-         FROM relay.workflow_runs r
-         JOIN relay.workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.version_id
-         WHERE r.tenant_id = $1 AND r.id = $2`,
+        `SELECT ${runColumns}, r.input FROM ${runTables} WHERE r.tenant_id = $1 AND r.id = $2`,
         [tenantId, id],
       );
       return result.rows[0];
+    },
+    listRuns: async ({ limit, after }) => {
+      const result = await client.query<RunSummary>(
+        `SELECT ${runColumns} FROM ${runTables}
+         WHERE r.tenant_id = $1
+           AND ($2::timestamptz IS NULL OR (r.created_at, r.id) < ($2::timestamptz, $3::uuid))
+         ORDER BY r.created_at DESC, r.id DESC LIMIT $4`,
+        [tenantId, after?.at ?? null, after?.id ?? null, limit + 1],
+      );
+      return result.rows;
+    },
+    hasRun: (id) => exists('workflow_runs', id),
+    listTasks: async (runId) => {
+      const result = await client.query<TaskSummary>(
+        `SELECT ${taskColumns} FROM relay.task_runs k
+         WHERE k.tenant_id = $1 AND k.run_id = $2 ORDER BY k.node_index LIMIT 100`,
+        [tenantId, runId],
+      );
+      return result.rows;
+    },
+    hasTask: (id) => exists('task_runs', id),
+    findTask: async (id) => {
+      const result = await client.query<Task>(
+        `SELECT ${taskColumns}, k.output FROM relay.task_runs k
+         WHERE k.tenant_id = $1 AND k.id = $2`,
+        [tenantId, id],
+      );
+      return result.rows[0];
+    },
+    listAttempts: async (taskId) => {
+      const result = await client.query<TaskAttempt>(
+        `SELECT a.attempt_no AS attempt, a.worker_id AS "workerId",
+           ${isoTime('a.started_at')} AS "startedAt", ${isoTime('a.finished_at')} AS "finishedAt",
+           a.outcome, ${errorOf('a.error')}
+         FROM relay.task_attempts a
+         WHERE a.tenant_id = $1 AND a.task_id = $2 ORDER BY a.attempt_no LIMIT 100`,
+        [tenantId, taskId],
+      );
+      return result.rows;
+    },
+    listEvents: async (runId, after, limit) => {
+      const result = await client.query<RunEvent>(
+        `SELECT e.seq::text AS seq, e.type, e.payload_version AS "payloadVersion", e.payload,
+           ${isoTime('e.at')} AS at
+         FROM relay.run_events e
+         WHERE e.tenant_id = $1 AND e.run_id = $2 AND e.seq > $3::bigint
+         ORDER BY e.seq LIMIT $4`,
+        [tenantId, runId, after, limit],
+      );
+      return result.rows;
     },
     findIdempotentRun: async (actorId, key) => {
       const result = await client.query<StartedRun & { requestHash: Buffer }>(

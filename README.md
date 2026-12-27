@@ -1,10 +1,10 @@
 # Relay
 
-[![CI](https://github.com/gauravDombale/Stratum/actions/workflows/ci.yml/badge.svg)](https://github.com/gauravDombale/Stratum/actions/workflows/ci.yml)
+[![CI](https://github.com/gauravDombale/Relay/actions/workflows/ci.yml/badge.svg)](https://github.com/gauravDombale/Relay/actions/workflows/ci.yml)
 
 A multi-tenant workflow engine built on TypeScript and PostgreSQL. It is designed to run versioned task graphs on distributed workers and to recover when they fail.
 
-**Status: Phase 2 of 9, secure API.** You can sign in, create tenants, draft and publish workflows, and start runs. **Nothing executes the runs yet:** workers arrive in Phase 3, so a started run stays `QUEUED`. See [progress](docs/progress.md).
+**Status: Phase 3 of 9, distributed execution, is complete.** You can sign in, create tenants, draft and publish workflows, and start runs. Workers execute them with demo handlers, and schedulers recover the tasks of crashed workers. The API shows runs, tasks, attempts and events. **Not built yet:** cancelling, schedules and the web interface. See [progress](docs/progress.md).
 
 ## Run it locally
 
@@ -45,7 +45,7 @@ To sign in through a real OpenID provider instead, start the stack with `npm run
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |
 | `scripts/scan.sh image relay/api:dev` | Scans a built image |
 
-`test:e2e`, `test:chaos`, `test:load` and `demo:seed` are not built yet and fail on purpose.
+`npm run test:load` runs a short load check; see the [results and their limits](docs/performance/phase-3-load.md). `test:e2e`, `test:chaos` and `demo:seed` are not built yet and fail on purpose.
 
 ## Design
 

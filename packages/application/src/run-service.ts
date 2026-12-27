@@ -9,8 +9,25 @@ import {
 import { ApplicationError, notFound } from './errors.ts';
 import { authorized, type Operation, type RequestContext } from './guard.ts';
 import { rolesWith } from './identity.ts';
-import type { Run, StartedRun, TenantStores, WorkflowVersion } from './ports.ts';
+import { toPage, type Page, type PageRequest } from './pagination.ts';
+import type {
+  Run,
+  RunEvent,
+  RunSummary,
+  StartedRun,
+  Task,
+  TaskAttempt,
+  TaskSummary,
+  TenantStores,
+  WorkflowVersion,
+} from './ports.ts';
 import { hashJson } from './workflow-service.ts';
+
+export interface EventPage {
+  readonly items: readonly RunEvent[];
+  readonly nextAfter: string;
+  readonly hasMore: boolean;
+}
 
 export interface StartRun {
   readonly workflowId: string;
@@ -89,18 +106,65 @@ export class RunService {
   }
 
   get(context: RequestContext, id: string): Promise<Run> {
-    const operation: Operation = {
-      permission: 'run:read',
-      action: 'run.read',
-      resourceType: 'run',
-      resourceId: id,
-    };
-    return authorized(this.#stores, context, operation, async (store) => {
+    return authorized(this.#stores, context, read('run.read', 'run', id), async (store) => {
       const run = await store.findRun(id);
       if (run === undefined) throw notFound('The run');
       return run;
     });
   }
+
+  list(context: RequestContext, page: PageRequest): Promise<Page<RunSummary>> {
+    return authorized(this.#stores, context, read('run.list', 'run'), async (store) =>
+      toPage(await store.listRuns(page), page, ({ createdAt, id }) => ({ at: createdAt, id })),
+    );
+  }
+
+  tasks(context: RequestContext, runId: string): Promise<readonly TaskSummary[]> {
+    return authorized(this.#stores, context, read('run.tasks', 'run', runId), async (store) => {
+      const tasks = await store.listTasks(runId);
+      if (tasks.length === 0) throw notFound('The run'); // Every run has a task.
+      return tasks;
+    });
+  }
+
+  task(context: RequestContext, id: string): Promise<Task> {
+    return authorized(this.#stores, context, read('task.read', 'task', id), async (store) => {
+      const task = await store.findTask(id);
+      if (task === undefined) throw notFound('The task');
+      return task;
+    });
+  }
+
+  attempts(context: RequestContext, taskId: string): Promise<readonly TaskAttempt[]> {
+    const operation = read('task.attempts', 'task', taskId);
+    return authorized(this.#stores, context, operation, async (store) => {
+      if (!(await store.hasTask(taskId))) throw notFound('The task');
+      return store.listAttempts(taskId);
+    });
+  }
+
+  /** The caller continues with `nextAfter`, also when nothing new has happened yet. */
+  events(
+    context: RequestContext,
+    runId: string,
+    { after = '0', limit = 100 }: { readonly after?: string; readonly limit?: number },
+  ): Promise<EventPage> {
+    return authorized(this.#stores, context, read('run.events', 'run', runId), async (store) => {
+      const rows = await store.listEvents(runId, after, limit + 1);
+      if (rows.length === 0 && !(await store.hasRun(runId))) throw notFound('The run');
+      const items = rows.slice(0, limit);
+      return { items, nextAfter: items.at(-1)?.seq ?? after, hasMore: rows.length > limit };
+    });
+  }
+}
+
+function read(action: string, resourceType: string, resourceId?: string): Operation {
+  return {
+    permission: 'run:read',
+    action,
+    resourceType,
+    ...(resourceId === undefined ? {} : { resourceId }),
+  };
 }
 
 function checkInput(version: WorkflowVersion, input: unknown) {

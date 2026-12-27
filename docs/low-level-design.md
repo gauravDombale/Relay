@@ -126,7 +126,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 | `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
 | `idempotency_keys` | actor, operation, key, request_hash, run_id, expires_at (24 hours); unique (tenant, actor, operation, key) |
 | `schedule_firings` | schedule_id, scheduled_at, status, run_id; unique (tenant, schedule, scheduled_at) |
-| `worker_instances` | id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
+| `worker_instances` | Not built yet. id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
 
 CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
 
@@ -145,7 +145,7 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
 | `workflow_schedules (next_fire_at) WHERE enabled` | Due schedules |
 
-Heartbeats change `lease_expires_at`, which is indexed, so they cannot use heap-only updates. This is acceptable because short tasks finish before their first heartbeat. Phase 3 will measure it.
+Heartbeats change `lease_expires_at`, which is indexed, so they cannot use heap-only updates. This is acceptable because short tasks finish before their first heartbeat. Measured in Phase 3: 0.34 ms and 436 bytes of write-ahead log per heartbeat ([load check](performance/phase-3-load.md)).
 
 ## 4. Transactions
 
@@ -161,7 +161,8 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
 | `control_run` | api | tenant, run, tasks by id (rerun uses `start_run`) |
-| `promote_retries`, `sweep_leases`, `expire_runs` | scheduler | per tenant: tenant, runs by id, tasks by id |
+| `settle_expired`, `promote_retries`, later `expire_runs` | scheduler | one tenant: tenant, runs by id, tasks by id |
+| `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
 | `fire_schedule` | scheduler | schedule, tenant, new rows |
 
 Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms, `statement_timeout` 5 s, `idle_in_transaction_session_timeout` 5 s. Candidates are read without locks, then locked in order and **rechecked**. Expiry checks use `clock_timestamp()` after the locks are held.
@@ -175,7 +176,17 @@ Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms
 5. For each task: state `RUNNING`, attempt + 1, fence + 1, owner, lease, deadline. Insert the attempt and `TASK_STARTED`.
 6. Move the run from `QUEUED` to `RUNNING` if needed. Update counters and `last_claimed_at`.
 
-### `complete_task(tenant, run, task, attempt, fence, outcome, output, error, retry_delay_ms)`
+### `heartbeat_task` and `load_task_input`
+
+Both require the current fence, the owner and an unexpired lease.
+
+- A heartbeat never extends a lease past the attempt deadline. It returns `EXTENDED`, `CANCEL_REQUESTED` (also extended, so the worker can report the end) or `LOST`. The run status is read without a lock, so a cancel that commits a moment later is seen by the next heartbeat.
+- The worker counts its lease from before it sent the request, so it always stops no later than the database expects.
+- Only the outputs that the input mapping refers to are loaded. Together they may be 4 MiB; above that the task fails with `INPUT_TOO_LARGE`. The resolved input may be 256 KiB.
+
+When a worker shuts down, it stops claiming and lets tasks finish for 80% of the shutdown limit. Then it aborts the rest without recording a failure, because the effect is unknown. A success that arrives just after the abort is still recorded.
+
+### `complete_task(tenant, task, worker, attempt, fence, next, output, error, delay_ms)`
 
 1. Lock tenant, run, task.
 2. If this attempt was already settled **by its worker's own completion** under this fence, return `ALREADY_RECORDED`. This makes a lost response safe to retry. If the scheduler settled it (`LEASE_EXPIRED` or `TIMEOUT`), return `STALE`.
@@ -292,7 +303,7 @@ sequenceDiagram
   participant W2 as worker 2
   W1->>D: claim (fence 1)
   Note over W1: stalls, heartbeats stop
-  S->>D: sweep_leases() after 30 s
+  S->>D: expired_leases(), then settle_expired(fence 1), after 30 s
   D->>D: attempt 1 LEASE_EXPIRED, task RETRY_WAIT
   S->>D: promote_retries()
   W2->>D: claim (fence 2)
@@ -304,7 +315,11 @@ sequenceDiagram
 
 The sweep and retry promotion each run every 2 s, backoff after a lost lease is capped at 3 s, and an idle worker polls at least every 2 s. The worst case is 2 + 3 + 2 + 2 = 9 s, within the 10 s target while a slot is free.
 
-The sweep also enforces attempt timeouts. A lease never extends past the attempt deadline, so a timed-out attempt always has an expired lease. It is recorded as `TIMEOUT` when the deadline has passed and `LEASE_EXPIRED` otherwise.
+The sweep also enforces attempt timeouts. A lease never extends past the attempt deadline, so a timed-out attempt always has an expired lease. It is recorded as `TIMEOUT` when the lease ran up to the deadline and `LEASE_EXPIRED` otherwise. Both values are stored, so a late sweep gives the same answer.
+
+The sweep has two steps. The scheduler reads a list of expired leases without locks, at most 100 and at most 20 per tenant. `domain` decides between retry, failure and review. Then one call per task checks the fence and the lease again under the locks and applies the decision. If a tenant is locked, the pass skips the rest of its tasks and continues with other tenants.
+
+A worker sends its next heartbeat after the normal interval or half of the remaining lease, whichever is shorter. So a slow claim or two failed heartbeats in a row do not lose a healthy task.
 
 ## 6. Schedules (R2)
 
@@ -326,8 +341,8 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET `/workflows/:id/versions/:version` | viewer | | R1 |
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
 | GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
-| GET `/tasks/:taskId/attempts` | viewer | | R1 |
-| GET `/runs/:id/events?after=` | viewer | `seq` is a string | R1 |
+| GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |
+| GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
 | POST `/runs/:id/cancel` | editor | Idempotent | R1 |
 | POST `/runs/:id/pause`, `/resume`, `/rerun` | editor | `rerun` needs `Idempotency-Key` | R2 |
 | GET `/runs/:id/events/stream` | viewer | SSE | R2 |
@@ -349,4 +364,4 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 
 ## 8. Reconciliation
 
-Every 60 s, in bounded batches, the scheduler compares counters with actual rows and looks for impossible states, such as a non-terminal run with no unfinished tasks or a blocked task with no pending parents. It **reports and alerts**. Repair is a separate, audited operator command.
+Every 60 s, one tenant per statement, the scheduler compares counters with actual rows and looks for impossible states, such as a non-terminal run with no unfinished tasks or a blocked task with no pending parents. It **reports and alerts**. Repair is a separate, audited operator command.

@@ -88,6 +88,8 @@ services:
       PUBLIC_ORIGIN: http://localhost:${RELAY_API_PORT:-3000}
       # Passwordless, so the port is published on this computer only.
       DEV_LOGIN: enabled
+      # Reachable only from other containers.
+      METRICS_PORT: 9464
       # Set by `npm run dev:up:keycloak`. Without it, only the development login works.
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: relay

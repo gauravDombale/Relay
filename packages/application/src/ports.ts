@@ -146,6 +146,54 @@ export interface Run {
   readonly finishedAt: string | null;
 }
 
+/** A run without its input, which can be large. */
+export type RunSummary = Omit<Run, 'input'>;
+
+export interface StoredError {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** A task without its output, which can be large. */
+export interface TaskSummary {
+  readonly id: string;
+  readonly runId: string;
+  readonly nodeId: string;
+  readonly state: string;
+  readonly handlerType: string;
+  readonly handlerVersion: number;
+  readonly effectClass: string;
+  readonly attempts: number;
+  readonly maxAttempts: number;
+  /** Set only while the task waits for its next attempt. */
+  readonly retryAt: string | null;
+  readonly error: StoredError | null;
+  readonly finishedAt: string | null;
+}
+
+export interface Task extends TaskSummary {
+  readonly output: JsonObject | null;
+}
+
+export interface TaskAttempt {
+  readonly attempt: number;
+  readonly workerId: string;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  /** Null while the attempt is running. */
+  readonly outcome: string | null;
+  readonly error: StoredError | null;
+}
+
+export interface RunEvent {
+  /** Counts from 1 without gaps in each run. A string, because it is a 64-bit number. */
+  readonly seq: string;
+  readonly type: string;
+  readonly payloadVersion: number;
+  readonly payload: JsonObject;
+  readonly at: string;
+}
+
 export interface StartRunCommand {
   readonly tenantId: string;
   readonly actor: Identity;
@@ -159,6 +207,15 @@ export interface StartRunCommand {
 }
 
 export interface RunStore {
+  listRuns(page: PageRequest): Promise<readonly RunSummary[]>;
+  hasRun(id: string): Promise<boolean>;
+  /** All tasks of a run, in the order of its definition. A run has at most 100. */
+  listTasks(runId: string): Promise<readonly TaskSummary[]>;
+  hasTask(id: string): Promise<boolean>;
+  findTask(id: string): Promise<Task | undefined>;
+  listAttempts(taskId: string): Promise<readonly TaskAttempt[]>;
+  /** Events after the given one, oldest first. */
+  listEvents(runId: string, after: string, limit: number): Promise<readonly RunEvent[]>;
   findRun(id: string): Promise<Run | undefined>;
   findIdempotentRun(
     actorId: string,

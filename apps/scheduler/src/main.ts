@@ -1,22 +1,39 @@
-import { ConfigError, loadServiceConfig } from '@relay/config';
-import { createPool, isDatabaseReady } from '@relay/persistence';
-import { createLogger, createReadiness, runService, startHealthServer } from '@relay/telemetry';
+import { ConfigError, loadSchedulerConfig } from '@relay/config';
+import { createPool, createRecoveryQueue, isDatabaseReady, observePool } from '@relay/persistence';
+import {
+  createLogger,
+  createReadiness,
+  Metrics,
+  runService,
+  startHealthServer,
+} from '@relay/telemetry';
+import { Scheduler } from './scheduler.ts';
 
-// Schedules, retries and lease recovery arrive in Phase 3. Until then this process only reports its health.
 try {
-  const config = loadServiceConfig('scheduler', process.env);
+  const config = loadSchedulerConfig(process.env);
   const logger = createLogger({ service: 'scheduler', level: config.logLevel });
   await runService({
     logger,
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     start: async () => {
       const pool = createPool(config.database, 'relay-scheduler', logger);
+      const metrics = new Metrics();
+      metrics.observeProcess();
+      observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
-      const health = await startHealthServer({ ...config.http, probe: readiness.probe });
+      const health = await startHealthServer({ ...config.http, probe: readiness.probe, metrics });
       logger.info({ port: health.port }, 'health endpoint listening');
+      const scheduler = new Scheduler({
+        ...config,
+        logger,
+        metrics,
+        queue: createRecoveryQueue(pool),
+      });
+      scheduler.start();
       return {
         stop: async () => {
           readiness.drain();
+          await scheduler.stop();
           await health.close();
           await pool.end();
         },

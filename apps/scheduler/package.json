@@ -6,8 +6,16 @@
   "files": [
     "dist"
   ],
+  "exports": {
+    "./scheduler": {
+      "types": "./dist/scheduler.d.ts",
+      "default": "./dist/scheduler.js"
+    }
+  },
   "dependencies": {
+    "@relay/application": "0.0.0",
     "@relay/config": "0.0.0",
+    "@relay/domain": "0.0.0",
     "@relay/persistence": "0.0.0",
     "@relay/telemetry": "0.0.0"
   }

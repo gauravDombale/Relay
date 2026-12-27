@@ -5,8 +5,15 @@ import {
   createPool,
   createTenantStores,
   isDatabaseReady,
+  observePool,
 } from '@relay/persistence';
-import { createLogger, createReadiness, runService } from '@relay/telemetry';
+import {
+  createLogger,
+  createReadiness,
+  Metrics,
+  runService,
+  startHealthServer,
+} from '@relay/telemetry';
 import { createOidcSignIn } from './auth/oidc.ts';
 import { buildServer } from './server.ts';
 
@@ -18,6 +25,9 @@ try {
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     start: async () => {
       const pool = createPool(config.database, 'relay-api', logger);
+      const metrics = new Metrics();
+      metrics.observeProcess();
+      observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       // Loaded only on request, because production images do not contain the file.
       const devLogin = config.devLogin ? await import('./auth/dev-login.ts') : undefined;
@@ -25,6 +35,7 @@ try {
       const app = await buildServer({
         logger,
         probe: readiness.probe,
+        metrics,
         api: {
           identities: createIdentityStore(pool),
           access: new AccessService(stores),
@@ -35,11 +46,22 @@ try {
           ...(devLogin && { devLogin: devLogin.registerDevLogin }),
         },
       });
+      // On its own port, because the API's port is open to users.
+      const operations =
+        config.metricsPort === undefined
+          ? undefined
+          : await startHealthServer({
+              host: config.http.host,
+              port: config.metricsPort,
+              probe: readiness.probe,
+              metrics,
+            });
       await app.listen({ host: config.http.host, port: config.http.port });
       return {
         stop: async () => {
           readiness.drain();
           await app.close();
+          await operations?.close();
           await pool.end();
         },
       };

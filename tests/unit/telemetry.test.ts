@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Secret } from '@relay/config';
-import { createLogger, createReadiness, redactText, startHealthServer } from '@relay/telemetry';
+import {
+  createLogger,
+  createReadiness,
+  Metrics,
+  redactText,
+  startHealthServer,
+} from '@relay/telemetry';
 
 const canary = 'canary-77ab31';
 
@@ -100,4 +106,32 @@ test('liveness does not depend on readiness', async (t) => {
   assert.deepEqual(await ready.json(), { status: 'unavailable', checks: { database: 'failed' } });
   assert.equal((await fetch(`${base}/other`)).status, 404);
   assert.equal((await fetch(`${base}/health/live`, { method: 'POST' })).status, 405);
+});
+
+test('metrics are offered on the private server, and only if there are any', async (t) => {
+  const metrics = new Metrics();
+  const count = metrics.counter('test_events_total', 'Events', ['kind']);
+  const observe = metrics.duration('test_seconds', 'Durations');
+  let size = 1;
+  metrics.gauge('test_size', 'Size', () => size);
+  const options = {
+    host: '127.0.0.1',
+    port: 0,
+    probe: () => Promise.resolve({ ready: true, checks: {} }),
+  };
+  const server = await startHealthServer({ ...options, metrics });
+  const without = await startHealthServer(options);
+  t.after(() => Promise.all([server.close(), without.close()]));
+  count({ kind: 'a' });
+  count({ kind: 'a' }, 2);
+  observe(0.03);
+  size = 7; // Read when asked, not when registered.
+  const answer = await fetch(`http://127.0.0.1:${server.port}/metrics`);
+  assert.match(answer.headers.get('content-type') ?? '', /^text\/plain/);
+  const text = await answer.text();
+  assert.match(text, /^test_events_total\{kind="a"\} 3$/m);
+  assert.match(text, /^test_seconds_bucket\{le="0.05"\} 1$/m);
+  assert.match(text, /^test_seconds_bucket\{le="0.025"\} 0$/m);
+  assert.match(text, /^test_size 7$/m);
+  assert.equal((await fetch(`http://127.0.0.1:${without.port}/metrics`)).status, 404);
 });

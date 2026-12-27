@@ -1,6 +1,6 @@
 # Demo workflow and failure matrix
 
-Status: **expected behaviour, not yet tested.** Results will be recorded here with a date and commit.
+Status: F1 to F10 are covered by automated tests that run in CI. Search the tests for the number, for example `(F5)`. The rest is expected behaviour, not yet tested. Evidence for each phase is in [progress](progress.md).
 
 ## Demo workflow
 

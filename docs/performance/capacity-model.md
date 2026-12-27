@@ -1,6 +1,6 @@
 # Capacity model
 
-Status: **estimates only.** Row sizes and WAL volume are assumptions to be replaced by measurements in Phases 3 and 8.
+Status: **estimates.** The [Phase 3 load check](phase-3-load.md) measured 16-23 KB stored and 36-39 KB of write-ahead log per run on small tables. Phase 8 measures large ones.
 
 ## Declared workloads
 
