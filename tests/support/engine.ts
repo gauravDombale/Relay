@@ -11,6 +11,7 @@ export interface TestNode {
   readonly id: string;
   readonly dependsOn?: readonly string[];
   readonly type?: string;
+  readonly handlerVersion?: number;
   readonly maxAttempts?: number;
   /** Also used as the longest delay, so that every attempt waits up to this long. */
   readonly retryDelayMs?: number;
@@ -141,9 +142,9 @@ export class TestEngine {
     const definition = {
       schemaVersion: 1,
       nodes: nodes.map(({ maxAttempts = 3, retryDelayMs, type = 'demo.extract', ...node }) => ({
+        handlerVersion: 1,
         ...node,
         type,
-        handlerVersion: 1,
         retry: {
           maxAttempts,
           ...(retryDelayMs !== undefined && {

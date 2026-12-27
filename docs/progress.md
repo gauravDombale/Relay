@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** slices 4.1 and 4.2 are done, slice 4.3 is next. Phases 0 to 3 were approved on 2026-12-27.
+**Current phase:** 4, reliability and controls. **State:** slices 4.1 to 4.3 are done. For R1, only slice 5.1 is left; it starts Phase 5 and needs the owner's approval. Phases 0 to 3 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -164,6 +164,7 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 |---|---|
 | 4.1 Retry classification, backoff, exhaustion, skipping | Done; F11 and F12 are tested |
 | 4.2 Cancel | Done; F13 is tested |
+| 4.3 Demo provider and `REVIEW_REQUIRED` | Done; F14 and F15 are tested |
 
 ### Slice 4.1, 2026-12-27
 
@@ -188,6 +189,18 @@ Checks: 92 unit, 7 contract and 302 integration tests; all pass, none skipped. T
 
 **Limits:** a worker notices a cancel at its next heartbeat, so after up to about 10 s. Effects that already happened are not undone. If a task succeeds after the cancel, its result is discarded, so the task shows `CANCELLED` although its effect happened.
 
+### Slice 4.3, 2026-12-27
+
+- A durable demo provider in its own schema, reached over its own connections and committed separately from the engine. `notify` recognizes Relay's key. `charge` does not, so a repeat would charge twice.
+- `demo.notify` and `demo.charge` got a version 2 that uses it. Version 1 is unchanged, because released versions never change.
+- **F14 and F15:** a real worker gets `SIGKILL` after the effect has happened and before Relay can record it. The notification is repeated with the same key and happens once. The charge is not repeated: the task fails with `REVIEW_REQUIRED`.
+- The same holds when the worker survives and only the provider's answer is lost. A charge that certainly did not happen is retried.
+- 4 of 4 deliberate mistakes were caught.
+
+Checks: 94 unit, 7 contract and 311 integration tests; all pass, none skipped.
+
+**Limits:** the provider is a stand-in on the same database server, so it proves the engine's behaviour, not that of a real provider. It remembers keys forever, while real ones forget them after some time. Its rows are not cleaned up until retention arrives in Phase 6. A person who reviews a charge has to look it up in the database; there is no screen or route for it.
+
 ### Decision
 
 The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
@@ -196,4 +209,4 @@ The specification asks for a "dead-task view" that no slice contained. It is now
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.3: fake idempotent provider and `REVIEW_REQUIRED` (F14, F15).
+Ask the owner: slice 5.1 (sign-in, run list and read-only timeline), which completes R1.

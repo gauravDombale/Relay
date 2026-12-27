@@ -125,10 +125,11 @@ Failover with an **asynchronous** standby can lose acknowledged runs. The zero-l
 | api | 2 × 10 | 20 |
 | scheduler | 2 × 3 | 6 |
 | worker | 4 × 5 | 20 |
+| worker, demo provider | 4 × 2 | 8 |
 | Migration, monitoring, admin reserve | | 7 |
-| **Total** | | **53** |
+| **Total** | | **61** |
 
-A worker runs 10 tasks on 5 connections because handlers hold no connection while executing.
+A worker runs 10 tasks on 5 connections because handlers hold no engine connection while executing. The demo provider stands in for an external service. It lives in its own database schema and has its own small pool, so that slow provider calls cannot delay heartbeats.
 
 ## Main risks
 

@@ -57,6 +57,7 @@ flowchart LR
 | Unlimited sign-in attempts and requests | Rate limits are planned for Phase 6. Relay is for local use only until then |
 | Stored definitions and versions have no total limit per tenant | Each is at most 1 MiB. The total (`max_stored_bytes`) is enforced from slice 4.6 |
 | A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
+| The demo provider is in every build | It has no external effect, stores only hashes of requests, and only workers can call it |
 | Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |
 | Database administrators can read payloads | No per-tenant encryption in v1 |
 | An `IDEMPOTENT` handler may be declared wrongly | Requires review and a provider test per handler |

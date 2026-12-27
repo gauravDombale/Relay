@@ -7,9 +7,11 @@ import {
   type TaskHandler,
 } from '@relay/task-sdk';
 
-/** Deterministic handlers without external effects. The fake provider arrives in slice 4.3. */
-const demo =
-  (work: (input: JsonRecord, context: TaskContext) => JsonRecord): TaskHandler =>
+/** Adds the delay and the injected failures, both before the work. */
+export const demo =
+  (
+    work: (input: JsonRecord, context: TaskContext) => JsonRecord | Promise<JsonRecord>,
+  ): TaskHandler =>
   async (input, context) => {
     const { durationMs, failFirstAttempts } = context.config;
     if (typeof durationMs === 'number') {
@@ -26,6 +28,7 @@ const demo =
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const words = (value: unknown): string[] => text(value).split(/\s+/).filter(Boolean);
 
+/** Deterministic, and without external effects. */
 export const demoHandlers: readonly HandlerRegistration[] = [
   {
     type: 'demo.fetch',

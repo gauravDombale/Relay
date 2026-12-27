@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigError, loadWorkerConfig } from '@relay/config';
-import { createPool, createWorkQueue, isDatabaseReady, observePool } from '@relay/persistence';
+import {
+  createDemoProvider,
+  createPool,
+  createWorkQueue,
+  isDatabaseReady,
+  observePool,
+} from '@relay/persistence';
 import { createRegistry } from '@relay/task-sdk';
 import {
   createLogger,
@@ -9,7 +15,7 @@ import {
   runService,
   startHealthServer,
 } from '@relay/telemetry';
-import { demoHandlers } from './handlers/demo.ts';
+import { demoHandlers, providerHandlers } from './handlers/index.ts';
 import { Worker } from './worker.ts';
 
 try {
@@ -26,6 +32,12 @@ try {
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     start: async () => {
       const pool = createPool(config.database, 'relay-worker', logger);
+      // Small and separate, so that slow provider calls never hold up heartbeats and results.
+      const providerPool = createPool(
+        { ...config.database, poolMax: 2 },
+        'relay-demo-provider',
+        logger,
+      );
       const metrics = new Metrics();
       metrics.observeProcess();
       observePool(pool, metrics);
@@ -38,7 +50,10 @@ try {
         logger,
         metrics,
         queue: createWorkQueue(pool),
-        registry: createRegistry(demoHandlers),
+        registry: createRegistry([
+          ...demoHandlers,
+          ...providerHandlers(createDemoProvider(providerPool)),
+        ]),
       });
       worker.start();
       return {
@@ -46,6 +61,7 @@ try {
           readiness.drain();
           await worker.stop();
           await health.close();
+          await providerPool.end();
           await pool.end();
         },
       };
