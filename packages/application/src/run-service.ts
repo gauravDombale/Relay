@@ -5,6 +5,7 @@ import {
   limits,
   ProblemList,
   type Problem,
+  type RunControl,
 } from '@relay/domain';
 import { ApplicationError, notFound } from './errors.ts';
 import { authorized, type Operation, type RequestContext } from './guard.ts';
@@ -110,10 +111,28 @@ export class RunService {
    * Starts no further tasks and asks running ones to stop. The run ends when they have ended.
    * Effects that already happened outside are not undone.
    */
-  async cancel(context: RequestContext, runId: string, reason?: string): Promise<ControlledRun> {
+  cancel(context: RequestContext, runId: string, reason?: string): Promise<ControlledRun> {
+    return this.#control(context, runId, 'cancel', reason);
+  }
+
+  /** Starts no further tasks. Running ones may finish, and can finish the run. */
+  pause(context: RequestContext, runId: string): Promise<ControlledRun> {
+    return this.#control(context, runId, 'pause');
+  }
+
+  resume(context: RequestContext, runId: string): Promise<ControlledRun> {
+    return this.#control(context, runId, 'resume');
+  }
+
+  async #control(
+    context: RequestContext,
+    runId: string,
+    control: RunControl,
+    reason?: string,
+  ): Promise<ControlledRun> {
     const operation: Operation = {
       permission: 'run:write',
-      action: 'run.cancel',
+      action: `run.${control}`,
       resourceType: 'run',
       resourceId: runId,
     };
@@ -126,7 +145,7 @@ export class RunService {
       allowedRoles: rolesWith('run:write'),
       requestId: context.requestId,
       runId,
-      control: 'cancel',
+      control,
       reason,
     });
   }

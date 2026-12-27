@@ -227,6 +227,8 @@ export const CancelRun = Type.Object(
   },
   strict,
 );
+/** Pausing and resuming take no options. A field here would be a mistake, so it is refused. */
+export const NoOptions = Type.Object({}, strict);
 export const ControlledRun = Type.Object({ id: Uuid, status: RunStatus }, strict);
 const runFields = {
   id: Uuid,

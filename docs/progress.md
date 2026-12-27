@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. R2 has started with slice 4.4.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slice 4.4 is done.
 
 ## Phase 0 checklist
 
@@ -165,6 +165,7 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 | 4.1 Retry classification, backoff, exhaustion, skipping | Done; F11 and F12 are tested |
 | 4.2 Cancel | Done; F13 is tested |
 | 4.3 Demo provider and `REVIEW_REQUIRED` | Done; F14 and F15 are tested |
+| 4.4 Pause and resume | Done |
 
 ### Slice 4.1, 2026-12-27
 
@@ -200,6 +201,18 @@ Checks: 92 unit, 7 contract and 302 integration tests; all pass, none skipped. T
 Checks: 94 unit, 7 contract and 311 integration tests; all pass, none skipped.
 
 **Limits:** the provider is a stand-in on the same database server, so it proves the engine's behaviour, not that of a real provider. It remembers keys forever, while real ones forget them after some time. Its rows are not cleaned up until retention arrives in Phase 6. A person who reviews a charge has to look it up in the database; there is no screen or route for it.
+
+### Slice 4.4, 2026-12-27
+
+- `POST /runs/:id/pause` stops new claims in one transaction. Running attempts go on, and whatever they make ready stays hidden until `/resume`. Repeating either changes nothing. A run that is ending or has ended answers 409.
+- **"Pause prevents claims"** from the Phase 4 gate: both orders of pause against claim and completion are forced behind the tenant's lock. A further test pauses and resumes 16 runs while 4 workers claim, retry and complete. No task started during a pause, and every run finished.
+- The parity test now covers every run event; none is left as planned.
+- The console shows a pause, and no longer says that a paused task waits for a worker. Its buttons come in slice 5.4.
+- 6 of 6 deliberate mistakes were caught.
+
+Checks: 109 unit, 8 contract, 347 integration and 10 browser tests; all pass, none skipped. The migration ran on an existing local database, where pause and resume then worked.
+
+**Limits:** a pause does not stop running attempts, so a long one continues until it ends or times out. Paused time counts toward the run's deadline, which is not enforced until slice 4.8. A paused run also counts toward the tenant's limit of open runs.
 
 ### Decision
 
@@ -244,4 +257,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.4: pause and resume.
+Slice 4.5: full rerun, and rerun from the failed tasks.

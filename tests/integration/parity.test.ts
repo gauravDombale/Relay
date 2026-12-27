@@ -164,7 +164,7 @@ describe('SQL and TypeScript agree about runs', () => {
     return () => complete(run, 'a', completion);
   };
   /** Prepares the task, then returns the call that causes the event. */
-  const operations: Partial<Record<RunEvent, (run: string) => Promise<() => Promise<unknown>>>> = {
+  const operations: Record<RunEvent, (run: string) => Promise<() => Promise<unknown>>> = {
     TASK_CLAIMED: async (run) => {
       await forceTask(run, 'a', 'READY');
       return () => engine.claim(worker);
@@ -176,17 +176,21 @@ describe('SQL and TypeScript agree about runs', () => {
       await forceTask(run, 'a', 'RUNNING');
       return () => engine.cancel(tenant, run);
     },
+    PAUSE: (run) => Promise.resolve(() => engine.control(tenant, run, 'pause')),
+    RESUME_STARTED: async (run) => {
+      await admin('UPDATE relay.workflow_runs SET started_at = now() WHERE id = $1', [run]);
+      return () => engine.control(tenant, run, 'resume');
+    },
+    RESUME_UNSTARTED: (run) => Promise.resolve(() => engine.control(tenant, run, 'resume')),
   };
-  /** Events whose SQL does not exist yet, with the slice that adds it. */
-  const planned: Partial<Record<RunEvent, string>> = {
-    PAUSE: '4.4',
-    RESUME_STARTED: '4.4',
-    RESUME_UNSTARTED: '4.4',
-  };
+  const settling: readonly RunEvent[] = [
+    'ALL_TASKS_SUCCEEDED',
+    'ALL_TASKS_SETTLED_WITH_FAILURE',
+    'ACTIVE_TASKS_SETTLED',
+  ];
 
-  it('every event is either tested or planned', () => {
-    const covered = [...Object.keys(operations), ...Object.keys(planned)];
-    assert.deepEqual(covered.sort(), [...runEvents].sort());
+  it('every event is tested', () => {
+    assert.deepEqual(Object.keys(operations).sort(), [...runEvents].sort());
   });
 
   for (const state of runStates) {
@@ -194,8 +198,8 @@ describe('SQL and TypeScript agree about runs', () => {
       const operation = operations[event];
       // The same completion is a different event in a run that is being cancelled.
       const cancelling = event === 'ACTIVE_TASKS_SETTLED';
-      const settles = event !== 'TASK_CLAIMED' && event !== 'CANCEL';
-      if (operation === undefined || (settles && cancelling !== (state === 'CANCELLING'))) continue;
+      const settles = settling.includes(event);
+      if (settles && cancelling !== (state === 'CANCELLING')) continue;
       it(`${state} + ${event} -> ${nextRunState(state, event) ?? 'no change'}`, async () => {
         const [run] = await engine.runs(tenant, [{ id: 'a' }]);
         assert.ok(run);

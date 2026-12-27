@@ -1,8 +1,15 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { readPage, type RunService } from '@relay/application';
 import * as contract from '@relay/contracts';
 import { contextOf, problemResponses } from './shared.ts';
+
+/** Every field of these bodies is optional, so the whole body is too. */
+const allowNoBody = (request: FastifyRequest, _reply: unknown, done: () => void): void => {
+  const body: unknown = request.body;
+  if (body === undefined || body === null) request.body = {};
+  done();
+};
 
 export function registerRunRoutes(root: FastifyInstance, runs: RunService): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
@@ -47,17 +54,44 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
         body: contract.CancelRun,
         response: { 200: contract.ControlledRun, ...problemResponses },
       },
-      // The reason is optional, so the whole body is too.
-      preValidation: (request, _reply, done) => {
-        const body: unknown = request.body;
-        if (body === undefined || body === null) request.body = {};
-        done();
-      },
+      preValidation: allowNoBody,
     },
     async (request) => {
       const { params, body } = request;
       return runs.cancel(contextOf(request, params), params.runId, body.reason);
     },
+  );
+
+  app.post(
+    '/tenants/:tenantId/runs/:runId/pause',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary:
+          'Pause a run. No further task starts. Running tasks may finish, and if they are the ' +
+          'last ones, the run ends. Repeating a pause changes nothing',
+        params: contract.RunParams,
+        body: contract.NoOptions,
+        response: { 200: contract.ControlledRun, ...problemResponses },
+      },
+      preValidation: allowNoBody,
+    },
+    async (request) => runs.pause(contextOf(request, request.params), request.params.runId),
+  );
+
+  app.post(
+    '/tenants/:tenantId/runs/:runId/resume',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary: 'Resume a paused run. Resuming a run that is not paused changes nothing',
+        params: contract.RunParams,
+        body: contract.NoOptions,
+        response: { 200: contract.ControlledRun, ...problemResponses },
+      },
+      preValidation: allowNoBody,
+    },
+    async (request) => runs.resume(contextOf(request, request.params), request.params.runId),
   );
 
   app.get(

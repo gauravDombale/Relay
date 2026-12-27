@@ -11,6 +11,7 @@ import { StatusLabel, ToneIcon } from './status.tsx';
 interface TimelineProps {
   readonly lanes: readonly Lane[];
   readonly tasks: RunView['tasks'];
+  readonly paused: boolean;
   readonly from: number;
   readonly to: number;
 }
@@ -18,8 +19,12 @@ interface TimelineProps {
 const percent = (value: number) => `${value.toFixed(3)}%`;
 const outcomes = ['SUCCEEDED', 'RUNNING', 'LEASE_EXPIRED', 'TIMEOUT', 'FAILED', 'CANCELLED'];
 
+/** No worker will take a ready task of a paused run, so "waiting for a worker" would mislead. */
+const shownState = (state: string, paused: boolean) =>
+  paused && state === 'READY' ? 'PAUSED' : state;
+
 /** One row per task and one bar per attempt, on a shared time axis. */
-export function Timeline({ lanes, tasks, from, to }: TimelineProps) {
+export function Timeline({ lanes, tasks, paused, from, to }: TimelineProps) {
   const [active, setActive] = useState<string>();
   const span = Math.max(to - from, 1_000);
   const end = from + span;
@@ -43,7 +48,7 @@ export function Timeline({ lanes, tasks, from, to }: TimelineProps) {
           <li key={lane.taskId} className="lane" data-node={lane.nodeId}>
             <div className="lane-name">
               <strong title={lane.nodeId}>{lane.nodeId}</strong>
-              <StatusLabel name={tasks[index]?.state ?? ''} />
+              <StatusLabel name={shownState(tasks[index]?.state ?? '', paused)} />
             </div>
             <div className="plot">
               {marks.map((mark) => (
@@ -157,7 +162,7 @@ function AttemptBar(props: {
 }
 
 /** Everything the bars show, in words and numbers. */
-export function AttemptTable({ lanes, from, to }: Omit<TimelineProps, 'tasks'>) {
+export function AttemptTable({ lanes, from, to }: Omit<TimelineProps, 'tasks' | 'paused'>) {
   return (
     <div className="scroll">
       <table>

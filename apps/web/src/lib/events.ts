@@ -46,6 +46,8 @@ export const shortId = (id: string): string => id.slice(0, 8);
 const runEvents: Readonly<Record<string, string>> = {
   RUN_CREATED: 'Run accepted',
   RUN_STARTED: 'Run started',
+  RUN_PAUSED: 'Run paused. Running tasks may finish',
+  RUN_RESUMED: 'Run resumed',
   RUN_CANCELLING: 'Cancel requested',
   RUN_SUCCEEDED: 'Run succeeded',
   RUN_FAILED: 'Run failed',

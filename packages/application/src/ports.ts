@@ -214,8 +214,7 @@ export interface ControlRunCommand {
   readonly allowedRoles: readonly Role[];
   readonly requestId: string;
   readonly runId: string;
-  /** Pause and resume follow in slice 4.4. */
-  readonly control: Extract<RunControl, 'cancel'>;
+  readonly control: RunControl;
   readonly reason: string | undefined;
 }
 

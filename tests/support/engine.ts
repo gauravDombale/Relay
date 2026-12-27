@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, WorkQueue } from '@relay/application';
-import { createPool, createWorkQueue, type Pool } from '@relay/persistence';
+import type { RunControl } from '@relay/domain';
+import { createPool, createWorkQueue, withTenant, type Pool } from '@relay/persistence';
 import { createLogger } from '@relay/telemetry';
 import { demoHandlers } from '@relay/worker/handlers';
 import { field, TestApi, type Answer, type Person } from './api.ts';
@@ -41,6 +42,9 @@ export const quiet = createLogger({
   destination: { write: () => undefined },
 });
 
+/** The SQL function that a call uses, and the call. */
+export type Queued<T> = readonly [name: string, call: () => Promise<T>];
+
 /** One tenant with its owner. */
 export interface TestTenant {
   readonly id: string;
@@ -66,6 +70,9 @@ const consistencyChecks: Readonly<Record<string, string>> = {
       t.active_tasks <> coalesce(sum(r.active), 0)
       OR t.ready_tasks <> coalesce(sum(r.ready), 0)
       OR t.open_runs <> count(r.id) FILTER (WHERE r.finished_at IS NULL)`,
+  'nothing to claim in a paused run': `
+    SELECT k.id FROM relay.task_runs k JOIN relay.workflow_runs r ON r.id = k.run_id
+    WHERE r.status = 'PAUSED' AND k.state = 'READY' AND k.claimable`,
   'pending parents': `
     SELECT k.id FROM relay.task_runs k
     JOIN relay.task_edges e ON e.child_task_id = k.id
@@ -169,9 +176,38 @@ export class TestEngine {
     return runs;
   }
 
-  /** Cancels a run through the API, as the tenant's owner. */
-  cancel(tenant: TestTenant, run: string, body: object = {}): Promise<Answer> {
-    return tenant.owner.call('POST', `/tenants/${tenant.id}/runs/${run}/cancel`, body);
+  /** Controls a run through the API, as the tenant's owner. */
+  control(
+    tenant: TestTenant,
+    run: string,
+    control: RunControl,
+    body: object = {},
+  ): Promise<Answer> {
+    return tenant.owner.call('POST', `/tenants/${tenant.id}/runs/${run}/${control}`, body);
+  }
+
+  cancel(tenant: TestTenant, run: string, body?: object): Promise<Answer> {
+    return this.control(tenant, run, 'cancel', body);
+  }
+
+  /** Queues two calls behind the tenant's lock in the given order, then lets them run. */
+  async inOrder<A, B>(tenant: TestTenant, first: Queued<A>, second: Queued<B>): Promise<[A, B]> {
+    const waiting = async (name: string) =>
+      (
+        await this.api.database.admin(
+          `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE $1`,
+          [`%relay.${name}%`],
+        )
+      ).rows[0];
+    const calls = await withTenant(this.api.pool, tenant.id, async (client) => {
+      await client.query('SELECT 1 FROM relay.tenant_runtime FOR UPDATE');
+      const a = first[1]();
+      await waitFor(`${first[0]} to wait`, () => waiting(first[0]), 400);
+      const b = second[1]();
+      await waitFor(`${second[0]} to wait`, () => waiting(second[0]), 400);
+      return { a, b }; // Wrapped, so that the lock is released before they are awaited.
+    });
+    return Promise.all([calls.a, calls.b]);
   }
 
   /** Hides work left by earlier tests, so that claims return only new tasks. */

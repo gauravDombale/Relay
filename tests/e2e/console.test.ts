@@ -191,6 +191,24 @@ describe('the console', () => {
     assert.equal(requests, 0);
   });
 
+  it('shows a pause, and that nothing waits for a worker meanwhile', async () => {
+    const tenant = await engine.tenant();
+    const [run] = await engine.runs(tenant, [{ id: 'only' }]);
+    assert.ok(run);
+    const { page } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    const lane = page.locator('[data-node="only"] .lane-name');
+    await visible(lane).toContainText('Waiting for a worker');
+    assert.equal((await engine.control(tenant, run, 'pause')).status, 200);
+    await visible(page.locator('dd [data-status="PAUSED"]')).toBeVisible();
+    await visible(lane).toContainText('Paused');
+    assert.equal((await engine.control(tenant, run, 'resume')).status, 200);
+    await visible(page.locator('dd [data-status="QUEUED"]')).toBeVisible();
+    await visible(lane).toContainText('Waiting for a worker');
+    await visible(page.getByText('Run resumed')).toBeVisible();
+  });
+
   it('shows nothing of another tenant', async () => {
     const tenant = await engine.tenant();
     const [run] = await engine.runs(tenant, [{ id: 'private' }]);

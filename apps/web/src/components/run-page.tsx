@@ -85,7 +85,13 @@ function RunDetails({ view }: { readonly view: RunView }) {
       </dl>
       <section aria-labelledby="timeline">
         <h2 id="timeline">Timeline</h2>
-        <Timeline lanes={lanes} tasks={tasks} from={from} to={to} />
+        <Timeline
+          lanes={lanes}
+          tasks={tasks}
+          paused={run.status === 'PAUSED'}
+          from={from}
+          to={to}
+        />
         {lost && (
           <p className="muted">
             A worker was lost, so Relay gave its task to another attempt. If the lost worker still
