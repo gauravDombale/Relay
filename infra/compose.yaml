@@ -23,7 +23,7 @@ x-environment: &environment
 x-healthcheck: &healthcheck
   test:
     - CMD
-    - node
+    - /usr/local/bin/node
     - -e
     - "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(Number(!r.ok)), () => process.exit(1))"
   interval: 5s

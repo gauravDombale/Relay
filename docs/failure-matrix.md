@@ -43,4 +43,4 @@ Handlers are deterministic. A run input selects which failure to inject.
 | F19 | A graceful shutdown exceeds its drain deadline | Remaining tasks are aborted and later reclaimed | 4 |
 | F20 | The event stream disconnects | The client resumes from its last event, without gaps or duplicates | 5 |
 
-Every test also checks that no accepted run is missing, counters match the rows, event sequences have no gaps, and each task has at most one terminal event. Tests use explicit barriers and bounded waits, not arbitrary sleeps.
+Every engine test also checks that no accepted run is missing, counters match the rows, event sequences have no gaps, and each task has at most one terminal event. Tests use explicit barriers and bounded waits, not arbitrary sleeps.

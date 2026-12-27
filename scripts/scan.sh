@@ -27,7 +27,7 @@ case "${1:-}" in
     docker save "$image" -o "$work/image.tar"
     docker run --rm -v "$work:/work:ro" -v relay-grype-cache:/cache -e GRYPE_DB_CACHE_DIR=/cache \
       -v "$PWD/.grype.yaml:/.grype.yaml:ro" "$GRYPE" \
-      docker-archive:/work/image.tar --config /.grype.yaml
+      docker-archive:/work/image.tar --config /.grype.yaml --show-suppressed
     ;;
   *)
     echo "usage: scripts/scan.sh secrets | dependencies | sbom | image <name>" >&2

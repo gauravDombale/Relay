@@ -12,7 +12,7 @@ Status: **approved pins.** Packages are added to the lockfile in the phase that 
 | npm | 11.21.3, bundled with Node 26.15.1 | With Node | With Node | [Node index](https://nodejs.org/dist/index.json) |
 | PostgreSQL | 18.7 | 2030-11-14 | 2030-08-16 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
 | Prometheus LTS | 3.13.7 | 2027-07-31 | 2027-05-02 | [Release cycle](https://prometheus.io/docs/introduction/release-cycle/) |
-| Grafana | 13.4.1 | 2028-03-08 (via endoflife.date) | 2027-12-09 | [Upgrade guidance](https://grafana.com/docs/grafana/latest/upgrade-guide/when-to-upgrade/) |
+| Grafana | 13.4.1 | 2027-09-08 (9 months per minor release; 15 if it is the last 13.x) | 2027-06-10 | [Upgrade guidance](https://grafana.com/docs/grafana/latest/upgrade-guide/when-to-upgrade/) |
 | Tempo | 3.1.2 | Rolling | Monthly review | [Releases](https://github.com/grafana/tempo/releases) |
 | OpenTelemetry Collector | 0.167.0 | Rolling, pre-1.0 | Monthly review | [Releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) |
 | Keycloak (local only) | 26.8.4 | Until the next release line | Monthly review | [endoflife.date](https://endoflife.date/keycloak) |
@@ -20,13 +20,16 @@ Status: **approved pins.** Packages are added to the lockfile in the phase that 
 | Ubuntu LTS (host) | 24.04.5 | 2029-05-31 | 2029-03-02 | [Release cycle](https://ubuntu.com/about/release-cycle) |
 | Docker Engine / Compose | 29.10.2 / 5.8.1 | Rolling | Monthly review | [Install docs](https://docs.docker.com/engine/install/) |
 
-Support dates were read from the Node release schedule and endoflife.date. The PostgreSQL, Prometheus, Grafana and Ubuntu vendor pages linked above were not opened individually; confirm them at the Phase 1 gate.
+On 2026-12-27 the Node, PostgreSQL, Prometheus, Next.js and Ubuntu entries, and Grafana's support rule, were confirmed on the vendors' own pages. The Keycloak entry comes from endoflife.date.
 
 ### Image digests
 
 | Image | Digest |
 |---|---|
 | `node:26.15.1-trixie-slim` | `sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e` |
+| `gcr.io/distroless/cc-debian13:nonroot` (runtime base) | `sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd` |
+| `ghcr.io/gitleaks/gitleaks:v8.30.1` (scanner) | `sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` |
+| `anchore/grype:v0.124.0` (scanner) | `sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77` |
 | `postgres:18.7-trixie` | `sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc` |
 | `quay.io/keycloak/keycloak:26.8.4` | `sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165` |
 | `prom/prometheus:v3.13.7` | `sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9` |
@@ -68,9 +71,9 @@ All have rolling support unless noted. Source: npm registry.
 | `prom-client` is deprecated | Use its named replacement, `@prometheus-io/client`. It is pre-1.0, so keep it behind the `telemetry` package |
 | Pre-1.0 packages: OpenTelemetry SDK, `openapi-fetch`, `@prometheus-io/client` | Exact pins; expect breaking changes in minor releases |
 | The original specification named Compose v2; 5.8.1 is installed | v5 agreed on 2026-12-27. Docker documents [both as supported](https://docs.docker.com/compose/intro/history/), using the same Compose Specification |
-| Local npm is 12.2.3; Node 26.15.1 bundles 11.21.3 | Pin 11.21.3 so local, CI and images match |
+| Local npm is 12.2.3; Node 26.15.1 bundles 11.21.3 | CI and images use the bundled 11.21.3; newer versions are accepted locally |
 | `cpu-features`, `protobufjs` and `ssh2` have install scripts | Install with scripts disabled; allow individually only if needed |
 | LGPL-3.0 terms apply to 14 entries, all optional platform binaries of `sharp`, used by Next.js image optimization | Not needed by the console; disable image optimization and confirm in Phase 5 that they are absent from the image |
-| `ssh2`, `cpu-features` and `buildcheck` have no license field in the lockfile | Test-only, through `testcontainers`. Confirm their license files in Phase 1 |
+| `ssh2`, `cpu-features` and `buildcheck` have no license field in the lockfile | Test-only, through `testcontainers`. Their license files were checked on 2026-12-27 and contain the MIT text |
 | Fastify [GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm) (high) | Fixed in 5.12.9; the pin is newer. Also set `requestTimeout` |
 | RabbitMQ 4.4 | Not used. Community support ends 2027-07-31, before a late-2027 adoption would make sense |
