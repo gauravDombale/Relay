@@ -1,0 +1,26 @@
+{
+  "name": "@relay/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "scripts/build.sh"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0"
+  },
+  "exports": {
+    "./events": "./src/lib/events.ts",
+    "./format": "./src/lib/format.ts",
+    "./poll": "./src/lib/poll.ts",
+    "./settings": "./src/lib/settings.ts",
+    "./timeline": "./src/lib/timeline.ts"
+  }
+}

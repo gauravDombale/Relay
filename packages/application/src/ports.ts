@@ -132,6 +132,7 @@ export interface StartedRun {
 export interface Run {
   readonly id: string;
   readonly workflowId: string;
+  readonly workflowName: string;
   readonly version: number;
   readonly status: string;
   readonly input: JsonObject;

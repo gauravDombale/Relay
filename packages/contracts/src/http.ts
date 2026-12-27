@@ -231,6 +231,7 @@ export const ControlledRun = Type.Object({ id: Uuid, status: RunStatus }, strict
 const runFields = {
   id: Uuid,
   workflowId: Uuid,
+  workflowName: Type.String({ description: 'The current name, also for older runs' }),
   version: Type.Integer(),
   status: RunStatus,
   total: Type.Integer({ description: 'Tasks in the run' }),

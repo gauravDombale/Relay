@@ -72,7 +72,9 @@ describe('the list of runs', () => {
   it('leaves out the inputs, and refuses invalid limits and cursors', async () => {
     await engine.runs(tenant, [{ id: 'a' }], 1, { secret: 'canary-44' });
     const page = await read<{ items: Item[] }>('/runs');
-    assert.partialDeepStrictEqual(page.items, [{ status: 'QUEUED', total: 1, unfinished: 1 }]);
+    assert.partialDeepStrictEqual(page.items, [
+      { workflowName: 'Test', status: 'QUEUED', total: 1, unfinished: 1 },
+    ]);
     assert.ok(!JSON.stringify(page).includes('canary-44'));
     const { owner } = tenant;
     assertProblem(await owner.call('GET', `${base}/runs?limit=101`), 400, 'INVALID_REQUEST');

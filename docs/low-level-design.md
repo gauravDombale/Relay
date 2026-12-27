@@ -362,6 +362,8 @@ Base path: `/api/v1/tenants/:tenantId`
 
 The exact request and response shapes are in [api/openapi.json](api/openapi.json), generated from the routes.
 
+When a browser asks for a page and signing in fails, `/auth/login` and `/auth/callback` lead to the console's `/sign-in?problem=<code>`. Other clients get Problem Details.
+
 Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`, `/auth/logout`, `/health/live`, `/health/ready`, and `/metrics` on a private port.
 
 | Status | Example codes |

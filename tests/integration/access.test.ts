@@ -89,6 +89,16 @@ describe('signing in with the identity provider', () => {
     await refused(callback, first.cookie);
   });
 
+  it('sends a browser back to the sign-in page, without a session, when it fails', async () => {
+    const response = await api.app.inject({
+      url: '/auth/callback?code=x&state=y',
+      headers: { accept: 'text/html,application/xhtml+xml' },
+    });
+    assert.equal(response.statusCode, 303);
+    assert.equal(response.headers.location, '/sign-in?problem=SIGN_IN_FAILED');
+    assert.ok(!response.cookies.some(({ name }) => name === 'relay_session'));
+  });
+
   it('does not trust an unverified email address', async () => {
     const { url, cookie } = await begin();
     const callback = provider.approve(url, 'oidc-unverified', {

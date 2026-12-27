@@ -16,12 +16,14 @@ import { retryConflicts } from './retry.ts';
 import { isoTime } from './sql.ts';
 import type { TransactionClient } from './transaction.ts';
 
-const runColumns = `r.id, r.workflow_id AS "workflowId", v.version_no AS version, r.status,
+const runColumns = `r.id, r.workflow_id AS "workflowId", w.name AS "workflowName",
+  v.version_no AS version, r.status,
   r.total, r.succeeded, r.failed, r.unfinished, r.cancel_reason AS "cancelReason",
   ${isoTime('r.created_at')} AS "createdAt", ${isoTime('r.deadline_at')} AS "deadlineAt",
   ${isoTime('r.started_at')} AS "startedAt", ${isoTime('r.finished_at')} AS "finishedAt"`;
 const runTables = `relay.workflow_runs r
-  JOIN relay.workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.version_id`;
+  JOIN relay.workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.version_id
+  JOIN relay.workflows w ON w.tenant_id = r.tenant_id AND w.id = r.workflow_id`;
 /** Only the parts of a stored error that are meant for users. */
 const errorOf = (column: string): string =>
   `CASE WHEN ${column} IS NOT NULL THEN jsonb_build_object(

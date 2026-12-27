@@ -3585,6 +3585,7 @@
                   "required": [
                     "id",
                     "workflowId",
+                    "workflowName",
                     "version",
                     "status",
                     "total",
@@ -3608,6 +3609,10 @@
                       "type": "string",
                       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                       "description": "Lowercase UUID"
+                    },
+                    "workflowName": {
+                      "type": "string",
+                      "description": "The current name, also for older runs"
                     },
                     "version": {
                       "type": "integer"
@@ -3837,6 +3842,7 @@
                         "required": [
                           "id",
                           "workflowId",
+                          "workflowName",
                           "version",
                           "status",
                           "total",
@@ -3859,6 +3865,10 @@
                             "type": "string",
                             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                             "description": "Lowercase UUID"
+                          },
+                          "workflowName": {
+                            "type": "string",
+                            "description": "The current name, also for older runs"
                           },
                           "version": {
                             "type": "integer"

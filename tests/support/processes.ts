@@ -16,8 +16,20 @@ export async function freePort(): Promise<number> {
 }
 
 /** Starts the real, compiled program. */
-export function startProcess(service: Service, env: NodeJS.ProcessEnv) {
-  const child: ChildProcess = spawn(process.execPath, [`apps/${service}/dist/main.js`], {
+export const startProcess = (service: Service, env: NodeJS.ProcessEnv) =>
+  start(`apps/${service}/dist/main.js`, env);
+
+/** Starts the console's server, as built by `npm run build:web`. */
+export const startConsole = (port: number, apiOrigin: string) =>
+  start('apps/web/.next/standalone/apps/web/server.js', {
+    PORT: String(port),
+    HOSTNAME: '127.0.0.1',
+    API_ORIGIN: apiOrigin,
+    DEV_LOGIN: 'enabled',
+  });
+
+function start(program: string, env: NodeJS.ProcessEnv) {
+  const child: ChildProcess = spawn(process.execPath, [program], {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 
-const api = `http://localhost:${process.env.RELAY_API_PORT ?? 3000}`;
+// Through the console, as in a browser.
+const relay = `http://localhost:${process.env.RELAY_WEB_PORT ?? 3001}`;
 const secret = new URL('../infra/.secrets/keycloak_demo_password', import.meta.url);
 const jars = new Map();
 
@@ -58,7 +59,7 @@ function formAction({ text }) {
   return action.replaceAll('&amp;', '&');
 }
 
-const login = await send('GET', `${api}/auth/login`);
+const login = await send('GET', `${relay}/auth/login`);
 assert.equal(login.status, 303, login.text);
 const page = await send('GET', login.location);
 assert.equal(page.status, 200);
@@ -72,14 +73,17 @@ const accepted = await send('POST', formAction(wrong), { form: { username: 'demo
 assert.equal(accepted.status, 302);
 const callback = await send('GET', accepted.location);
 assert.equal(callback.status, 303, callback.text);
+assert.equal(new URL(callback.location, relay).href, `${relay}/`, 'the console opens');
 
-const me = await send('GET', `${api}/api/v1/me`);
+const me = await send('GET', `${relay}/api/v1/me`);
 assert.equal(me.status, 200, me.text);
 const { user, csrfToken } = JSON.parse(me.text);
 assert.equal(user.email, 'demo@example.test');
 const replayed = await send('GET', accepted.location);
 assert.equal(replayed.status, 401, 'a used callback must be refused');
-const logout = await send('POST', `${api}/auth/logout`, { headers: { 'x-csrf-token': csrfToken } });
+const logout = await send('POST', `${relay}/auth/logout`, {
+  headers: { 'x-csrf-token': csrfToken },
+});
 assert.equal(logout.status, 204, logout.text);
-assert.equal((await send('GET', `${api}/api/v1/me`)).status, 401);
+assert.equal((await send('GET', `${relay}/api/v1/me`)).status, 401);
 console.log('Signed in through Keycloak, used the session, and signed out.');

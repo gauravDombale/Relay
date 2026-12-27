@@ -39,6 +39,19 @@ jobs:
       - run: npm ci
       - run: npm run test:integration
 
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      # The browser build belongs to the pinned Playwright version.
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: npm run test:e2e
+
   stack:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -49,6 +62,7 @@ jobs:
         with: { node-version-file: .node-version }
       - run: npm run dev:up
       - run: curl --fail --silent --show-error http://127.0.0.1:3000/health/ready
+      - run: curl --fail --silent --show-error --output /dev/null http://localhost:3001/sign-in
       - if: failure()
         run: docker compose -f infra/compose.yaml logs --no-color
       - run: npm run dev:down
@@ -58,12 +72,12 @@ jobs:
           status=0
           scripts/scan.sh image relay/api:dev || status=1
           pids=()
-          for image in scheduler worker migrate; do
+          for image in scheduler worker migrate web; do
             scripts/scan.sh image "relay/$image:dev" >"$RUNNER_TEMP/$image.txt" 2>&1 &
             pids+=($!)
           done
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
-          cat "$RUNNER_TEMP"/{scheduler,worker,migrate}.txt
+          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web}.txt
           exit "$status"
 
   supply-chain:

@@ -1,0 +1,148 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useMemo, useState } from 'react';
+import { describeEvent } from '../lib/events.ts';
+import { duration } from '../lib/format.ts';
+import { loadRun, type RunView } from '../lib/run-view.ts';
+import { buildLanes } from '../lib/timeline.ts';
+import { Notice } from './notice.tsx';
+import { StatusLabel } from './status.tsx';
+import { Time } from './time.tsx';
+import { AttemptTable, Timeline } from './timeline.tsx';
+import { usePolling } from './use-polling.ts';
+
+const isFinal = (view: RunView) => view.isFinal;
+
+export function RunPage(props: { readonly tenantId: string; readonly runId: string }) {
+  const { tenantId, runId } = props;
+  const load = useCallback(
+    (previous: RunView | undefined, signal: AbortSignal) =>
+      loadRun(tenantId, runId, previous?.events ?? [], signal),
+    [tenantId, runId],
+  );
+  const { data: view, error } = usePolling(load, isFinal, 2_000);
+  return (
+    <>
+      <p>
+        <Link href={`/t/${tenantId}/runs`}>All runs</Link>
+      </p>
+      {view === undefined && <h1>Run</h1>}
+      <Notice error={error} stale={view !== undefined} />
+      {view === undefined && error === undefined && <p className="muted">Loading</p>}
+      {view !== undefined && <RunDetails view={view} />}
+    </>
+  );
+}
+
+function RunDetails({ view }: { readonly view: RunView }) {
+  const { run, tasks, events } = view;
+  const lanes = useMemo(() => buildLanes(tasks, events), [tasks, events]);
+  const from = Date.parse(run.createdAt);
+  const latest = Date.parse(events.at(-1)?.at ?? run.createdAt);
+  const to = run.finishedAt === null ? Math.max(latest, view.serverTime) : latest;
+  const lost = lanes.some(({ attempts }) =>
+    attempts.some(({ outcome }) => outcome === 'LEASE_EXPIRED'),
+  );
+  return (
+    <>
+      <h1>
+        {run.workflowName} <span className="muted">v{run.version}</span>
+      </h1>
+      <dl className="facts">
+        <div>
+          <dt>Status</dt>
+          <dd aria-live="polite">
+            <StatusLabel name={run.status} />
+          </dd>
+        </div>
+        <div>
+          <dt>Tasks done</dt>
+          <dd>
+            {run.succeeded} of {run.total}
+          </dd>
+        </div>
+        <div>
+          <dt>{run.finishedAt === null ? 'Running for' : 'Took'}</dt>
+          <dd>{duration(to - from)}</dd>
+        </div>
+        <div>
+          <dt>Accepted</dt>
+          <dd>
+            <Time at={run.createdAt} />
+          </dd>
+        </div>
+        <div>
+          <dt>Run ID</dt>
+          <dd className="code">{run.id}</dd>
+        </div>
+        {run.cancelReason !== null && (
+          <div>
+            <dt>Reason for the cancel</dt>
+            <dd>{run.cancelReason}</dd>
+          </div>
+        )}
+      </dl>
+      <section aria-labelledby="timeline">
+        <h2 id="timeline">Timeline</h2>
+        <Timeline lanes={lanes} tasks={tasks} from={from} to={to} />
+        {lost && (
+          <p className="muted">
+            A worker was lost, so Relay gave its task to another attempt. If the lost worker still
+            reports a result, Relay rejects it, and nothing on this page changes.
+          </p>
+        )}
+        <details>
+          <summary>Attempts as a table</summary>
+          <AttemptTable lanes={lanes} from={from} to={to} />
+        </details>
+      </section>
+      <EventList events={events} from={from} />
+    </>
+  );
+}
+
+const eventsShown = 100;
+
+function EventList(props: { readonly events: RunView['events']; readonly from: number }) {
+  const { events, from } = props;
+  const [all, setAll] = useState(false);
+  const shown = all ? events : events.slice(-eventsShown);
+  return (
+    <section aria-labelledby="events">
+      <h2 id="events">Events</h2>
+      {shown.length < events.length && (
+        <button
+          type="button"
+          onClick={() => {
+            setAll(true);
+          }}
+        >
+          Show {events.length - shown.length} earlier events
+        </button>
+      )}
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th className="number">No.</th>
+              <th className="number">After</th>
+              <th>What happened</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((event) => (
+              <tr key={event.seq}>
+                <td className="number muted">{event.seq}</td>
+                <td className="number" title={event.at}>
+                  {duration(Date.parse(event.at) - from)}
+                </td>
+                <td>{describeEvent(event)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

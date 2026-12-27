@@ -1,10 +1,22 @@
-import type { FastifyInstance } from 'fastify';
-import { sendProblem } from '../problems.ts';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { sendProblem, type Problem } from '../problems.ts';
 import type { SignIn } from './oidc.ts';
 import type { Authenticate, Sessions } from './plugin.ts';
 
-/** Where the browser goes after signing in. The console replaces this in Phase 5. */
-const afterLogin = '/api/v1/me';
+/** Where the browser goes after signing in: the console, which shares the API's origin. */
+const afterLogin = '/';
+
+/** A person sees the console's sign-in page with a reason. Programs get Problem Details. */
+function sendSignInProblem(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  problem: Problem,
+): FastifyReply {
+  const wantsPage = request.headers.accept?.includes('text/html') === true;
+  return wantsPage
+    ? reply.redirect(`/sign-in?problem=${problem.code}`, 303)
+    : sendProblem(reply, problem);
+}
 
 export function registerAuthRoutes(
   app: FastifyInstance,
@@ -26,7 +38,7 @@ export function registerAuthRoutes(
       return await reply.redirect(url.href, 303);
     } catch (error) {
       request.log.error({ err: error }, 'cannot start sign-in');
-      return sendProblem(reply, {
+      return sendSignInProblem(request, reply, {
         status: 503,
         code: 'SIGN_IN_UNAVAILABLE',
         title: 'Signing in is temporarily unavailable',
@@ -42,7 +54,7 @@ export function registerAuthRoutes(
       login = await signIn.finish(new URL(request.url, options.publicOrigin), attempt);
     } catch (error) {
       request.log.warn({ err: error }, 'sign-in rejected');
-      return sendProblem(reply, {
+      return sendSignInProblem(request, reply, {
         status: 401,
         code: 'SIGN_IN_FAILED',
         title: 'Signing in failed. Start again',

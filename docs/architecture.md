@@ -25,11 +25,9 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  B[Browser] --> P[Same-origin reverse proxy]
-  T[API clients] --> P
-  P -->|/| W[web: Next.js]
-  P -->|/api, /auth| A[api: Fastify]
-  W -->|server render, forwards cookie| A
+  B[Browser] --> W[web: Next.js, one origin]
+  T[API clients] --> A[api: Fastify]
+  W -->|forwards /api and /auth unchanged| A
   A -->|role relay_api, RLS enforced| D[(PostgreSQL 18)]
   S[scheduler x N] -->|role relay_scheduler, functions only| D
   K[worker x N] -->|role relay_worker, functions only| D
@@ -43,8 +41,10 @@ flowchart TD
 | `api` | Auth, validation, commands, queries, event streams | None that matters | Clients retry; idempotency keys prevent duplicates |
 | `scheduler` | Due schedules, retry promotion, expired leases, run timeouts, reconciliation, retention | None | Another replica continues; due work waits in the database |
 | `worker` | Claim, execute, heartbeat, complete | Running handlers | Leases expire and tasks are reclaimed |
-| `web` | Console | None | The API and engine are unaffected |
+| `web` | Console pages; forwards `/api` and `/auth`, so the browser sees one origin | None | The API and engine are unaffected |
 | `migrate` | Schema changes, run as a separate job | None | Rerun under the migration lock |
+
+**Same origin.** [ADR 0006](adr/0006-api-and-sse.md) asks for a reverse proxy in front of the console and the API. Since slice 5.1 the console's own server does this job, so there is no extra container. It makes no access decisions and holds no secrets; the pages read everything through the public API with the user's session. A dedicated proxy with TLS can replace it in Phase 7 without changing either program.
 
 Scheduler replicas are all active. They coordinate with row locks and unique constraints, so no leader election is needed.
 
@@ -100,7 +100,7 @@ Package boundaries are enforced by lint rules and TypeScript project references 
 | Keycloak (profile `auth`) | 768 MB |
 | Prometheus, Grafana, Tempo, Collector (profile `monitoring`) | 768 MB in total |
 
-The core stack with two workers needs about 1.8 GB. Running both optional profiles at once needs about 3.3 GB and will not fit. These are budgets to verify in Phase 1.
+The core stack with two workers needs about 1.8 GB. Running both optional profiles at once needs about 3.3 GB and will not fit. These are budgets to verify in Phase 1. The console used 156 MB when measured in slice 5.1.
 
 **HA reference (design only, not deployed):**
 

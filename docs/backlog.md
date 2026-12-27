@@ -43,7 +43,9 @@ Each phase ends at its gate in the [specification](specification.md). Each item 
 | 4.3 | Fake idempotent provider and `REVIEW_REQUIRED` | F14 and F15 pass |
 | 5.1 | Sign-in, run list and read-only timeline, using polling | A viewer can follow a recovered run; another tenant is denied |
 
-**R1 demo:** start the fan-out workflow, kill a worker, watch the task recover, and show the rejected stale result in the timeline.
+**R1 demo:** start the fan-out workflow, kill a worker, watch the task recover, and see the lost attempt next to the accepted one in the timeline.
+
+The demo originally asked to *show the rejected stale result in the timeline*. That contradicts the specification (section 6, step 5: "Stale events never mutate history") and F6, so there is nothing stored to show. The page explains the rule instead, and the F6 tests prove it.
 
 ## R2: complete product
 | ID | Slice |

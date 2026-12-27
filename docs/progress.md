@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** slices 4.1 to 4.3 are done. For R1, only slice 5.1 is left; it starts Phase 5 and needs the owner's approval. Phases 0 to 3 were approved on 2026-12-27.
+**Current phase:** 5, console, slice 5.1 only. **State:** slices 4.1 to 4.3 and 5.1 are done, so **R1 is complete** and waits for the owner's review. The rest of Phases 4 and 5 is R2. Phases 0 to 3 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -205,8 +205,39 @@ Checks: 94 unit, 7 contract and 311 integration tests; all pass, none skipped.
 
 The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
 
+## Phase 5 progress
+
+### Slice 5.1, 2026-12-27
+
+- A Next.js console: sign-in and sign-out, workspaces, a run list, and a read-only page per run. The page asks for news every 2 s and stops when the run has finished.
+- The timeline has one row per task and one bar per attempt, built only from the stored events. A lost attempt stays visible next to the one that replaced it. The same facts are in a table.
+- The console's server forwards `/api` and `/auth`, so the browser sees one origin. It decides nothing about access. Its types are generated from the API's document, and a contract test fails when they are out of date.
+- Pages carry a strict content security policy with a new nonce each time.
+- Runs now include `workflowName`. A failed sign-in leads people back to the sign-in page; programs still get Problem Details.
+
+| Acceptance | Result |
+|---|---|
+| A viewer can follow a recovered run | Pass; in a real browser, without a reload, while a real worker gets `SIGKILL` |
+| Another tenant is denied | Pass; the API answers 404 and the page shows nothing of the run |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | 109, 8, 312 and 9; all pass, none skipped |
+| Deliberate mistakes in the console | 6 of 6 caught by the browser tests |
+| Sign-in through a real Keycloak, through the console | Pass, with `npm run test:sign-in` |
+| Console image | No fixable high or critical findings; the image optimizer and its LGPL libraries are absent; 156 MB of memory used |
+| npm advisories | 0 known vulnerabilities |
+
+Found and fixed: with a wrong API address the console's server kept running without answering; now it stops with a message. It also tried to write a cache to its read-only disk.
+
+One integration run had 4 failures in timing tests while the laptop slept for most of it. The full run after it passed.
+
+**Limits:** the console cannot change anything except the session. The run list has no filters. Task outputs are not shown. Someone who follows a link while signed out lands on the workspaces page after signing in. The browser tests use Chromium only, and a full accessibility review is slice 5.5.
+
+**Conflict found:** the R1 demo asked to show the rejected stale result in the timeline, but the specification says that stale results never change history. The specification wins; the [backlog](backlog.md) says what the page does instead.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Ask the owner: slice 5.1 (sign-in, run list and read-only timeline), which completes R1.
+Ask the owner to review R1, and then to choose the first slice of R2. In backlog order that is 4.4, pause and resume.
