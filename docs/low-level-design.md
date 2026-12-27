@@ -341,8 +341,8 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET `/workflows/:id/versions/:version` | viewer | | R1 |
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
 | GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
-| GET `/tasks/:taskId/attempts` | viewer | | R1 |
-| GET `/runs/:id/events?after=` | viewer | `seq` is a string | R1 |
+| GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |
+| GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
 | POST `/runs/:id/cancel` | editor | Idempotent | R1 |
 | POST `/runs/:id/pause`, `/resume`, `/rerun` | editor | `rerun` needs `Idempotency-Key` | R2 |
 | GET `/runs/:id/events/stream` | viewer | SSE | R2 |

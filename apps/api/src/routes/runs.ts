@@ -1,6 +1,6 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance } from 'fastify';
-import type { RunService } from '@relay/application';
+import { readPage, type RunService } from '@relay/application';
 import * as contract from '@relay/contracts';
 import { contextOf, problemResponses } from './shared.ts';
 
@@ -49,5 +49,90 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
       const run = await runs.get(contextOf(request, request.params), request.params.runId);
       return { ...run, input: { ...run.input } };
     },
+  );
+
+  app.get(
+    '/tenants/:tenantId/runs',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary: 'List runs, newest first',
+        params: contract.TenantParams,
+        querystring: contract.PageQuery,
+        response: { 200: contract.RunPage, ...problemResponses },
+      },
+    },
+    async (request) => {
+      const page = await runs.list(contextOf(request, request.params), readPage(request.query));
+      return { ...page, items: [...page.items] };
+    },
+  );
+
+  app.get(
+    '/tenants/:tenantId/runs/:runId/tasks',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary: 'List all tasks of a run, without their outputs',
+        params: contract.RunParams,
+        response: { 200: contract.TaskList, ...problemResponses },
+      },
+    },
+    async (request) => ({
+      items: [...(await runs.tasks(contextOf(request, request.params), request.params.runId))],
+    }),
+  );
+
+  app.get(
+    '/tenants/:tenantId/runs/:runId/events',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary: 'List what happened in a run, oldest first',
+        params: contract.RunParams,
+        querystring: contract.EventQuery,
+        response: { 200: contract.EventPage, ...problemResponses },
+      },
+    },
+    async (request) => {
+      const { after, limit } = request.query;
+      const page = await runs.events(contextOf(request, request.params), request.params.runId, {
+        ...(after === undefined ? {} : { after }),
+        ...(limit === undefined ? {} : { limit: Number(limit) }),
+      });
+      const items = page.items.map((event) => ({ ...event, payload: { ...event.payload } }));
+      return { ...page, items };
+    },
+  );
+
+  app.get(
+    '/tenants/:tenantId/tasks/:taskId',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary: 'Get a task with its output',
+        params: contract.TaskParams,
+        response: { 200: contract.Task, ...problemResponses },
+      },
+    },
+    async (request) => {
+      const task = await runs.task(contextOf(request, request.params), request.params.taskId);
+      return { ...task, output: task.output && { ...task.output } };
+    },
+  );
+
+  app.get(
+    '/tenants/:tenantId/tasks/:taskId/attempts',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary: 'List all attempts of a task, oldest first',
+        params: contract.TaskParams,
+        response: { 200: contract.TaskAttemptList, ...problemResponses },
+      },
+    },
+    async (request) => ({
+      items: [...(await runs.attempts(contextOf(request, request.params), request.params.taskId))],
+    }),
   );
 }

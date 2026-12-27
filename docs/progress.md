@@ -115,8 +115,8 @@ Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Ph
 | 3.3 Recording results, child readiness, skipping | Done |
 | 3.4 Worker loop, heartbeat, abort, drain | Done; F3, F6, F7, F10 and the worker's part of F19 are tested |
 | 3.5 Lease sweep, retry promotion, reconciliation | Done; F4, F5 and F9 are tested with real processes, `SIGKILL` and a PostgreSQL crash |
-| 3.6 Run, task, attempt and event queries | Next |
-| 3.7 Metrics and a short load check | Open |
+| 3.6 Run, task, attempt and event queries | Done; pages stay complete while runs start and progress |
+| 3.7 Metrics and a short load check | Next |
 
 ### Problems the tests found, now fixed
 
@@ -126,10 +126,11 @@ Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Ph
 
 ### Limits
 
+- The run list has no filters yet.
 - Problems found by reconciliation are only logged. Alerts arrive in Phase 6, and repair is manual.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Phase 3, slice 3.6. Stop at the Phase 3 gate for the owner's approval.
+Phase 3, slice 3.7. Stop at the Phase 3 gate for the owner's approval.

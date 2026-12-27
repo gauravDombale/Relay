@@ -214,22 +214,98 @@ export const StartedRun = Type.Object(
   strict,
 );
 export const RunParams = Type.Object({ tenantId: Uuid, runId: Uuid }, strict);
+const runFields = {
+  id: Uuid,
+  workflowId: Uuid,
+  version: Type.Integer(),
+  status: RunStatus,
+  total: Type.Integer({ description: 'Tasks in the run' }),
+  succeeded: Type.Integer(),
+  failed: Type.Integer(),
+  unfinished: Type.Integer(),
+  cancelReason: Nullable(Type.String()),
+  createdAt: Timestamp,
+  deadlineAt: Timestamp,
+  startedAt: Nullable(Timestamp),
+  finishedAt: Nullable(Timestamp),
+};
 export const Run = Type.Object(
+  { ...runFields, input: Type.Record(Type.String(), Type.Unknown()) },
+  strict,
+);
+export const RunPage = page(Type.Object(runFields, strict));
+
+const StoredError = Type.Object(
+  { code: Type.String({ description: 'Stable and safe to branch on' }), message: Type.String() },
+  strict,
+);
+const taskFields = {
+  id: Uuid,
+  runId: Uuid,
+  nodeId: Type.String(),
+  state: Type.String({
+    description: 'BLOCKED, READY, RUNNING, RETRY_WAIT, SUCCEEDED, FAILED, SKIPPED or CANCELLED',
+  }),
+  handlerType: Type.String(),
+  handlerVersion: Type.Integer(),
+  effectClass: Type.String({ description: 'PURE, IDEMPOTENT or NON_IDEMPOTENT' }),
+  attempts: Type.Integer({ description: 'Attempts started so far' }),
+  maxAttempts: Type.Integer(),
+  retryAt: Nullable(Type.String({ description: 'When the next attempt is due' })),
+  error: Nullable(StoredError),
+  finishedAt: Nullable(Timestamp),
+};
+export const TaskParams = Type.Object({ tenantId: Uuid, taskId: Uuid }, strict);
+export const Task = Type.Object(
+  { ...taskFields, output: Nullable(Type.Record(Type.String(), Type.Unknown())) },
+  strict,
+);
+export const TaskList = Type.Object({ items: Type.Array(Type.Object(taskFields, strict)) }, strict);
+const TaskAttempt = Type.Object(
   {
-    id: Uuid,
-    workflowId: Uuid,
-    version: Type.Integer(),
-    status: RunStatus,
-    input: Type.Record(Type.String(), Type.Unknown()),
-    total: Type.Integer({ description: 'Tasks in the run' }),
-    succeeded: Type.Integer(),
-    failed: Type.Integer(),
-    unfinished: Type.Integer(),
-    cancelReason: Nullable(Type.String()),
-    createdAt: Timestamp,
-    deadlineAt: Timestamp,
-    startedAt: Nullable(Timestamp),
+    attempt: Type.Integer(),
+    workerId: Uuid,
+    startedAt: Timestamp,
     finishedAt: Nullable(Timestamp),
+    outcome: Nullable(
+      Type.String({
+        description: 'SUCCEEDED, FAILED, CANCELLED, LEASE_EXPIRED or TIMEOUT. Null while running',
+      }),
+    ),
+    error: Nullable(StoredError),
+  },
+  strict,
+);
+export const TaskAttemptList = Type.Object({ items: Type.Array(TaskAttempt) }, strict);
+
+export const EventQuery = Type.Object(
+  {
+    limit: PageQuery.properties.limit,
+    after: Type.Optional(
+      Type.String({
+        // Fits a PostgreSQL bigint.
+        pattern: '^(0|[1-9][0-9]{0,17})$',
+        description: 'The last event already seen',
+      }),
+    ),
+  },
+  strict,
+);
+const RunEvent = Type.Object(
+  {
+    seq: Type.String({ description: 'Counts from 1 without gaps in each run' }),
+    type: Type.String(),
+    payloadVersion: Type.Integer(),
+    payload: Type.Record(Type.String(), Type.Unknown()),
+    at: Timestamp,
+  },
+  strict,
+);
+export const EventPage = Type.Object(
+  {
+    items: Type.Array(RunEvent),
+    nextAfter: Type.String({ description: 'Send as `after` to continue, also when polling' }),
+    hasMore: Type.Boolean(),
   },
   strict,
 );
