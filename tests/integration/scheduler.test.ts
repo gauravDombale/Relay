@@ -169,6 +169,45 @@ describe('a sweep', () => {
     assert.deepEqual(await engine.snapshot(), before);
   });
 
+  it('changes nothing if the list is so old that a newer attempt has expired', async () => {
+    await startRun([{ id: 'a' }]);
+    await claimOne(100);
+    await delay(120);
+    const queue = createRecoveryQueue(engine.schedulerPool);
+    const listed = (await queue.expiredLeases(100)).find(({ tenantId }) => tenantId === tenant.id);
+    assert.ok(listed);
+    await scheduler.sweep(); // Another scheduler was faster.
+    await claimOne(100);
+    await delay(120);
+    const before = await engine.snapshot();
+    const recovery = { ...retry, error: { code: 'LEASE_EXPIRED', message: 'x' } } as const;
+    assert.equal(await queue.settleExpired(listed, recovery), false);
+    assert.deepEqual(await engine.snapshot(), before);
+  });
+
+  it('releases only the retries that are due', async () => {
+    const run = await startRun([{ id: 'due' }, { id: 'later' }]);
+    for (const task of await engine.claim(worker)) {
+      const delayMs = task.nodeId === 'due' ? 0 : 60_000;
+      await engine.queue.complete(worker, task, { ...retry, delayMs });
+    }
+    await scheduler.sweep();
+    assert.deepEqual(await engine.states(run), { due: 'READY', later: 'RETRY_WAIT' });
+  });
+
+  it('is not filled up by one tenant with many lost attempts', async () => {
+    await engine.runs(tenant, [{ id: 'a' }], 25);
+    for (let left = 25; left > 0; left -= 10) await engine.claim(worker, Math.min(left, 10), 100);
+    const other = await engine.tenant();
+    await engine.runs(other, [{ id: 'a' }]);
+    await claimOne(100);
+    await delay(120);
+    const listed = await createRecoveryQueue(engine.schedulerPool).expiredLeases(100);
+    const count = (id: string) => listed.filter(({ tenantId }) => tenantId === id).length;
+    assert.equal(count(tenant.id), 20);
+    assert.equal(count(other.id), 1);
+  });
+
   it('by many schedulers recovers and releases each task once', async () => {
     const runs = await engine.runs(tenant, [{ id: 'a' }], 15);
     const lost = [
@@ -244,6 +283,12 @@ describe('a sweep', () => {
     await setStatus('PAUSED');
     await scheduler.sweep();
     assert.deepEqual(await engine.states(run), { a: 'READY' });
+    // Also marked in the row, so that paused work does not fill the index used for claiming.
+    const row = await engine.api.database.admin(
+      'SELECT claimable FROM relay.task_runs WHERE run_id = $1',
+      [run],
+    );
+    assert.deepEqual(row.rows, [{ claimable: false }]);
     assert.deepEqual(await engine.claim(worker), []);
     await setStatus('RUNNING');
   });

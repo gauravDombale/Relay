@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 3, distributed execution. **State:** in progress. Phases 0, 1 and 2 were approved on 2026-12-27.
+**Current phase:** 4, reliability and controls. **State:** slice 4.1 is next. Phases 0 to 3 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -106,7 +106,7 @@ Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Ph
 
 **Phase 2 gate: approved.** The notes above describe the state at that gate.
 
-## Phase 3 progress
+## Phase 3 evidence, 2026-12-27
 
 | Slice | State |
 |---|---|
@@ -118,6 +118,30 @@ Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Ph
 | 3.6 Run, task, attempt and event queries | Done; pages stay complete while runs start and progress |
 | 3.7 Metrics and a short load check | Done; [results and limits](performance/phase-3-load.md) |
 
+Checked from a fresh clone of GitHub at commit `6f8de59`, on the same computer as before. Three recovery tests and one extra check in an existing test were added afterwards.
+
+| Gate requirement | Result |
+|---|---|
+| At least 2 real workers run the sample graph, and fan-in waits | Pass; with 2 worker containers, `notify` always ran last |
+| A worker is killed in the middle of a task | Pass; the container got `SIGKILL`, the second attempt began 32.9 s after the first, and the run succeeded |
+| A stale completion is rejected | Pass; a worker container was frozen until another had finished its tasks. When it woke up, its results were `STALE` and no event was added |
+| No duplicate accepted completion | Pass; also with 6 schedulers and with results that race against lease expiry |
+| No accepted run is lost | Pass; for killed workers, a PostgreSQL crash and the load check |
+| Recovery within 10 s after a 30 s lease ends | 2.4 and 2.9 s in two measured cases |
+| Load check with hardware details | [Recorded](performance/phase-3-load.md); the 10-minute targets are **not** proven |
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests in the clone | 92, 7 and 260; all pass, none skipped |
+| The same tests on the working tree with those additions | 92, 7 and 263; all pass, none skipped |
+| Deliberate mistakes in claiming, heartbeats, completion and recovery | 17 of 17 caught. At first 4 were missed, all in recovery; the tests for them were added |
+| Upgrade of an existing Phase 2 database | Pass, with the Compose migration job |
+| Metrics from outside | Not reachable; the API's public port answers 404 |
+| Secrets in Git history or container logs | None found |
+| npm advisories and signatures | 0 known vulnerabilities; signatures verified |
+
+One integration run failed because the laptop went to sleep for 13 minutes during a test. The run after it passed.
+
 ### Problems the tests found, now fixed
 
 - A success that came just after the shutdown limit was thrown away. For a payment this would have forced a needless review.
@@ -127,10 +151,15 @@ Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Ph
 ### Limits
 
 - The run list has no filters yet.
-- Problems found by reconciliation are only logged. Alerts arrive in Phase 6, and repair is manual.
+- Problems found by reconciliation are logged and counted. Alerts arrive in Phase 6, and repair is manual.
+- A forward jump of the database clock ends leases early. This happened once, after the laptop had slept. Work is then repeated and the old results are rejected, so nothing is corrupted, but an uncertain `NON_IDEMPOTENT` task goes to review. Database servers need a steadily synchronized clock.
+- The handlers are demonstrations without external effects. The provider that proves deduplication arrives in slice 4.3.
+- A run cannot be cancelled yet, and its deadline is stored but not enforced.
+
+**Phase 3 gate: approved.** The notes above describe the state at that gate.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Phase 3, slice 3.7. Stop at the Phase 3 gate for the owner's approval.
+Slice 4.1: retry classification, backoff, exhaustion and skip propagation.

@@ -193,7 +193,7 @@ describe('starting a run', () => {
 });
 
 describe('repeating a request', () => {
-  it('50 identical requests at once create one run', async () => {
+  it('50 identical requests at once create one run (F2)', async () => {
     const answers = await startTogether(Array.from({ length: 50 }, () => ['same']));
     assert.deepEqual(statuses(answers), { 202: 50 });
     assert.equal(new Set(answers.map(({ body }) => field(body, 'id'))).size, 1);
@@ -329,7 +329,7 @@ describe('when a start fails', () => {
     });
   }
 
-  it('a lost database connection leaves nothing, and the client can retry', async () => {
+  it('a lost database connection leaves nothing, and the client can retry (F1)', async () => {
     const answer = await whileStartWaits(async (pid) => {
       await api.database.admin('SELECT pg_terminate_backend($1)', [pid]);
     });
