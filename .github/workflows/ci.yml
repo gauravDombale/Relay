@@ -54,10 +54,16 @@ jobs:
       - run: npm run dev:down
       - name: Scan every image
         run: |
+          # The first scan downloads the vulnerability data that the others reuse.
           status=0
-          for image in api scheduler worker migrate; do
-            scripts/scan.sh image "relay/$image:dev" || status=1
+          scripts/scan.sh image relay/api:dev || status=1
+          pids=()
+          for image in scheduler worker migrate; do
+            scripts/scan.sh image "relay/$image:dev" >"$RUNNER_TEMP/$image.txt" 2>&1 &
+            pids+=($!)
           done
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          cat "$RUNNER_TEMP"/{scheduler,worker,migrate}.txt
           exit "$status"
 
   supply-chain:

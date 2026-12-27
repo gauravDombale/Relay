@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 1, foundation. **State:** in progress. Phase 0 was approved by the owner on 2026-12-27.
+**Current phase:** 1, foundation. **State:** complete, waiting for the owner's gate approval. Phase 0 was approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -40,9 +40,37 @@ Agreed and applied to the [specification](specification.md):
 
 **Phase 0 gate: approved.** ADRs 0001-0007 are accepted and Phase 1 may start.
 
+## Phase 1 evidence, 2026-12-27
+
+Run from a fresh clone of GitHub at commit `d3ecf5d`, on an Apple M2 with 8 GB of memory.
+
+| Gate requirement | Result |
+|---|---|
+| Install, format, lint, types, build | Pass |
+| Unit tests | 29 of 29 |
+| Contract tests | 6 of 6 |
+| Integration tests on PostgreSQL 18.7 | 19 of 19 |
+| Compose starts, migrates, becomes ready, stops | Pass; every container exits with code 0 |
+| Transaction rollback | Proven for application errors, database errors, swallowed errors and lost connections |
+| Secrets | None in container logs, test logs or Git history |
+| npm advisories and signatures | 0 known vulnerabilities; signatures verified |
+| Image scan | 0 critical; 11 high entries (5 CVEs) with no Debian fix available. Reviewed: accepted until a fix exists ([ADR 0008](adr/0008-foundation-tooling.md)) |
+| Unbuilt commands | `test:e2e`, `test:chaos`, `test:load` and `demo:seed` fail on purpose |
+
+### Problems the tests found, now fixed
+
+- Secrets attached to child loggers were not redacted.
+- The slow-request limit did nothing, because Node ignores it when the headers timeout is longer.
+- The image scan hid findings that have no fix. Switching to a minimal image removed most of them.
+
+### Not covered yet
+
+- Processes only report health. Workflow features begin in Phase 2.
+- TLS to PostgreSQL is required in production settings, but has not been tested against a TLS server. Planned for Phase 7.
+- Images are built and tested on ARM locally and on x86 in CI.
+
 ## Known blockers
-- GitHub CLI is not signed in and there is no remote, so CI workflows cannot run on GitHub yet.
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Phase 1, slice 1.1.
+After approval: merge `phase-1-foundation` into `main`, then Phase 2, slice 2.1 (graph compiler).
