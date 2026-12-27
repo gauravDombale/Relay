@@ -46,7 +46,7 @@ export async function startHealthServer(options: {
   readonly probe: ReadinessProbe;
 }): Promise<HealthServer> {
   const server: Server = createServer(
-    { requestTimeout: 5_000, headersTimeout: 5_000 },
+    { requestTimeout: 5_000, headersTimeout: 5_000, connectionsCheckingInterval: 1_000 },
     (req, res) => {
       const send = (status: number, body: object): void => {
         res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });

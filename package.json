@@ -25,7 +25,11 @@
     "test:chaos": "node scripts/not-implemented.mjs test:chaos 3",
     "test:load": "node scripts/not-implemented.mjs test:load 3",
     "demo:seed": "node scripts/not-implemented.mjs demo:seed 3",
-    "check": "scripts/check.sh"
+    "check": "scripts/check.sh",
+    "dev:up": "scripts/dev.sh up",
+    "dev:down": "scripts/dev.sh down",
+    "dev:reset": "scripts/dev.sh reset",
+    "db:migrate": "scripts/dev.sh migrate"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
