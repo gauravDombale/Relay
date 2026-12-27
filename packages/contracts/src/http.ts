@@ -184,3 +184,52 @@ export const AuditEvent = Type.Object(
   strict,
 );
 export const AuditPage = page(AuditEvent);
+
+const RunStatus = Type.String({
+  description: 'QUEUED, RUNNING, PAUSED, CANCELLING, SUCCEEDED, FAILED or CANCELLED',
+});
+export const IdempotencyKey = Type.Object({
+  'idempotency-key': Type.String({
+    pattern: '^[\\u0021-\\u007e]{1,200}$',
+    description: 'Chosen by the client, for example a UUID. Remembered for 24 hours',
+  }),
+});
+export const StartRun = Type.Object(
+  {
+    version: Type.Optional(
+      Type.Integer({ minimum: 1, maximum: 999_999_999, description: 'Defaults to the latest' }),
+    ),
+    input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  },
+  strict,
+);
+export const StartedRun = Type.Object(
+  {
+    id: Uuid,
+    workflowId: Uuid,
+    version: Type.Integer(),
+    status: RunStatus,
+    createdAt: Timestamp,
+  },
+  strict,
+);
+export const RunParams = Type.Object({ tenantId: Uuid, runId: Uuid }, strict);
+export const Run = Type.Object(
+  {
+    id: Uuid,
+    workflowId: Uuid,
+    version: Type.Integer(),
+    status: RunStatus,
+    input: Type.Record(Type.String(), Type.Unknown()),
+    total: Type.Integer({ description: 'Tasks in the run' }),
+    succeeded: Type.Integer(),
+    failed: Type.Integer(),
+    unfinished: Type.Integer(),
+    cancelReason: Nullable(Type.String()),
+    createdAt: Timestamp,
+    deadlineAt: Timestamp,
+    startedAt: Nullable(Timestamp),
+    finishedAt: Nullable(Timestamp),
+  },
+  strict,
+);

@@ -7,6 +7,7 @@ import {
 } from '@relay/application';
 import { translated } from './errors.ts';
 import type { Pool } from './pool.ts';
+import { createRunStore, startRun } from './run-store.ts';
 import { isoTime } from './sql.ts';
 import { withTenant } from './tenant.ts';
 import type { TransactionClient } from './transaction.ts';
@@ -19,6 +20,7 @@ const tokenColumns = `id, name, scopes, ${isoTime('created_at')} AS "createdAt",
 function createTenantStore(client: TransactionClient, tenantId: string): TenantStore {
   return {
     ...createWorkflowStore(client, tenantId),
+    ...createRunStore(client, tenantId),
     roleOf: async (userId) => {
       const result = await client.query<{ role: string }>(
         'SELECT role FROM relay.memberships WHERE tenant_id = $1 AND user_id = $2',
@@ -106,6 +108,7 @@ function createTenantStore(client: TransactionClient, tenantId: string): TenantS
 
 export function createTenantStores(pool: Pool): TenantStores {
   return {
+    startRun: (command) => translated(startRun(pool, command)),
     inTenant: (tenantId, work) =>
       translated(withTenant(pool, tenantId, (client) => work(createTenantStore(client, tenantId)))),
   };

@@ -1,4 +1,4 @@
-import { AccessService, handlerCatalog, WorkflowService } from '@relay/application';
+import { AccessService, handlerCatalog, RunService, WorkflowService } from '@relay/application';
 import type { IdentityStore, TenantStores } from '@relay/application';
 import { createLogger } from '@relay/telemetry';
 import { buildServer } from './server.ts';
@@ -8,7 +8,7 @@ const unavailable = (): Promise<never> =>
 
 /** Builds the OpenAPI document from the real routes, without a database. */
 export async function describeApi(): Promise<object> {
-  const stores: TenantStores = { inTenant: unavailable };
+  const stores: TenantStores = { inTenant: unavailable, startRun: unavailable };
   const identities: IdentityStore = {
     login: unavailable,
     findSession: unavailable,
@@ -24,6 +24,7 @@ export async function describeApi(): Promise<object> {
       identities,
       access: new AccessService(stores),
       workflows: new WorkflowService(stores, handlerCatalog),
+      runs: new RunService(stores),
       publicOrigin: 'https://relay.example.com',
       signIn: undefined,
     },

@@ -1,28 +1,51 @@
 import { ApplicationError } from '@relay/application';
 
-function databaseCode(error: unknown): string | undefined {
+export function databaseCode(error: unknown): string | undefined {
   return error instanceof Error && 'code' in error && typeof error.code === 'string'
     ? error.code
     : undefined;
 }
 
-/** Lock timeout, deadlock, serialization failure and too many connections. All are temporary. */
-const temporary = new Set(['55P03', '40P01', '40001', '53300', '57P01', '57P03']);
+/** Nothing is wrong with the request: the database is busy, restarting or unreachable. */
+const temporary = new Set([
+  '55P03', // lock timeout
+  '57014', // statement timeout
+  '40P01', // deadlock
+  '40001', // serialization failure
+  '53300', // too many connections
+  '57P01', // shutting down
+  '57P03', // starting up
+  'ECONNREFUSED',
+  'ECONNRESET',
+]);
+
+/** The driver reports these without a code. */
+const connectionProblem = /^(timeout exceeded when trying to connect|Connection terminated)/;
 
 /** Turns expected database errors into application errors. Others pass through unchanged. */
 export function translateError(error: unknown): unknown {
+  if (!(error instanceof Error) || error instanceof ApplicationError) return error;
   const code = databaseCode(error);
-  if (code === undefined || error instanceof ApplicationError) return error;
-  if (temporary.has(code)) {
-    return new ApplicationError('TEMPORARILY_UNAVAILABLE', 'The service is busy. Try again soon');
+  if ((code !== undefined && temporary.has(code)) || connectionProblem.test(error.message)) {
+    return new ApplicationError(
+      'TEMPORARILY_UNAVAILABLE',
+      'The service is busy. Try again soon',
+      [],
+      { cause: error },
+    );
   }
   switch (code) {
     case 'RL001':
       return new ApplicationError('QUOTA_EXCEEDED', 'A limit for this account has been reached');
+    case 'RL002':
+      return new ApplicationError(
+        'IDEMPOTENCY_MISMATCH',
+        'This Idempotency-Key was already used for a different request',
+      );
+    case 'RL003':
+      return new ApplicationError('FORBIDDEN', 'You do not have permission to do this');
     case '23503':
       return new ApplicationError('NOT_FOUND', 'A referenced item was not found');
-    case '23505':
-      return new ApplicationError('CONFLICT', 'An item with the same name already exists');
     default:
       return error;
   }

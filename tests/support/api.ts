@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { registerDevLogin } from '@relay/api/dev-login';
 import { createOidcSignIn } from '@relay/api/oidc';
 import { buildServer } from '@relay/api/server';
-import { AccessService, handlerCatalog, WorkflowService } from '@relay/application';
+import { AccessService, handlerCatalog, RunService, WorkflowService } from '@relay/application';
 import { Secret } from '@relay/config';
 import {
   createIdentityStore,
@@ -69,7 +69,12 @@ export class TestApi {
     const destination = { write: (line: string) => void lines.push(line) };
     const logger = createLogger({ service: 'test', level: 'info', destination });
     const database = await startDatabase();
-    await migrate(database.config('migrator'), logger);
+    try {
+      await migrate(database.config('migrator'), logger);
+    } catch (error) {
+      await database.stop();
+      throw error;
+    }
     const pool = createPool(database.config('api', { poolMax: 10 }), 'relay-test', logger);
     const stores = createTenantStores(pool);
     const app = await buildServer({
@@ -79,6 +84,7 @@ export class TestApi {
         identities: createIdentityStore(pool),
         access: new AccessService(stores),
         workflows: new WorkflowService(stores, handlerCatalog),
+        runs: new RunService(stores),
         publicOrigin: TestApi.origin,
         signIn:
           provider &&

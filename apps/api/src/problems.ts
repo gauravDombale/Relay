@@ -52,7 +52,8 @@ export function registerProblems(app: FastifyInstance): void {
   app.setErrorHandler((error: FastifyError | ApplicationError, request, reply) => {
     if (error instanceof ApplicationError) {
       const status = applicationStatus[error.code];
-      request.log.info({ code: error.code }, 'request refused');
+      if (status === 503) request.log.warn({ err: error.cause }, 'database unavailable');
+      else request.log.info({ code: error.code }, 'request refused');
       if (status === 429 || status === 503) reply.header('retry-after', status === 429 ? '5' : '1');
       return sendProblem(reply, {
         status,

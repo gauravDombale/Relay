@@ -16,8 +16,8 @@ before(async () => {
   api = await TestApi.start(provider);
 });
 after(async () => {
+  await provider.stop(); // First, so that it also stops when the API could not start.
   await api.stop();
-  await provider.stop();
 });
 
 describe('signing in with the identity provider', () => {

@@ -18,8 +18,13 @@ export class ApplicationError extends Error {
   readonly code: ApplicationErrorCode;
   readonly problems: readonly Problem[];
 
-  constructor(code: ApplicationErrorCode, message: string, problems: readonly Problem[] = []) {
-    super(message);
+  constructor(
+    code: ApplicationErrorCode,
+    message: string,
+    problems: readonly Problem[] = [],
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
     this.name = 'ApplicationError';
     this.code = code;
     this.problems = problems;

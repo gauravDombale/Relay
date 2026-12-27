@@ -2,18 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { fastify, LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
-import type { AccessService, WorkflowService } from '@relay/application';
+import type { AccessService, RunService, WorkflowService } from '@relay/application';
 import type { Logger, ReadinessProbe } from '@relay/telemetry';
 import { registerAuth, type AuthOptions, type Sessions } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
 import { registerOpenApi } from './openapi.ts';
 import { registerProblems } from './problems.ts';
 import { registerAccessRoutes } from './routes/access.ts';
+import { registerRunRoutes } from './routes/runs.ts';
 import { registerWorkflowRoutes } from './routes/workflows.ts';
 
 export interface ApiOptions extends AuthOptions {
   readonly access: AccessService;
   readonly workflows: WorkflowService;
+  readonly runs: RunService;
   /** Adds development-only routes. Never set in production. */
   readonly devLogin?: (app: FastifyInstance, sessions: Sessions) => void;
 }
@@ -119,6 +121,7 @@ async function registerApi(app: FastifyInstance, options: ApiOptions): Promise<v
       api.addHook('onRequest', authenticate);
       registerAccessRoutes(api, options);
       registerWorkflowRoutes(api, options.workflows);
+      registerRunRoutes(api, options.runs);
       done();
     },
     { prefix: '/api/v1' },

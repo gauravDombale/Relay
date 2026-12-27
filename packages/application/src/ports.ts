@@ -119,8 +119,55 @@ export interface WorkflowStore {
   listAudit(page: PageRequest): Promise<readonly AuditRecord[]>;
 }
 
+export interface StartedRun {
+  readonly id: string;
+  readonly workflowId: string;
+  readonly version: number;
+  readonly status: string;
+  readonly createdAt: string;
+  /** True when an earlier request with the same key created the run. */
+  readonly replayed: boolean;
+}
+
+export interface Run {
+  readonly id: string;
+  readonly workflowId: string;
+  readonly version: number;
+  readonly status: string;
+  readonly input: JsonObject;
+  readonly total: number;
+  readonly succeeded: number;
+  readonly failed: number;
+  readonly unfinished: number;
+  readonly cancelReason: string | null;
+  readonly createdAt: string;
+  readonly deadlineAt: string;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+}
+
+export interface StartRunCommand {
+  readonly tenantId: string;
+  readonly actor: Identity;
+  /** Roles that may start runs. The database checks them again inside the transaction. */
+  readonly allowedRoles: readonly Role[];
+  readonly requestId: string;
+  readonly idempotencyKey: string;
+  readonly requestHash: Buffer;
+  readonly versionId: string;
+  readonly input: JsonObject;
+}
+
+export interface RunStore {
+  findRun(id: string): Promise<Run | undefined>;
+  findIdempotentRun(
+    actorId: string,
+    key: string,
+  ): Promise<{ readonly requestHash: Buffer; readonly run: StartedRun } | undefined>;
+}
+
 /** Data access inside one transaction, limited to one tenant. */
-export interface TenantStore extends WorkflowStore {
+export interface TenantStore extends WorkflowStore, RunStore {
   roleOf(userId: string): Promise<Role | undefined>;
   audit(entry: AuditEntry): Promise<void>;
 
@@ -143,4 +190,6 @@ export interface TenantStore extends WorkflowStore {
 
 export interface TenantStores {
   inTenant<T>(tenantId: string, work: (store: TenantStore) => Promise<T>): Promise<T>;
+  /** Commits the run and its whole graph, or nothing. */
+  startRun(command: StartRunCommand): Promise<StartedRun>;
 }
