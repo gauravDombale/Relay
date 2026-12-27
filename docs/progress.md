@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, console, slice 5.1 only. **State:** slices 4.1 to 4.3 and 5.1 are done, so **R1 is complete** and waits for the owner's review. The rest of Phases 4 and 5 is R2. Phases 0 to 3 were approved on 2026-12-27.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. R2 has started with slice 4.4.
 
 ## Phase 0 checklist
 
@@ -230,7 +230,7 @@ The specification asks for a "dead-task view" that no slice contained. It is now
 
 Found and fixed: with a wrong API address the console's server kept running without answering; now it stops with a message. It also tried to write a cache to its read-only disk.
 
-`npm run demo:seed` now gives a development user a workspace with example runs. Without it, a new user sees an empty console, because workspaces can only be created through the API. No backlog slice adds this to the console yet.
+`npm run demo:seed` now gives a development user a workspace with example runs. Without it, a new user sees an empty console, because workspaces can only be created through the API. Slice 5.4 adds this to the console.
 
 One integration run had 4 failures in timing tests while the laptop slept for most of it. The full run after it passed.
 
@@ -238,8 +238,10 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 
 **Conflict found:** the R1 demo asked to show the rejected stale result in the timeline, but the specification says that stale results never change history. The specification wins; the [backlog](backlog.md) says what the page does instead.
 
+**R1: approved** by the owner on 2026-12-27, including the added type packages and [ADR 0010](adr/0010-console-as-same-origin-proxy.md)'s design.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Ask the owner to review R1, and then to choose the first slice of R2. In backlog order that is 4.4, pause and resume.
+Slice 4.4: pause and resume.

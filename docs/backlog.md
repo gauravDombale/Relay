@@ -58,7 +58,7 @@ The demo originally asked to *show the rejected stale result in the timeline*. T
 | 4.9 | **Added:** read-only list of a tenant's failed tasks, the "dead-task view" of the specification |
 | 5.2 | Workflow editor, graph view, versions, start form |
 | 5.3 | Live events with replay |
-| 5.4 | Controls, schedules, members, tokens, audit |
+| 5.4 | Controls, schedules, members, tokens, audit; **added** creating a workspace |
 | 5.5 | Accessibility, mobile and error states |
 
 ## R3: operations and evidence
