@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 2, domain and secure API. **State:** in progress. Phases 0 and 1 were approved on 2026-12-27.
+**Current phase:** 2, domain and secure API. **State:** complete, waiting for the owner's approval. Phases 0 and 1 were approved on 2026-12-27.
 
 ## Phase 0 checklist
 
@@ -69,8 +69,43 @@ Run from a fresh clone of GitHub at commit `d3ecf5d`, on an Apple M2 with 8 GB o
 - TLS to PostgreSQL is required in production settings, but has not been tested against a TLS server. Planned for Phase 7.
 - Images are built and tested on ARM locally and on x86 in CI.
 
+## Phase 2 evidence, 2026-12-27
+
+Run from a fresh clone of GitHub at commit `d80d53b`, on the same computer as Phase 1.
+
+| Gate requirement | Result |
+|---|---|
+| Cycles, limits and bad references are rejected | Pass; property tests on random graphs, 94.88% branch coverage of `domain` |
+| Published versions cannot change | Pass; refused for the API role, and by a trigger for the table's owner |
+| Competing drafts are protected | Pass; of 8 simultaneous saves, 1 wins and 7 get 412 |
+| Two tenants are isolated, including in the database | Pass; through the API and with direct SQL that has no `WHERE` clause |
+| Identical simultaneous starts create one run | Pass; 50 requests, 1 run |
+| A failed start leaves nothing | Pass; for an error in the last statement, a killed connection and a lock timeout |
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests | 83, 7 and 92; all pass, none skipped |
+| Deliberate mistakes in `start_run` | 4 of 4 caught by the tests |
+| Sign-in through a real Keycloak 26.8.4 | Pass, with `npm run test:sign-in` |
+| Typed client generated from the OpenAPI document | Type-checks on TypeScript 6.0.3 |
+| Secrets in Git history or container logs | None found |
+| npm advisories | 0 known vulnerabilities |
+
+### Problems the checks found, now fixed
+
+- Under heavy load, a database that stopped answering was reported as an internal error. It is now a 503, so clients know to retry. No run was lost or half-written in the tests of this case.
+- The compiler hid unknown handlers when a dependency was also wrong.
+- The 1 MiB definition limit was documented but not enforced exactly.
+
+### Not covered yet
+
+- Nothing executes runs. A started run stays `QUEUED` until Phase 3.
+- There are no request rate limits (Phase 6) and no total storage limit per tenant (slice 4.6).
+- The Keycloak check is run by hand, not in CI.
+- Start latency has not been measured. The target is checked in Phase 3 and Phase 8.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Phase 2, slice 2.1 (graph compiler).
+Owner approval of Phase 2. Then Phase 3, slice 3.1.
