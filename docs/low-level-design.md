@@ -1,0 +1,347 @@
+# Low-level design
+
+Status: **Approved 2026-12-27.** Items marked **added** were agreed on 2026-12-27 as additions to the original specification.
+
+## 1. Workflow definition
+
+```json
+{
+  "schemaVersion": 1,
+  "inputSchema": { "type": "object", "required": ["url"], "properties": { "url": { "type": "string" } } },
+  "runTimeoutMs": 3600000,
+  "nodes": [
+    { "id": "fetch", "type": "demo.fetch", "handlerVersion": 1, "dependsOn": [],
+      "input": { "url": { "$ref": { "from": "run", "path": ["url"] } } },
+      "timeoutMs": 30000, "retry": { "maxAttempts": 3, "baseDelayMs": 500, "maxDelayMs": 10000 } },
+    { "id": "extract", "type": "demo.extract", "handlerVersion": 1, "dependsOn": ["fetch"],
+      "input": { "body": { "$ref": { "from": "node", "node": "fetch", "path": ["body"] } } },
+      "timeoutMs": 30000, "retry": { "maxAttempts": 3, "baseDelayMs": 500, "maxDelayMs": 10000 } }
+  ]
+}
+```
+
+**Compiler checks, in order:** size → schema → duplicate IDs → known handler and version → valid config → dependencies exist → edge limit → cycles (Kahn, O(V+E)) → depth → references → retry limits. Errors carry a stable code and the node ID.
+
+**References** are arrays of path segments, at most 10 long. A node reference must name a direct or transitive prerequisite. Lookups use own properties only and reject `__proto__`, `prototype` and `constructor`. A missing value fails the attempt with `INPUT_REF_MISSING`.
+
+**Hash:** SHA-256 of the RFC 8785 canonical JSON. The snapshot also stores each handler's effect class.
+
+`runTimeoutMs` is **added**. On expiry the scheduler cancels the run with the reason `RUN_TIMEOUT`, reusing the cancel path instead of adding a state. Paused time counts.
+
+## 2. State machines
+
+### Run
+
+```mermaid
+stateDiagram-v2
+  [*] --> QUEUED
+  QUEUED --> RUNNING: first claim
+  QUEUED --> PAUSED: pause
+  QUEUED --> CANCELLING: cancel
+  RUNNING --> PAUSED: pause
+  RUNNING --> CANCELLING: cancel
+  RUNNING --> SUCCEEDED: all succeeded
+  RUNNING --> FAILED: all terminal, some failed
+  PAUSED --> RUNNING: resume, was started
+  PAUSED --> QUEUED: resume, never started
+  PAUSED --> CANCELLING: cancel
+  PAUSED --> SUCCEEDED: last in-flight task settles
+  PAUSED --> FAILED: last in-flight task settles
+  CANCELLING --> CANCELLED: no active attempts
+  SUCCEEDED --> [*]
+  FAILED --> [*]
+  CANCELLED --> [*]
+```
+
+If nothing is active, cancel passes through `CANCELLING` to `CANCELLED` in one transaction and writes both events.
+
+| Current state | pause | resume | cancel | rerun |
+|---|---|---|---|---|
+| QUEUED, RUNNING | → PAUSED | no change, 200 | → CANCELLING | 409 |
+| PAUSED | no change, 200 | → RUNNING or QUEUED | → CANCELLING | 409 |
+| CANCELLING | 409 | 409 | no change, 200 | 409 |
+| CANCELLED | 409 | 409 | no change, 200 | new run |
+| SUCCEEDED, FAILED | 409 | 409 | 409 | new run |
+
+### Task
+
+```mermaid
+stateDiagram-v2
+  [*] --> BLOCKED: has parents
+  [*] --> READY: root
+  BLOCKED --> READY: all parents succeeded
+  BLOCKED --> SKIPPED: a parent failed or was skipped
+  READY --> RUNNING: claim
+  RUNNING --> SUCCEEDED: fenced completion
+  RUNNING --> RETRY_WAIT: retryable, attempts left
+  RUNNING --> FAILED: permanent, exhausted or needs review
+  RUNNING --> CANCELLED: settles while run is CANCELLING
+  RETRY_WAIT --> READY: due
+  BLOCKED --> CANCELLED: cancel
+  READY --> CANCELLED: cancel
+  RETRY_WAIT --> CANCELLED: cancel
+```
+
+Every pair not shown is invalid and changes nothing. A task is skipped as soon as any parent fails, even if other parents are still running.
+
+**Cancel against completion:** both lock the run, so one commits first. If cancel wins, a later success is discarded and the task becomes `CANCELLED`. If completion wins, the success stands.
+
+## 3. Data model
+
+```mermaid
+erDiagram
+  tenants ||--|| tenant_limits : has
+  tenants ||--|| tenant_runtime : has
+  tenants ||--o{ memberships : has
+  users ||--o{ memberships : has
+  users ||--o{ user_sessions : has
+  tenants ||--o{ api_tokens : has
+  tenants ||--o{ workflows : owns
+  workflows ||--|| workflow_drafts : has
+  workflows ||--o{ workflow_versions : publishes
+  workflow_versions ||--o{ workflow_schedules : pinned_by
+  workflow_schedules ||--o{ schedule_firings : fires
+  workflow_versions ||--o{ workflow_runs : pinned_by
+  schedule_firings |o--o| workflow_runs : starts
+  workflow_runs ||--o{ task_runs : contains
+  workflow_runs ||--o{ task_edges : contains
+  task_runs ||--o{ task_attempts : has
+  workflow_runs ||--o{ run_events : records
+  tenants ||--o{ idempotency_keys : has
+  tenants ||--o{ audit_events : records
+```
+
+Every tenant-owned table has the primary key `(tenant_id, id)` and composite foreign keys that include `tenant_id`.
+
+| Table | Important columns |
+|---|---|
+| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks, max_stored_bytes |
+| `tenant_runtime` | active_tasks, open_runs, ready_tasks, last_claimed_at; CHECK all counters ≥ 0 |
+| `user_sessions` | id_hash, user_id, expires_at, revoked_at |
+| `workflow_versions` | workflow_id, version_no, definition, content_hash; unique (tenant, workflow, version_no); updates rejected by trigger |
+| `workflow_runs` | version_id, status, input, total, succeeded, failed, unfinished, active, ready, next_event_seq, deadline_at, started_at, finished_at, cancel_reason, trace_context |
+| `task_runs` | run_id, node_id, state, claimable, pending_parents, available_at, attempt_count, max_attempts, fence, lease_owner, lease_expires_at, attempt_deadline, handler_type, handler_version, effect_class, output, error; unique (tenant, run, node) |
+| `task_edges` | run_id, parent_task_id, child_task_id |
+| `task_attempts` | task_id, attempt_no, fence, worker_id, started_at, finished_at, outcome, error; unique (tenant, task, attempt_no) |
+| `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
+| `idempotency_keys` | actor, operation, key, request_hash, result, expires_at; unique (tenant, actor, operation, key) |
+| `schedule_firings` | schedule_id, scheduled_at, status, run_id; unique (tenant, schedule, scheduled_at) |
+| `worker_instances` | id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
+
+CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
+
+`claimable` is false while the run is paused. This lets the ready index skip paused work without a join. Pause and resume update at most 100 task rows.
+
+### Indexes
+
+| Index | Serves |
+|---|---|
+| `task_runs (tenant_id, available_at, id) WHERE state='READY' AND claimable` | Claim |
+| `task_runs (available_at) WHERE state='RETRY_WAIT'` | Retry promotion |
+| `task_runs (lease_expires_at) WHERE state='RUNNING'` | Expired-lease sweep |
+| `tenant_runtime (last_claimed_at) WHERE ready_tasks > 0` | Fair tenant choice |
+| `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
+| `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
+| `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
+| `workflow_schedules (next_fire_at) WHERE enabled` | Due schedules |
+
+Heartbeats change `lease_expires_at`, which is indexed, so they cannot use heap-only updates. This is acceptable because short tasks finish before their first heartbeat. Phase 3 will measure it.
+
+## 4. Transactions
+
+Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition-functions.md)):
+
+`idempotency key → schedule → tenant_runtime → run → tasks by id → attempts, events`
+
+| Function | Called by | Locks |
+|---|---|---|
+| `start_run` | api | idempotency key, tenant, new rows |
+| `claim_tasks` | worker | one tenant, runs by id, tasks by id |
+| `heartbeat_task` | worker | one task only |
+| `load_task_input` | worker | none; requires the current fence |
+| `complete_task` | worker | tenant, run, task, children by id |
+| `control_run` | api | tenant, run, tasks by id (rerun uses `start_run`) |
+| `promote_retries`, `sweep_leases`, `expire_runs` | scheduler | per tenant: tenant, runs by id, tasks by id |
+| `fire_schedule` | scheduler | schedule, tenant, new rows |
+
+Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms, `statement_timeout` 5 s, `idle_in_transaction_session_timeout` 5 s. Candidates are read without locks, then locked in order and **rechecked**. Expiry checks use `clock_timestamp()` after the locks are held.
+
+### `claim_tasks(worker, handlers, slots)`
+
+1. Read up to 8 tenants with ready work and spare quota, least recently claimed first.
+2. Lock the first available `tenant_runtime` row with `SKIP LOCKED`. If all are busy, wait briefly on the first.
+3. Allowed = min(free slots, 10, tenant quota left).
+4. Read the oldest compatible ready tasks. Lock their runs by ID, then the tasks by ID. Recheck both.
+5. For each task: state `RUNNING`, attempt + 1, fence + 1, owner, lease, deadline. Insert the attempt and `TASK_STARTED`.
+6. Move the run from `QUEUED` to `RUNNING` if needed. Update counters and `last_claimed_at`.
+
+### `complete_task(tenant, run, task, attempt, fence, outcome, output, error, retry_delay_ms)`
+
+1. Lock tenant, run, task.
+2. If this attempt was already settled **by its worker's own completion** under this fence, return `ALREADY_RECORDED`. This makes a lost response safe to retry. If the scheduler settled it (`LEASE_EXPIRED` or `TIMEOUT`), return `STALE`.
+3. Require `RUNNING`, a matching fence, and an unexpired lease and deadline. Otherwise return `STALE` and change nothing.
+4. If the run is `CANCELLING`: record `CANCELLED` and discard the result.
+5. Success: store the output, decrement `pending_parents` on the children, and ready those that reach 0.
+6. Failure: `RETRY_WAIT` if retryable with attempts left. Otherwise `FAILED`, then skip all blocked descendants.
+7. Append events, update counters, and finish the run when `unfinished = 0`.
+
+### Retry policy
+
+`delay = random(0, min(maxDelayMs, baseDelayMs × 2^(attempt − 1)))`. A provider's `Retry-After` raises the delay, up to 15 minutes. The delay is computed in `domain` with an injected random source and stored as `available_at`.
+
+| Error | Retried |
+|---|---|
+| `TRANSIENT`, `RATE_LIMITED` | Yes |
+| `TIMEOUT`, `LEASE_EXPIRED` | Yes for `PURE` and `IDEMPOTENT`; otherwise `REVIEW_REQUIRED` |
+| `PERMANENT`, `AUTH`, `VALIDATION`, `INPUT_TOO_LARGE`, `OUTPUT_TOO_LARGE`, `INPUT_REF_MISSING` | No |
+
+### Rerun (R2)
+
+- `FULL` starts again from the beginning.
+- `FROM_FAILED` (**added**) creates a new run that imports succeeded outputs from the old one and executes only the rest. Without this, a full rerun repeats side effects under new provider keys.
+- Any `REVIEW_REQUIRED` node must be listed explicitly in the request, confirming that an operator checked the provider. This is audited.
+
+## 5. Sequences
+
+### Start
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant A as api
+  participant D as Postgres
+  C->>A: POST /runs, Idempotency-Key
+  A->>A: authorize, validate, hash request, prepare graph rows
+  A->>D: start_run(...)
+  D->>D: insert idempotency key (a concurrent duplicate waits here)
+  D->>D: lock tenant, check quotas
+  D->>D: insert run, tasks, edges, event and update counters
+  D-->>A: committed run
+  A-->>C: 202 run
+  Note over C,D: Same key and request returns the same run. Same key, different request returns 409.
+```
+
+### Claim, heartbeat, complete
+
+```mermaid
+sequenceDiagram
+  participant W as worker
+  participant D as Postgres
+  participant H as handler
+  W->>D: claim_tasks(slots)
+  D-->>W: task, fence 1, lease (committed)
+  W->>D: load_task_input(fence 1)
+  W->>H: execute(input, AbortSignal)
+  loop every 10 s
+    W->>D: heartbeat_task(fence 1)
+    D-->>W: extended / lost / cancel requested
+  end
+  H-->>W: result
+  W->>D: complete_task(fence 1)
+  D->>D: record outcome, ready children, append events
+  D-->>W: ACCEPTED
+```
+
+### Retry
+
+```mermaid
+sequenceDiagram
+  participant W as worker
+  participant D as Postgres
+  participant S as scheduler
+  W->>D: complete_task(TRANSIENT, delay)
+  D->>D: RETRY_WAIT, available_at = now + delay
+  Note over D: No lease is held while waiting. A restart loses nothing.
+  S->>D: promote_retries()
+  D->>D: due tasks become READY
+  W->>D: claim_tasks()
+  D-->>W: attempt 2, fence 2
+```
+
+### Cancel during execution
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant A as api
+  participant D as Postgres
+  participant W as worker
+  U->>A: POST /cancel
+  A->>D: control_run(CANCEL)
+  D->>D: run CANCELLING, pending tasks CANCELLED
+  A-->>U: 200 CANCELLING
+  W->>D: heartbeat_task
+  D-->>W: cancel requested
+  W->>W: AbortSignal fires
+  W->>D: complete_task
+  D->>D: task CANCELLED, run CANCELLED
+```
+
+A worker notices cancellation at its next heartbeat, so within about 10 s.
+
+### Worker crash and stale result
+
+```mermaid
+sequenceDiagram
+  participant W1 as worker 1
+  participant D as Postgres
+  participant S as scheduler
+  participant W2 as worker 2
+  W1->>D: claim (fence 1)
+  Note over W1: stalls, heartbeats stop
+  S->>D: sweep_leases() after 30 s
+  D->>D: attempt 1 LEASE_EXPIRED, task RETRY_WAIT
+  S->>D: promote_retries()
+  W2->>D: claim (fence 2)
+  W2->>D: complete (fence 2)
+  D-->>W2: ACCEPTED
+  W1->>D: complete (fence 1)
+  D-->>W1: STALE, nothing changes
+```
+
+The sweep and retry promotion each run every 2 s, backoff after a lost lease is capped at 3 s, and an idle worker polls at least every 2 s. The worst case is 2 + 3 + 2 + 2 = 9 s, within the 10 s target while a slot is free.
+
+The sweep also enforces attempt timeouts. A lease never extends past the attempt deadline, so a timed-out attempt always has an expired lease. It is recorded as `TIMEOUT` when the deadline has passed and `LEASE_EXPIRED` otherwise.
+
+## 6. Schedules (R2)
+
+- Each firing locks the schedule row with `SKIP LOCKED`. It inserts the firing, starts the run and advances `next_fire_at` in one transaction. The unique constraint prevents duplicates even if a lock is lost.
+- **Misfire** after downtime: `FIRE_ONCE` (default) runs the latest missed time once; `SKIP` runs none.
+- **DST:** times are evaluated in the schedule's IANA zone. A skipped local time fires at the next valid instant. A repeated local time fires once, at its first occurrence.
+- **Overlap (added):** `SKIP` (default) records a skipped firing if the previous run is still open; `ALLOW` starts another.
+- **Quota exceeded:** the firing is stored as `PENDING` and retried, up to 10 per schedule. Beyond that, the firing is recorded as skipped and an alert is raised.
+
+## 7. API
+
+Base path: `/api/v1/tenants/:tenantId`
+
+| Method and path | Role | Notes | Release |
+|---|---|---|---|
+| GET, POST `/workflows` | viewer, editor | | R1 |
+| GET, PATCH `/workflows/:id/draft` | viewer, editor | `If-Match` required; 412 if stale | R1 |
+| POST `/workflows/:id/validate`, `/publish` | editor | 422 with node errors | R1 |
+| GET `/workflows/:id/versions/:version` | viewer | | R1 |
+| POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
+| GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
+| GET `/tasks/:taskId/attempts` | viewer | | R1 |
+| GET `/runs/:id/events?after=` | viewer | `seq` is a string | R1 |
+| POST `/runs/:id/cancel` | editor | Idempotent | R1 |
+| POST `/runs/:id/pause`, `/resume`, `/rerun` | editor | `rerun` needs `Idempotency-Key` | R2 |
+| GET `/runs/:id/events/stream` | viewer | SSE | R2 |
+| `/schedules` CRUD, enable, disable | admin | | R2 |
+| `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
+| GET `/audit-events` | admin | | R1 |
+
+Unscoped: `/auth/login`, `/auth/callback`, `/auth/logout`, `/health/live`, `/health/ready`, and `/metrics` on a private port.
+
+| Status | Example codes |
+|---|---|
+| 400, 422 | `INVALID_REQUEST`, `GRAPH_CYCLE`, `UNKNOWN_HANDLER` |
+| 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
+| 404 | `NOT_FOUND`, also used for another tenant's resources |
+| 409, 412 | `IDEMPOTENCY_MISMATCH`, `INVALID_TRANSITION`, `REVISION_MISMATCH` |
+| 429, 503 | `QUOTA_EXCEEDED` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+
+## 8. Reconciliation
+
+Every 60 s, in bounded batches, the scheduler compares counters with actual rows and looks for impossible states, such as a non-terminal run with no unfinished tasks or a blocked task with no pending parents. It **reports and alerts**. Repair is a separate, audited operator command.

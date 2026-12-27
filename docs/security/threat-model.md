@@ -1,0 +1,60 @@
+# Threat model
+
+Status: **Approved 2026-12-27.** Controls are planned, not implemented. Review again at the Phase 2, 4 and 6 gates.
+
+## Assets
+
+Tenant workflows and payloads, credentials and sessions, provider secrets, audit history, and the integrity of run state.
+
+## Trust boundaries
+
+```mermaid
+flowchart LR
+  U[Browser / client: untrusted] ==>|1| P[Proxy + API]
+  P ==>|2| D[(Postgres)]
+  W[Worker] ==>|3| D
+  W ==>|4| X[External providers: untrusted]
+  I[Identity provider: trusted issuer] ==>|5| P
+  C[CI and registries] ==>|6| R[Images]
+```
+
+## Threats
+
+| Type | Threat | Planned control | Test | Phase |
+|---|---|---|---|---|
+| Spoofing | Forged or replayed login | PKCE, state, nonce; check signature, issuer, audience, expiry | Tampered token cases | 2 |
+| Spoofing | Stolen API token | Hashed, scoped, expiring, revocable; shown once | Revoked and expired tokens | 2 |
+| Spoofing | Development login used in production | Startup refusal; excluded from the image | Production-config start test | 2 |
+| Tampering | A stale worker overwrites state | Fence, lease and state checks in the database | Stale completion | 3 |
+| Tampering | CSRF on session cookies | `SameSite`, CSRF token, exact origin check | Cross-site request | 2, 5 |
+| Tampering | SQL injection | Parameters only; no dynamic SQL from input | Lint and hostile inputs | 2 |
+| Tampering | Prototype pollution through references | Own-property lookup; blocked segments | Property tests | 2 |
+| Repudiation | A user denies an action | Audit event in the same transaction | Audit coverage test | 2 |
+| Information disclosure | Cross-tenant access | Membership check, composite keys, forced RLS; 404 for foreign IDs | Two-tenant suite, direct database tests | 2 |
+| Information disclosure | Tenant context leaks through the pool | Transaction-local setting | Pool reuse test | 2 |
+| Information disclosure | Secrets in logs, events or errors | References only; redaction before storage | Canary secret scan | 1, 6 |
+| Information disclosure | XSS through task output | Escaped rendering, strict CSP, no raw HTML | Hostile payloads | 5 |
+| Denial of service | Tiny-chunk request bodies ([GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm)) | Fastify ≥ 5.12.9, nonzero `requestTimeout`, low `bodyLimit` | Slow-body test | 1, 6 |
+| Denial of service | One tenant floods the queue | Atomic quotas, fair claims, 429 | Noisy-neighbour test | 2, 4 |
+| Denial of service | Large graphs or payloads | Limits checked before expensive work | Boundary tests | 2 |
+| Denial of service | Too many event streams | Per-user and per-replica caps | Connection flood | 5 |
+| Elevation | SSRF through an HTTP handler | Allowlist, resolved IP pinning, private-range rejection, redirect revalidation | Encoded and mapped addresses, DNS rebinding | 4, 6 |
+| Elevation | `SECURITY DEFINER` abuse | Fixed `search_path`, `EXECUTE` revoked from `PUBLIC`, non-login owner | Role privilege tests | 2, 3 |
+| Elevation | A viewer performs changes | Policy checked in the application layer | Role × endpoint matrix | 2 |
+| Elevation | Compromised dependency or CI action | Lockfile, pinned SHAs and digests, install scripts disabled, scans | CI checks | 1 |
+
+## Abuse cases
+
+1. An editor sends another tenant's workflow ID in their own tenant's URL. Expected: 404 and an audit entry.
+2. A client reuses an idempotency key with a different body. Expected: 409 and no new run.
+3. A tenant creates thousands of paused runs to slow claims for others. Expected: paused tasks are outside the ready index, and open runs are capped.
+4. A handler returns text designed to look like instructions or markup. Expected: treated as data only.
+
+## Residual risks
+
+| Risk | Why it remains |
+|---|---|
+| A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
+| Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |
+| Database administrators can read payloads | No per-tenant encryption in v1 |
+| An `IDEMPOTENT` handler may be declared wrongly | Requires review and a provider test per handler |

@@ -1,0 +1,46 @@
+# Demo workflow and failure matrix
+
+Status: **expected behaviour, not yet tested.** Results will be recorded here with a date and commit.
+
+## Demo workflow
+
+```mermaid
+flowchart LR
+  fetch --> extract --> notify
+  fetch --> classify --> notify
+```
+
+| Node | Effect class | Demonstrates |
+|---|---|---|
+| fetch | `PURE` | Configurable delay and transient failures |
+| extract, classify | `PURE` | Parallel execution on different workers |
+| notify | `IDEMPOTENT` | Fan-in, and deduplication at a durable fake provider |
+
+Handlers are deterministic. A run input selects which failure to inject.
+
+## Failure matrix
+
+| # | Failure | Expected result | Phase |
+|---|---|---|---|
+| F1 | API crashes before `start_run` commits | No run exists; a client retry creates one | 2 |
+| F2 | API crashes after commit, before responding | A retry with the same key returns the same run | 2 |
+| F3 | Worker dies before its claim commits | The task stays `READY` | 3 |
+| F4 | Worker dies after claiming, before executing | Lease expires; the task is reclaimed | 3 |
+| F5 | Worker dies during execution | Same as F4; the attempt is recorded as `LEASE_EXPIRED` | 3 |
+| F6 | Worker stalls past its lease, then completes | `STALE`; no state change and no second terminal event | 3 |
+| F7 | Completion commits but the response is lost | A retry returns `ALREADY_RECORDED` | 3 |
+| F8 | Both parents of a node complete at once | The child becomes `READY` exactly once | 3 |
+| F9 | Postgres restarts | Processes reconnect; committed work is intact | 3 |
+| F10 | Worker loses the database for longer than its lease | The handler is aborted and its result discarded | 3 |
+| F11 | Scheduler dies between failure and retry | The retry remains stored and another scheduler promotes it | 4 |
+| F12 | Attempts are exhausted | Task `FAILED`, descendants `SKIPPED`, other branches continue | 4 |
+| F13 | Cancel races with claim or completion | One order wins; no task is claimed after cancel commits | 4 |
+| F14 | Worker dies after `notify` succeeds, before commit | The retry uses the same key; the provider records one effect | 4 |
+| F15 | The same, for a `NON_IDEMPOTENT` handler | `FAILED` with `REVIEW_REQUIRED`; no retry | 4 |
+| F16 | Two schedulers see the same due schedule | One firing and one run | 4 |
+| F17 | Schedulers are down across several firings | The misfire policy applies | 4 |
+| F18 | One tenant floods the queue | Other tenants keep meeting the dispatch target | 4 |
+| F19 | A graceful shutdown exceeds its drain deadline | Remaining tasks are aborted and later reclaimed | 4 |
+| F20 | The event stream disconnects | The client resumes from its last event, without gaps or duplicates | 5 |
+
+Every test also checks that no accepted run is missing, counters match the rows, event sequences have no gaps, and each task has at most one terminal event. Tests use explicit barriers and bounded waits, not arbitrary sleeps.

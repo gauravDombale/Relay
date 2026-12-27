@@ -1,0 +1,67 @@
+# Backlog
+
+Each phase ends at its gate in the [specification](specification.md). Each item is one reviewable slice, with its tests written first. Items marked **added** were agreed on 2026-12-27.
+
+## R1: core engine
+
+### Phase 1: foundation
+| ID | Slice | Accepted when |
+|---|---|---|
+| 1.1 | Workspace, strict TypeScript, lint, format, package boundaries | A forbidden import fails lint |
+| 1.2 | Validated configuration, redacted logging, correlation IDs | A missing setting stops startup; a canary secret never reaches the logs |
+| 1.3 | Compose, Postgres, database roles, migration runner | Migrate from empty works; runtime roles cannot change the schema |
+| 1.4 | API, scheduler and worker skeletons with health and shutdown | Readiness fails without the database; SIGTERM exits cleanly |
+| 1.5 | Real-Postgres test harness | A forced error proves rollback |
+| 1.6 | CI: checks, tests, dependency, secret and image scans, SBOM | Clean clone passes |
+
+### Phase 2: domain and secure API
+| ID | Slice | Accepted when |
+|---|---|---|
+| 2.1 | Graph compiler, references, canonical hash | Property tests cover cycles, limits and hostile paths |
+| 2.2 | Transition table and retry policy | Every valid and invalid pair is tested |
+| 2.3 | Tenancy schema, forced RLS, roles | Two-tenant and pool-reuse tests pass at the database level |
+| 2.4 | OIDC login, sessions, CSRF, API tokens, development fixture | Tampered, expired and revoked credentials fail; production config refuses the fixture |
+| 2.5 | Drafts, publish, versions, audit, OpenAPI | Concurrent edits conflict; versions cannot change |
+| 2.6 | `start_run` with quotas and idempotency | 50 concurrent identical requests create one run; a failure leaves no rows |
+
+### Phase 3: distributed execution
+| ID | Slice | Accepted when |
+|---|---|---|
+| 3.1 | Task SDK, registry, effect classes, demo handlers | Unknown versions are rejected |
+| 3.2 | `claim_tasks` | Competing clients never claim a task twice or exceed a quota |
+| 3.3 | `complete_task`, fan-out and fan-in, run completion | F7 and F8 pass; the SQL and domain parity test passes |
+| 3.4 | Worker loop, heartbeat, abort, drain | F3, F6 and F10 pass |
+| 3.5 | Lease sweep, basic retry promotion, reconciliation | F4, F5 and F9 pass |
+| 3.6 | Run, task, attempt and event queries | Stable pages under concurrent writes |
+| 3.7 | **Added:** basic metrics and a short load check | Lock wait, claim latency and throughput recorded with hardware details |
+
+### Slices from Phases 4 and 5
+| ID | Slice | Accepted when |
+|---|---|---|
+| 4.1 | Retry classification, backoff, exhaustion, skip propagation | F11 and F12 pass |
+| 4.2 | Cancel | F13 passes |
+| 4.3 | Fake idempotent provider and `REVIEW_REQUIRED` | F14 and F15 pass |
+| 5.1 | Sign-in, run list and read-only timeline, using polling | A viewer can follow a recovered run; another tenant is denied |
+
+**R1 demo:** start the fan-out workflow, kill a worker, watch the task recover, and show the rejected stale result in the timeline.
+
+## R2: complete product
+| ID | Slice |
+|---|---|
+| 4.4 | Pause and resume |
+| 4.5 | Full rerun; **added** rerun from failed, with acknowledgement of ambiguous nodes |
+| 4.6 | Run and task-type concurrency, fairness, backpressure |
+| 4.7 | Schedules, DST and misfires; **added** overlap policy |
+| 4.8 | **Added:** run timeout |
+| 5.2 | Workflow editor, graph view, versions, start form |
+| 5.3 | Live events with replay |
+| 5.4 | Controls, schedules, members, tokens, audit |
+| 5.5 | Accessibility, mobile and error states |
+
+## R3: operations and evidence
+| Phase | Slices |
+|---|---|
+| 6 | Hardening and misuse tests; tracing, dashboards and tested alerts; retention; runbooks |
+| 7 | Images and delivery pipeline; rolling upgrade and rollback; backup and measured restore |
+| 8 | Benchmark hardware choice; 1, 2 and 4 worker comparison; full failure matrix; tuning report |
+| 9 | License, documentation, recorded demo, tagged release |

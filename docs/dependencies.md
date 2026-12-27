@@ -1,0 +1,76 @@
+# Dependency ledger
+
+Verified: **2026-12-27** · Next support review: 2027-01-27 · Advisories: weekly
+
+Status: **approved pins.** Packages are added to the lockfile in the phase that first uses them.
+
+## Platform
+
+| Component | Pin | Support ends | Start upgrade by | Source |
+|---|---|---|---|---|
+| Node.js (LTS "Lithium") | 26.15.1 | 2029-04-30; maintenance from 2027-10-20 | 2029-01-30 | [Release schedule](https://github.com/nodejs/Release#release-schedule) |
+| npm | 11.21.3, bundled with Node 26.15.1 | With Node | With Node | [Node index](https://nodejs.org/dist/index.json) |
+| PostgreSQL | 18.7 | 2030-11-14 | 2030-08-16 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
+| Prometheus LTS | 3.13.7 | 2027-07-31 | 2027-05-02 | [Release cycle](https://prometheus.io/docs/introduction/release-cycle/) |
+| Grafana | 13.4.1 | 2028-03-08 (via endoflife.date) | 2027-12-09 | [Upgrade guidance](https://grafana.com/docs/grafana/latest/upgrade-guide/when-to-upgrade/) |
+| Tempo | 3.1.2 | Rolling | Monthly review | [Releases](https://github.com/grafana/tempo/releases) |
+| OpenTelemetry Collector | 0.167.0 | Rolling, pre-1.0 | Monthly review | [Releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) |
+| Keycloak (local only) | 26.8.4 | Until the next release line | Monthly review | [endoflife.date](https://endoflife.date/keycloak) |
+| k6 | 2.4.0 | Rolling | Monthly review | [Releases](https://github.com/grafana/k6/releases) |
+| Ubuntu LTS (host) | 24.04.5 | 2029-05-31 | 2029-03-02 | [Release cycle](https://ubuntu.com/about/release-cycle) |
+| Docker Engine / Compose | 29.10.2 / 5.8.1 | Rolling | Monthly review | [Install docs](https://docs.docker.com/engine/install/) |
+
+Support dates were read from the Node release schedule and endoflife.date. The PostgreSQL, Prometheus, Grafana and Ubuntu vendor pages linked above were not opened individually; confirm them at the Phase 1 gate.
+
+### Image digests
+
+| Image | Digest |
+|---|---|
+| `node:26.15.1-trixie-slim` | `sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e` |
+| `postgres:18.7-trixie` | `sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc` |
+| `quay.io/keycloak/keycloak:26.8.4` | `sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165` |
+| `prom/prometheus:v3.13.7` | `sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9` |
+| `grafana/grafana:13.4.1` | `sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7` |
+| `grafana/tempo:3.1.2` | `sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731` |
+| `otel/opentelemetry-collector:0.167.0` | `sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83` |
+
+### GitHub Actions
+
+| Action | Version | Commit |
+|---|---|---|
+| `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/setup-node` | v7.2.0 | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
+| `actions/upload-artifact` | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
+
+## npm packages
+
+All have rolling support unless noted. Source: npm registry.
+
+| Area | Packages |
+|---|---|
+| Language | `typescript` 6.0.3 |
+| API | `fastify` 5.12.10, `@fastify/swagger` 9.10.0, `@fastify/cookie` 11.1.6, `@fastify/helmet` 13.2.1, `@fastify/rate-limit` 11.3.1, `@fastify/cors` 11.4.3, `@fastify/type-provider-typebox` 6.3.1, `typebox` 1.4.12 |
+| Database | `pg` 8.23.1, `node-pg-migrate` 9.0.1 |
+| Auth | `openid-client` 6.9.1, `jose` 6.3.1 |
+| Engine | `cron-parser` 5.12.0, `canonicalize` 5.1.0 |
+| Telemetry | `pino` 10.4.0, `@prometheus-io/client` 0.16.1, `@opentelemetry/api` 1.10.0, `@opentelemetry/sdk-node` 0.303.0, `@opentelemetry/exporter-trace-otlp-http` 0.303.0 |
+| Web | `next` 16.5.3 (LTS to 2027-10-22; start upgrade by 2027-07-24), `react` and `react-dom` 19.3.1, `@xyflow/react` 13.1.0, `openapi-fetch` 0.17.0 |
+| Development | `openapi-typescript` 7.13.0, `eslint` 10.17.0, `typescript-eslint` 8.77.0, `prettier` 3.10.3, `fast-check` 5.0.1, `testcontainers` and `@testcontainers/postgresql` 12.2.4, `@playwright/test` 1.66.1, `@types/node` 26.6.12, `@types/pg` 8.23.1 |
+
+**Check performed:** this set resolved together with strict peer checking and the override below: 443 lockfile entries, `npm audit` reported 0 known vulnerabilities. Only the metadata was resolved. Building and running on Node 26 is a Phase 1 check.
+
+## Exceptions and findings
+
+| Finding | Decision |
+|---|---|
+| TypeScript 7.1.2 is current, but `typescript-eslint` accepts only `<6.1.0` | Use 6.0.3 |
+| `openapi-typescript` declares TypeScript `^5.x` | Use an npm override. Generation and strict type checking of a small sample API passed on 6.0.3. Recheck against the real API in Phase 2 |
+| `prom-client` is deprecated | Use its named replacement, `@prometheus-io/client`. It is pre-1.0, so keep it behind the `telemetry` package |
+| Pre-1.0 packages: OpenTelemetry SDK, `openapi-fetch`, `@prometheus-io/client` | Exact pins; expect breaking changes in minor releases |
+| The original specification named Compose v2; 5.8.1 is installed | v5 agreed on 2026-12-27. Docker documents [both as supported](https://docs.docker.com/compose/intro/history/), using the same Compose Specification |
+| Local npm is 12.2.3; Node 26.15.1 bundles 11.21.3 | Pin 11.21.3 so local, CI and images match |
+| `cpu-features`, `protobufjs` and `ssh2` have install scripts | Install with scripts disabled; allow individually only if needed |
+| LGPL-3.0 terms apply to 14 entries, all optional platform binaries of `sharp`, used by Next.js image optimization | Not needed by the console; disable image optimization and confirm in Phase 5 that they are absent from the image |
+| `ssh2`, `cpu-features` and `buildcheck` have no license field in the lockfile | Test-only, through `testcontainers`. Confirm their license files in Phase 1 |
+| Fastify [GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm) (high) | Fixed in 5.12.9; the pin is newer. Also set `requestTimeout` |
+| RabbitMQ 4.4 | Not used. Community support ends 2027-07-31, before a late-2027 adoption would make sense |
