@@ -1,6 +1,6 @@
 # Relay
 
-[![CI](https://github.com/gauravDombale/Stratum/actions/workflows/ci.yml/badge.svg)](https://github.com/gauravDombale/Stratum/actions/workflows/ci.yml)
+[![CI](https://github.com/gauravDombale/Relay/actions/workflows/ci.yml/badge.svg)](https://github.com/gauravDombale/Relay/actions/workflows/ci.yml)
 
 A multi-tenant workflow engine built on TypeScript and PostgreSQL. It is designed to run versioned task graphs on distributed workers and to recover when they fail.
 
