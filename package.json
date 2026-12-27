@@ -29,11 +29,13 @@
     "dev:up": "scripts/dev.sh up",
     "dev:down": "scripts/dev.sh down",
     "dev:reset": "scripts/dev.sh reset",
-    "db:migrate": "scripts/dev.sh migrate"
+    "db:migrate": "scripts/dev.sh migrate",
+    "test:coverage": "scripts/coverage.sh"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
+    "fast-check": "5.0.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0"

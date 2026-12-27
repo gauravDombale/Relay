@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 npx --no-install tsc -b || exit 1
 checks=("$@")
-[ ${#checks[@]} -eq 0 ] && checks=(format:check lint typecheck test:unit test:contract)
+[ ${#checks[@]} -eq 0 ] && checks=(format:check lint typecheck test:unit test:contract test:coverage)
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 pids=()
@@ -20,7 +20,7 @@ for i in "${!checks[@]}"; do
   else
     status=1
     echo "FAIL ${checks[$i]}"
-    tail -n 60 "$out/${checks[$i]//:/_}"
+    tail -n 35 "$out/${checks[$i]//:/_}"
   fi
 done
 exit "$status"
