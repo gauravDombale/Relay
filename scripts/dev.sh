@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local stack: scripts/dev.sh up | migrate | down | reset
+# Local stack: scripts/dev.sh up [--keycloak] | migrate | down | reset
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,7 +15,8 @@ create_secrets() {
   mkdir -p infra/.secrets
   chmod 700 infra/.secrets
   local name
-  for name in postgres_superuser relay_migrator relay_api relay_scheduler relay_worker; do
+  for name in postgres_superuser relay_migrator relay_api relay_scheduler relay_worker \
+    oidc_client keycloak_admin keycloak_demo; do
     local file="infra/.secrets/${name}_password"
     [ -s "$file" ] && continue
     node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))' >"$file"
@@ -26,6 +27,9 @@ create_secrets() {
 case "${1:-}" in
   up)
     create_secrets
+    if [ "${2:-}" = "--keycloak" ]; then
+      export COMPOSE_PROFILES=auth OIDC_ISSUER=http://keycloak.localhost:8080/realms/relay
+    fi
     compose build
     compose up --detach --wait --wait-timeout 120
     echo "Relay API: http://$(compose port api 3000)/health/ready"
@@ -35,7 +39,8 @@ case "${1:-}" in
     compose run --rm --build migrate
     ;;
   down)
-    compose down --remove-orphans
+    # The profile is named so that Keycloak stops too, if it was started.
+    compose --profile auth down --remove-orphans
     ;;
   reset)
     if [ "${2:-}" != "--yes" ]; then

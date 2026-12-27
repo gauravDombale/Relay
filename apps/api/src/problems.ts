@@ -25,7 +25,6 @@ const clientProblems: Readonly<Record<number, Omit<Problem, 'status'>>> = {
 const applicationStatus: Readonly<Record<ApplicationErrorCode, number>> = {
   NOT_FOUND: 404,
   FORBIDDEN: 403,
-  CONFLICT: 409,
   LAST_OWNER: 409,
   IDEMPOTENCY_MISMATCH: 409,
   NOT_PUBLISHED: 409,

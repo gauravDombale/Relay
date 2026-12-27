@@ -67,7 +67,7 @@ All have rolling support unless noted. Source: npm registry.
 | Finding | Decision |
 |---|---|
 | TypeScript 7.1.2 is current, but `typescript-eslint` accepts only `<6.1.0` | Use 6.0.3 |
-| `openapi-typescript` declares TypeScript `^5.x` | Use an npm override. Generation and strict type checking of a small sample API passed on 6.0.3. Recheck against the real API in Phase 2 |
+| `openapi-typescript` declares TypeScript `^5.x` | Use an npm override. Generation and strict type checking of a small sample API passed on 6.0.3, and again with the real API in Phase 2 |
 | `prom-client` is deprecated | Use its named replacement, `@prometheus-io/client`. It is pre-1.0, so keep it behind the `telemetry` package |
 | Pre-1.0 packages: OpenTelemetry SDK, `openapi-fetch`, `@prometheus-io/client` | Exact pins; expect breaking changes in minor releases |
 | The original specification named Compose v2; 5.8.1 is installed | v5 agreed on 2026-12-27. Docker documents [both as supported](https://docs.docker.com/compose/intro/history/), using the same Compose Specification |

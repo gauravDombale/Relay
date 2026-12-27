@@ -3,7 +3,6 @@ import type { Problem } from '@relay/domain';
 export type ApplicationErrorCode =
   | 'NOT_FOUND'
   | 'FORBIDDEN'
-  | 'CONFLICT'
   | 'LAST_OWNER'
   | 'QUOTA_EXCEEDED'
   | 'REVISION_MISMATCH'

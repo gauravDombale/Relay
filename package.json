@@ -27,6 +27,8 @@
     "demo:seed": "node scripts/not-implemented.mjs demo:seed 3",
     "check": "scripts/check.sh",
     "dev:up": "scripts/dev.sh up",
+    "dev:up:keycloak": "scripts/dev.sh up --keycloak",
+    "test:sign-in": "node scripts/check-sign-in.mjs",
     "dev:down": "scripts/dev.sh down",
     "dev:reset": "scripts/dev.sh reset",
     "db:migrate": "scripts/dev.sh migrate",

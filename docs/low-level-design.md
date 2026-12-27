@@ -115,7 +115,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 
 | Table | Important columns |
 |---|---|
-| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks, max_stored_bytes |
+| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks; max_stored_bytes is added with slice 4.6, which enforces it |
 | `tenant_runtime` | active_tasks, open_runs, ready_tasks, last_claimed_at; CHECK all counters ≥ 0 |
 | `user_sessions` | id_hash, user_id, expires_at, revoked_at |
 | `workflow_versions` | workflow_id, version_no, definition, content_hash; unique (tenant, workflow, version_no); updates rejected by trigger |
@@ -124,7 +124,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 | `task_edges` | run_id, parent_task_id, child_task_id |
 | `task_attempts` | task_id, attempt_no, fence, worker_id, started_at, finished_at, outcome, error; unique (tenant, task, attempt_no) |
 | `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
-| `idempotency_keys` | actor, operation, key, request_hash, result, expires_at; unique (tenant, actor, operation, key) |
+| `idempotency_keys` | actor, operation, key, request_hash, run_id, expires_at (24 hours); unique (tenant, actor, operation, key) |
 | `schedule_firings` | schedule_id, scheduled_at, status, run_id; unique (tenant, schedule, scheduled_at) |
 | `worker_instances` | id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
 
@@ -211,15 +211,18 @@ sequenceDiagram
   participant A as api
   participant D as Postgres
   C->>A: POST /runs, Idempotency-Key
-  A->>A: authorize, validate, hash request, prepare graph rows
+  A->>D: authorize, look up the key, read the published version
+  A->>A: hash request, validate input
   A->>D: start_run(...)
   D->>D: insert idempotency key (a concurrent duplicate waits here)
   D->>D: lock tenant, check quotas
-  D->>D: insert run, tasks, edges, event and update counters
+  D->>D: insert run, event and audit entry, build tasks and edges from the version, update counters
   D-->>A: committed run
   A-->>C: 202 run
   Note over C,D: Same key and request returns the same run. Same key, different request returns 409.
 ```
+
+The key is looked up before the input is validated, so a retry still returns its run after a stricter version is published. The hash covers what the client sent, not the version it resolved to. `start_run` checks the caller's access again, in case it was withdrawn in between.
 
 ### Claim, heartbeat, complete
 
@@ -317,9 +320,9 @@ Base path: `/api/v1/tenants/:tenantId`
 
 | Method and path | Role | Notes | Release |
 |---|---|---|---|
-| GET, POST `/workflows` | viewer, editor | | R1 |
+| GET, POST `/workflows`, GET `/workflows/:id` | viewer, editor | Cursor pages | R1 |
 | GET, PATCH `/workflows/:id/draft` | viewer, editor | `If-Match` required; 412 if stale | R1 |
-| POST `/workflows/:id/validate`, `/publish` | editor | 422 with node errors | R1 |
+| POST `/workflows/:id/validate`, `/publish` | editor | 422 with node errors; publish needs `If-Match` and answers 200 if nothing changed | R1 |
 | GET `/workflows/:id/versions/:version` | viewer | | R1 |
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
 | GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
@@ -332,14 +335,16 @@ Base path: `/api/v1/tenants/:tenantId`
 | `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
 | GET `/audit-events` | admin | | R1 |
 
-Unscoped: `/auth/login`, `/auth/callback`, `/auth/logout`, `/health/live`, `/health/ready`, and `/metrics` on a private port.
+The exact request and response shapes are in [api/openapi.json](api/openapi.json), generated from the routes.
+
+Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`, `/auth/logout`, `/health/live`, `/health/ready`, and `/metrics` on a private port.
 
 | Status | Example codes |
 |---|---|
 | 400, 422 | `INVALID_REQUEST`, `GRAPH_CYCLE`, `UNKNOWN_HANDLER` |
 | 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
 | 404 | `NOT_FOUND`, also used for another tenant's resources |
-| 409, 412 | `IDEMPOTENCY_MISMATCH`, `INVALID_TRANSITION`, `REVISION_MISMATCH` |
+| 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
 | 429, 503 | `QUOTA_EXCEEDED` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
 
 ## 8. Reconciliation
