@@ -8,10 +8,7 @@ function violations(filename: string, code: string): string[] {
   const linter = new Linter();
   const messages = linter.verify(
     code,
-    [
-      { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser as Linter.Parser } },
-      ...boundaryConfigs,
-    ],
+    [{ files: ['**/*.ts'], languageOptions: { parser: tseslint.parser } }, ...boundaryConfigs],
     { filename },
   );
   return messages.map((message) => message.ruleId ?? `parse error: ${message.message}`);
