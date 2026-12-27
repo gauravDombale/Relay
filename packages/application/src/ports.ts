@@ -175,6 +175,8 @@ export interface TaskSummary {
   readonly finishedAt: string | null;
   /** The output was taken from the earlier run, so this run has no attempt. */
   readonly imported: boolean;
+  /** Ready, but it may not start yet: the run is paused, or as many tasks run as it allows. */
+  readonly held: boolean;
 }
 
 export interface Task extends TaskSummary {
@@ -258,8 +260,30 @@ export interface RunStore {
   ): Promise<{ readonly requestHash: Buffer; readonly run: StartedRun } | undefined>;
 }
 
+export interface Usage {
+  readonly limit: number;
+  readonly used: number;
+}
+
+export interface TenantLimits {
+  readonly activeTasks: Usage;
+  readonly openRuns: Usage;
+  /** Ready tasks, also those that wait for the limit of their run. */
+  readonly readyTasks: Usage;
+  /** Definitions, inputs and outputs, and an estimate for the history of each task. */
+  readonly storedBytes: Usage;
+  /** Only the types that have a limit. */
+  readonly taskTypes: readonly (Usage & { readonly type: string })[];
+}
+
+export interface LimitStore {
+  findLimits(): Promise<TenantLimits>;
+  putTaskTypeLimit(type: string, maxActive: number): Promise<void>;
+  removeTaskTypeLimit(type: string): Promise<boolean>;
+}
+
 /** Data access inside one transaction, limited to one tenant. */
-export interface TenantStore extends WorkflowStore, RunStore {
+export interface TenantStore extends WorkflowStore, RunStore, LimitStore {
   roleOf(userId: string): Promise<Role | undefined>;
   audit(entry: AuditEntry): Promise<void>;
 

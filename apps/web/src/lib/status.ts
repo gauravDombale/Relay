@@ -17,6 +17,7 @@ const statuses: Readonly<Record<string, Status>> = {
   CANCELLED: { label: 'Cancelled', tone: 'neutral' },
   BLOCKED: { label: 'Waiting for other tasks', tone: 'waiting' },
   READY: { label: 'Waiting for a worker', tone: 'waiting' },
+  HELD: { label: 'Waiting for a free place in this run', tone: 'waiting' },
   RETRY_WAIT: { label: 'Waiting to retry', tone: 'waiting' },
   SKIPPED: { label: 'Skipped', tone: 'neutral' },
   LEASE_EXPIRED: { label: 'Worker lost', tone: 'serious' },

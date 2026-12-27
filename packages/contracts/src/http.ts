@@ -82,6 +82,37 @@ export const MemberList = Type.Object({ items: Type.Array(Member) }, strict);
 export const MemberParams = Type.Object({ tenantId: Uuid, userId: Uuid }, strict);
 export const PutMember = Type.Object({ role: Role }, strict);
 
+const Usage = { limit: Type.Integer(), used: Type.Integer() };
+export const TenantLimits = Type.Object(
+  {
+    activeTasks: Type.Object(Usage, strict),
+    openRuns: Type.Object(Usage, strict),
+    readyTasks: Type.Object(Usage, strict),
+    storedBytes: Type.Object(Usage, {
+      ...strict,
+      description: 'Definitions, inputs and outputs, and an estimate for the history of each task',
+    }),
+    taskTypes: Type.Array(Type.Object({ type: Type.String(), ...Usage }, strict), {
+      description: 'Only the types that have a limit',
+    }),
+  },
+  strict,
+);
+export const TaskTypeParams = Type.Object(
+  { tenantId: Uuid, type: Type.String({ pattern: '^[a-z][a-z0-9_.-]{0,99}$' }) },
+  strict,
+);
+export const PutTaskTypeLimit = Type.Object(
+  {
+    maxActive: Type.Integer({
+      minimum: 1,
+      maximum: 10_000,
+      description: 'Tasks of this type that may run at the same time, over all runs',
+    }),
+  },
+  strict,
+);
+
 const tokenFields = {
   id: Uuid,
   name: Type.String(),
@@ -296,6 +327,9 @@ const taskFields = {
   finishedAt: Nullable(Timestamp),
   imported: Type.Boolean({
     description: 'True if the output was taken from the earlier run, without an attempt',
+  }),
+  held: Type.Boolean({
+    description: 'Ready, but waiting for a pause to end or for the maxActiveTasks of its run',
   }),
 };
 export const TaskParams = Type.Object({ tenantId: Uuid, taskId: Uuid }, strict);

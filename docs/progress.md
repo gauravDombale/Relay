@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 and 4.5 are done.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.6 are done.
 
 ## Phase 0 checklist
 
@@ -167,6 +167,7 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 | 4.3 Demo provider and `REVIEW_REQUIRED` | Done; F14 and F15 are tested |
 | 4.4 Pause and resume | Done |
 | 4.5 Rerun, also from the failed tasks | Done |
+| 4.6 Concurrency limits, fairness, backpressure | Done |
 
 ### Slice 4.1, 2026-12-27
 
@@ -229,6 +230,34 @@ Checks: 110 unit, 8 contract, 366 integration and 11 browser tests; all pass, no
 
 **Limits:** a rerun cannot change the version or input. Relay records that a person says they checked the provider; it cannot check this itself. `FULL` repeats the effects of tasks that succeeded without asking. Kept outputs are copied, so they use storage twice. The migration checks all existing rows while it holds a lock on the run and task tables; this has not been measured on large tables.
 
+### Slice 4.6, 2026-12-28
+
+- **Per run:** a workflow may set `maxActiveTasks`. **Per task type:** a tenant's owner may limit a type over all runs, with `PUT /limits/task-types/:type`. `GET /limits` shows limits and current use.
+- **"Noisy neighbor bounded"** from the Phase 4 gate: a tenant with 300 ready tasks delays each of 5 others by one round of turns at most. A tenant whose work is held back by a limit no longer stands in front of others.
+- **Storage:** each tenant may store 5 GiB. Above that, new runs and larger definitions get 409 `STORAGE_LIMIT_REACHED`. The result of accepted work is always stored.
+- **Whole system:** with 100,000 ready tasks, new runs get 503 until workers catch up.
+- The reconciler also reports tasks that are held back for no reason. The console says when a task waits for a place in its run.
+- 11 of 11 deliberate mistakes were caught. At first 2 were missed, because two tests were too easy; both are stricter now.
+- The previous version passes 137 of its own integration tests on the new schema. The migration counted the data that a database already held correctly.
+- Found and fixed: saving a smaller definition failed with 500.
+
+| Load check, 50 runs/s for 15 s, two runs each, alternating | Before | After |
+|---|---|---|
+| 1 tenant: tasks/s | 163, 173 | 190, 197 |
+| 1 tenant: refused with 503 | 9, 27 | 0, 0 |
+| 1 tenant: dispatch p95, ms | 5,993, 6,471 | 3,477, 2,785 |
+| 50 tenants: tasks/s | 249, 248 | 249, 247 |
+| 50 tenants: mean claim, ms | 2.4, 2.9 | 3.7, 2.5 |
+| Write-ahead log per heartbeat, bytes | 436 | 527 |
+
+These are slower than the [Phase 3 numbers](performance/phase-3-load.md) for both versions. The reason was not investigated, so only the comparison means something. An earlier single run of the new version was worse than these (154 tasks/s and 36 refused with 1 tenant), which shows how much one run varies.
+
+Checks: 111 unit, 8 contract, 385 integration and 12 browser tests; all pass, none skipped.
+
+**Limits:** Relay does not interrupt running tasks, so long tasks of one tenant can fill every worker if its limit is not below the total number of slots. The limit of the whole system is approximate, although the specification asks for atomic limits: an exact count would make every tenant wait for one row. The storage limit can be passed by a run and a definition stored at the same moment. A tenant that reaches it can only make drafts smaller until retention arrives in Phase 6. Tenant and system limits other than those per task type can only be changed in the database. The new indexes are built while the task table is locked.
+
+**Conflict found:** [product.md](product.md) says that admins manage limits, but [ADR 0005](adr/0005-tenancy-auth-rls.md) gives them to owners. The ADR ranks higher, so only owners can change them.
+
 ### Decision
 
 The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
@@ -272,4 +301,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.6, the next one in the [backlog](backlog.md), after the owner's go-ahead.
+Slice 4.7, schedules, after the owner's go-ahead.

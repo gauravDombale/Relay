@@ -23,7 +23,8 @@ const outcomes = ['SUCCEEDED', 'RUNNING', 'LEASE_EXPIRED', 'TIMEOUT', 'FAILED', 
 function shownState(task: RunView['tasks'][number] | undefined, paused: boolean): string {
   if (task === undefined) return '';
   if (task.imported) return 'IMPORTED';
-  return paused && task.state === 'READY' ? 'PAUSED' : task.state;
+  if (paused && task.state === 'READY') return 'PAUSED';
+  return task.held ? 'HELD' : task.state;
 }
 
 /** One row per task and one bar per attempt, on a shared time axis. */

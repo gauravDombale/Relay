@@ -2452,6 +2452,8 @@ export interface paths {
                                 finishedAt: string | null;
                                 /** @description True if the output was taken from the earlier run, without an attempt */
                                 imported: boolean;
+                                /** @description Ready, but waiting for a pause to end or for the maxActiveTasks of its run */
+                                held: boolean;
                             }[];
                         };
                     };
@@ -2667,6 +2669,8 @@ export interface paths {
                             finishedAt: string | null;
                             /** @description True if the output was taken from the earlier run, without an attempt */
                             imported: boolean;
+                            /** @description Ready, but waiting for a pause to end or for the maxActiveTasks of its run */
+                            held: boolean;
                             output: {
                                 [key: string]: unknown;
                             } | null;
@@ -2822,6 +2826,268 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the tenant may use, and what it uses now */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            activeTasks: {
+                                limit: number;
+                                used: number;
+                            };
+                            openRuns: {
+                                limit: number;
+                                used: number;
+                            };
+                            readyTasks: {
+                                limit: number;
+                                used: number;
+                            };
+                            /** @description Definitions, inputs and outputs, and an estimate for the history of each task */
+                            storedBytes: {
+                                limit: number;
+                                used: number;
+                            };
+                            /** @description Only the types that have a limit */
+                            taskTypes: {
+                                type: string;
+                                limit: number;
+                                used: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/limits/task-types/{type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Limit how many tasks of one type run at the same time */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    type: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Tasks of this type that may run at the same time, over all runs */
+                        maxActive: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Remove the limit of one task type */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    type: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;

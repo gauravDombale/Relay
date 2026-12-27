@@ -69,6 +69,16 @@ export function translateError(error: unknown): unknown {
         'ACKNOWLEDGEMENT_REQUIRED',
         'An effect of the earlier run may have happened. Check it first',
       );
+    case 'RL009':
+      return new ApplicationError(
+        'STORAGE_LIMIT_REACHED',
+        'This account stores as much as it may. Waiting does not help',
+      );
+    case 'RL010':
+      return new ApplicationError(
+        'TEMPORARILY_UNAVAILABLE',
+        'Too much work is waiting. Try again soon',
+      );
     case '23503':
       return new ApplicationError('NOT_FOUND', 'A referenced item was not found');
     default:

@@ -296,6 +296,11 @@ describe('a sweep', () => {
 
 describe('reconciliation', () => {
   it('finds nothing in a healthy system, in every tenant', async () => {
+    // Earlier tests hid their work with hideOldWork, which is damage that would be reported.
+    await engine.api.database.admin(
+      `UPDATE relay.task_runs k SET claimable = true FROM relay.workflow_runs r
+       WHERE r.id = k.run_id AND r.status <> 'PAUSED' AND k.state = 'READY'`,
+    );
     await startRun([{ id: 'a' }, { id: 'b', dependsOn: ['a'] }]);
     await engine.queue.complete(worker, await claimOne(), retry);
     await scheduler.reconcile();

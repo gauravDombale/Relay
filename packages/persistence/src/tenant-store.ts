@@ -6,6 +6,7 @@ import {
   type TenantStores,
 } from '@relay/application';
 import { translated } from './errors.ts';
+import { createLimitStore } from './limit-store.ts';
 import type { Pool } from './pool.ts';
 import { controlRun, createRunStore, rerun, startRun } from './run-store.ts';
 import { isoTime } from './sql.ts';
@@ -21,6 +22,7 @@ function createTenantStore(client: TransactionClient, tenantId: string): TenantS
   return {
     ...createWorkflowStore(client, tenantId),
     ...createRunStore(client, tenantId),
+    ...createLimitStore(client, tenantId),
     roleOf: async (userId) => {
       const result = await client.query<{ role: string }>(
         'SELECT role FROM relay.memberships WHERE tenant_id = $1 AND user_id = $2',

@@ -5,7 +5,8 @@ export type Role = (typeof roles)[number];
 export const tokenScopes = ['workflow:read', 'workflow:write', 'run:read', 'run:write'] as const;
 export type TokenScope = (typeof tokenScopes)[number];
 
-export type Permission = TokenScope | 'audit:read' | 'member:manage' | 'token:manage';
+export type Permission =
+  TokenScope | 'audit:read' | 'member:manage' | 'token:manage' | 'limit:manage';
 
 export type Identity =
   | {
@@ -30,7 +31,7 @@ export const rolePermissions: Readonly<Record<Role, readonly Permission[]>> = {
   viewer,
   editor,
   admin,
-  owner: [...admin, 'member:manage', 'token:manage'],
+  owner: [...admin, 'member:manage', 'token:manage', 'limit:manage'],
 };
 
 export const rolesWith = (permission: Permission): readonly Role[] =>

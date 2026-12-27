@@ -34,7 +34,8 @@ const taskColumns = `k.id, k.run_id AS "runId", k.node_id AS "nodeId", k.state,
   k.handler_type AS "handlerType", k.handler_version AS "handlerVersion",
   k.effect_class AS "effectClass", k.attempt_count AS attempts, k.max_attempts AS "maxAttempts",
   CASE WHEN k.state = 'RETRY_WAIT' THEN ${isoTime('k.available_at')} END AS "retryAt",
-  ${errorOf('k.error')}, ${isoTime('k.finished_at')} AS "finishedAt", k.imported`;
+  ${errorOf('k.error')}, ${isoTime('k.finished_at')} AS "finishedAt", k.imported,
+  k.state = 'READY' AND NOT k.claimable AS held`;
 
 export function createRunStore(client: TransactionClient, tenantId: string): RunStore {
   const exists = async (table: 'workflow_runs' | 'task_runs', id: string): Promise<boolean> => {

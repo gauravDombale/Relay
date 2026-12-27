@@ -1,4 +1,10 @@
-import { AccessService, handlerCatalog, RunService, WorkflowService } from '@relay/application';
+import {
+  AccessService,
+  handlerCatalog,
+  LimitService,
+  RunService,
+  WorkflowService,
+} from '@relay/application';
 import type { IdentityStore, TenantStores } from '@relay/application';
 import { createLogger } from '@relay/telemetry';
 import { buildServer } from './server.ts';
@@ -30,6 +36,7 @@ export async function describeApi(): Promise<object> {
       access: new AccessService(stores),
       workflows: new WorkflowService(stores, handlerCatalog),
       runs: new RunService(stores),
+      limits: new LimitService(stores),
       publicOrigin: 'https://relay.example.com',
       signIn: undefined,
     },

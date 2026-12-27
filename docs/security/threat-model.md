@@ -36,7 +36,7 @@ flowchart LR
 | Information disclosure | XSS through names, reasons, events or task output | Escaped rendering, a strict CSP with a new nonce per page, no raw HTML | Hostile text in a real browser. Task output is not shown yet | 5 |
 | Information disclosure | The console shows data its user may not see | It decides nothing: every read goes through the API with the user's session | Stranger and signed-out browser tests | 5 |
 | Denial of service | Tiny-chunk request bodies ([GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm)) | Fastify ≥ 5.12.9, nonzero `requestTimeout`, low `bodyLimit` | Slow-body test | 1, 6 |
-| Denial of service | One tenant floods the queue | Atomic quotas, fair claims, 429 | Noisy-neighbour test | 2, 4 |
+| Denial of service | One tenant floods the queue | Atomic quotas, limits per run and task type, fair claims, 429; 503 when the whole system is behind | Noisy-neighbour test | 2, 4 |
 | Denial of service | Large graphs or payloads | Limits checked before expensive work | Boundary tests | 2 |
 | Denial of service | Too many event streams | Per-user and per-replica caps | Connection flood | 5 |
 | Elevation | SSRF through an HTTP handler | Allowlist, resolved IP pinning, private-range rejection, redirect revalidation | Encoded and mapped addresses, DNS rebinding | 4, 6 |
@@ -56,7 +56,7 @@ flowchart LR
 | Risk | Why it remains |
 |---|---|
 | Unlimited sign-in attempts and requests | Rate limits are planned for Phase 6. Relay is for local use only until then |
-| Stored definitions and versions have no total limit per tenant | Each is at most 1 MiB. The total (`max_stored_bytes`) is enforced from slice 4.6 |
+| A tenant that reaches its storage limit cannot free space, except by making drafts smaller | Nothing is deleted until retention arrives in Phase 6. An operator can raise the limit in the database |
 | A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
 | Requests through the console have no separate limits | It buffers up to 10 MB of a request before the API refuses it at 1.2 MB. Rate limits arrive in Phase 6 |
 | The demo provider is in every build | It has no external effect, stores only hashes of requests, and only workers can call it |

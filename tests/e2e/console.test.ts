@@ -209,6 +209,24 @@ describe('the console', () => {
     await visible(page.getByText('Run resumed')).toBeVisible();
   });
 
+  it('says when a task waits for a place in its run', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const nodes = [{ id: 'first' }, { id: 'second' }];
+    const [run] = await engine.runs(tenant, nodes, 1, {}, { maxActiveTasks: 1 });
+    assert.ok(run);
+    const { page } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    const lane = page.locator('[data-node="second"] .lane-name');
+    await visible(lane).toContainText('Waiting for a free place in this run');
+    const worker = randomUUID();
+    const [task] = await engine.claim(worker, 1);
+    assert.ok(task);
+    await engine.succeed(worker, task);
+    await visible(lane).toContainText('Waiting for a worker');
+  });
+
   it('shows what a rerun kept, and leads to the earlier run', async () => {
     const tenant = await engine.tenant();
     await engine.hideOldWork();

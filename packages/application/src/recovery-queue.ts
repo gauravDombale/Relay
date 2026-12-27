@@ -18,7 +18,12 @@ export interface ExpiredLease {
 export type Recovery = Exclude<Completion, { readonly next: 'SUCCEEDED' }>;
 
 export interface Inconsistency {
-  readonly problem: 'RUN_COUNTERS' | 'RUN_CANNOT_PROGRESS' | 'PENDING_PARENTS' | 'TENANT_COUNTERS';
+  readonly problem:
+    | 'RUN_COUNTERS'
+    | 'RUN_CANNOT_PROGRESS'
+    | 'TASKS_HELD_BACK'
+    | 'PENDING_PARENTS'
+    | 'TENANT_COUNTERS';
   readonly runId: string | null;
 }
 

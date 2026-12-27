@@ -70,9 +70,28 @@ const consistencyChecks: Readonly<Record<string, string>> = {
       t.active_tasks <> coalesce(sum(r.active), 0)
       OR t.ready_tasks <> coalesce(sum(r.ready), 0)
       OR t.open_runs <> count(r.id) FILTER (WHERE r.finished_at IS NULL)`,
+  'stored bytes': `
+    SELECT t.tenant_id FROM relay.tenant_runtime t WHERE t.run_bytes <> (
+      SELECT coalesce(sum(octet_length(r.input::text) + r.total * 4096), 0)
+      FROM relay.workflow_runs r WHERE r.tenant_id = t.tenant_id
+    ) + (
+      SELECT coalesce(sum(octet_length(k.output::text)), 0)
+      FROM relay.task_runs k WHERE k.tenant_id = t.tenant_id)`,
+  'definition bytes': `
+    SELECT t.tenant_id FROM relay.tenant_runtime t
+    LEFT JOIN relay.tenant_storage s ON s.tenant_id = t.tenant_id
+    WHERE coalesce(s.definition_bytes, 0) <> (
+      SELECT coalesce(sum(octet_length(d.definition::text)), 0) FROM (
+        SELECT tenant_id, definition FROM relay.workflow_drafts
+        UNION ALL SELECT tenant_id, definition FROM relay.workflow_versions) AS d
+      WHERE d.tenant_id = t.tenant_id)`,
   'nothing to claim in a paused run': `
     SELECT k.id FROM relay.task_runs k JOIN relay.workflow_runs r ON r.id = k.run_id
     WHERE r.status = 'PAUSED' AND k.state = 'READY' AND k.claimable`,
+  'run limits': `
+    SELECT r.id FROM relay.workflow_runs r JOIN relay.task_runs k ON k.run_id = r.id
+    GROUP BY r.id, r.tenant_id
+    HAVING r.active + count(*) FILTER (WHERE k.state = 'READY' AND k.claimable) > r.max_active`,
   'pending parents': `
     SELECT k.id FROM relay.task_runs k
     JOIN relay.task_edges e ON e.child_task_id = k.id
@@ -151,10 +170,12 @@ export class TestEngine {
     nodes: readonly TestNode[],
     count = 1,
     input: object = {},
+    settings: { readonly maxActiveTasks?: number } = {},
   ): Promise<string[]> {
     const base = `/tenants/${tenant.id}/workflows`;
     const definition = {
       schemaVersion: 1,
+      ...settings,
       nodes: nodes.map(({ maxAttempts = 3, retryDelayMs, type = 'demo.extract', ...node }) => ({
         handlerVersion: 1,
         ...node,

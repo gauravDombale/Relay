@@ -28,6 +28,8 @@ Status: **Approved 2026-12-27.** Items marked **added** were agreed on 2026-12-2
 
 `runTimeoutMs` is **added**. On expiry the scheduler cancels the run with the reason `RUN_TIMEOUT`, reusing the cancel path instead of adding a state. Paused time counts.
 
+`maxActiveTasks` is **added**: 1 to 100, optional. It limits how many tasks of one run run at the same time. Without it, only the tenant's limits apply.
+
 ## 2. State machines
 
 ### Run
@@ -115,8 +117,11 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 
 | Table | Important columns |
 |---|---|
-| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks; max_stored_bytes is added with slice 4.6, which enforces it |
-| `tenant_runtime` | active_tasks, open_runs, ready_tasks, last_claimed_at; CHECK all counters ≥ 0 |
+| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks, max_stored_bytes |
+| `task_type_limits` | handler_type, max_active; primary key (tenant, handler_type). No row means no limit |
+| `tenant_storage` | definition_bytes: drafts and versions, counted by a trigger |
+| `system_limits` | One row for the whole system: max_ready_tasks |
+| `tenant_runtime` | active_tasks, open_runs, ready_tasks, run_bytes, last_claimed_at; CHECK all counters ≥ 0 |
 | `user_sessions` | id_hash, user_id, expires_at, revoked_at |
 | `workflow_versions` | workflow_id, version_no, definition, content_hash; unique (tenant, workflow, version_no); updates rejected by trigger |
 | `workflow_runs` | version_id, status, input, total, succeeded, failed, unfinished, active, ready, next_event_seq, deadline_at, started_at, finished_at, cancel_reason, trace_context |
@@ -130,13 +135,14 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 
 CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
 
-`claimable` is false while the run is paused. This lets the ready index skip paused work without a join. Pause and resume update at most 100 task rows.
+`claimable` is false while the run is paused, or while the run's own limit holds the task back. This lets the ready index skip such work without a join. Pause and resume update at most 100 task rows.
 
 ### Indexes
 
 | Index | Serves |
 |---|---|
-| `task_runs (tenant_id, available_at, id) WHERE state='READY' AND claimable` | Claim |
+| `task_runs (tenant_id, handler_type, handler_version, available_at, id) WHERE state='READY' AND claimable` | Claim |
+| `task_runs (tenant_id, handler_type) WHERE state='RUNNING'` | Limits per task type |
 | `task_runs (available_at) WHERE state='RETRY_WAIT'` | Retry promotion |
 | `task_runs (lease_expires_at) WHERE state='RUNNING'` | Expired-lease sweep |
 | `tenant_runtime (last_claimed_at) WHERE ready_tasks > 0` | Fair tenant choice |
@@ -169,12 +175,30 @@ Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms
 
 ### `claim_tasks(worker, handlers, slots)`
 
-1. Read up to 8 tenants with ready work and spare quota, least recently claimed first.
+1. Read up to 8 tenants that have a task this worker may start now, least recently claimed first. A tenant whose work is held back by a limit is left out, so it cannot stand in front of others.
 2. Lock the first available `tenant_runtime` row with `SKIP LOCKED`. If all are busy, wait briefly on the first.
 3. Allowed = min(free slots, 10, tenant quota left).
-4. Read the oldest compatible ready tasks. Lock their runs by ID, then the tasks by ID. Recheck both.
+4. Read the oldest ready tasks of each type the worker supports, at most as many as step 3 allows and as the type's limit leaves free. So the cost does not grow with the queue of another type. Lock their runs by ID, then the tasks by ID. Recheck both.
 5. For each task: state `RUNNING`, attempt + 1, fence + 1, owner, lease, deadline. Insert the attempt and `TASK_STARTED`.
 6. Move the run from `QUEUED` to `RUNNING` if needed. Update counters and `last_claimed_at`.
+
+### Limits and backpressure
+
+| Limit | Default | Enforced | When reached |
+|---|---|---|---|
+| Running tasks per tenant | 50 | Claim, exact | Tasks wait |
+| Running tasks per run, `maxActiveTasks` | None | Admission, exact | Tasks wait |
+| Running tasks per tenant and task type | None | Claim, exact | Tasks wait |
+| Open runs and ready tasks per tenant | 1,000 and 10,000 | Start and rerun, exact | 429 `QUOTA_EXCEEDED` |
+| Stored bytes per tenant | 5 GiB | Start, rerun, and saving or publishing a definition | 409 `STORAGE_LIMIT_REACHED` |
+| Ready tasks in the whole system | 100,000 | Start and rerun, approximate | 503 `TEMPORARILY_UNAVAILABLE` |
+
+- **Per run:** running and admitted tasks together never exceed the limit. `admit_tasks` lets the oldest waiting task through whenever an attempt ends, a retry becomes ready or a run resumes. The others stay out of the ready index, so a claim never reads past them. The reconciler reports `TASKS_HELD_BACK` if a task waits for no reason.
+- A run gives its places in order. If no worker supports the task that is next, or its type is at its limit, it still keeps its place.
+- **Per task type:** counted under the tenant's lock, over all runs and versions. Lowering a limit stops nothing that runs.
+- **Between tenants:** they take turns, one claim each and at most 10 tasks per claim. Relay does not interrupt running tasks, so a new tenant can wait for a slot if long tasks fill every worker. The tenant's limit should therefore stay below the total number of slots.
+- **Stored bytes** are definitions, inputs and outputs as text, plus 4 KiB for the history of each task. The result of accepted work is never refused, so a tenant can end above its limit. A definition may always become smaller. The total for definitions is a separate row, because saving one takes several round trips and must not hold the tenant's lock. A run and a definition stored at the same moment can therefore pass the limit together.
+- **The whole system** is counted without a lock. An exact count would need one row that every transition of every tenant locks. Starts at the same moment can pass the limit together, by at most the ready tasks of those runs.
 
 ### `heartbeat_task` and `load_task_input`
 
@@ -373,6 +397,8 @@ Base path: `/api/v1/tenants/:tenantId`
 | POST `/runs/:id/pause`, `/resume` | editor | Idempotent; no options; answers 200 with the status | R2 |
 | POST `/runs/:id/rerun` | editor | Needs `Idempotency-Key` | R2 |
 | GET `/runs/:id/events/stream` | viewer | SSE | R2 |
+| GET `/limits` | viewer | **Added:** limits and current use | R2 |
+| PUT, DELETE `/limits/task-types/:type` | owner | **Added:** audited | R2 |
 | `/schedules` CRUD, enable, disable | admin | | R2 |
 | `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
 | GET `/audit-events` | admin | | R1 |
@@ -388,7 +414,7 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 | 400, 422 | `INVALID_REQUEST`, `GRAPH_CYCLE`, `UNKNOWN_HANDLER` |
 | 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
 | 404 | `NOT_FOUND`, also used for another tenant's resources |
-| 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
+| 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `ACKNOWLEDGEMENT_REQUIRED`, `STORAGE_LIMIT_REACHED`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
 | 429, 503 | `QUOTA_EXCEEDED` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
 
 ## 8. Reconciliation

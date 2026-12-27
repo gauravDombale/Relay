@@ -5,6 +5,7 @@ export type ApplicationErrorCode =
   | 'FORBIDDEN'
   | 'LAST_OWNER'
   | 'QUOTA_EXCEEDED'
+  | 'STORAGE_LIMIT_REACHED'
   | 'REVISION_MISMATCH'
   | 'INVALID_DEFINITION'
   | 'INVALID_INPUT'

@@ -3,7 +3,13 @@ import type { FastifyInstance } from 'fastify';
 import { registerDevLogin } from '@relay/api/dev-login';
 import { createOidcSignIn } from '@relay/api/oidc';
 import { buildServer } from '@relay/api/server';
-import { AccessService, handlerCatalog, RunService, WorkflowService } from '@relay/application';
+import {
+  AccessService,
+  handlerCatalog,
+  LimitService,
+  RunService,
+  WorkflowService,
+} from '@relay/application';
 import { Secret } from '@relay/config';
 import {
   createIdentityStore,
@@ -85,6 +91,7 @@ export class TestApi {
         access: new AccessService(stores),
         workflows: new WorkflowService(stores, handlerCatalog),
         runs: new RunService(stores),
+        limits: new LimitService(stores),
         publicOrigin: TestApi.origin,
         signIn:
           provider &&
