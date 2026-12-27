@@ -9,7 +9,8 @@ export type ProblemCode =
   | 'UNKNOWN_DEPENDENCY'
   | 'DUPLICATE_DEPENDENCY'
   | 'GRAPH_CYCLE'
-  | 'INVALID_REFERENCE';
+  | 'INVALID_REFERENCE'
+  | 'ACKNOWLEDGEMENT_REQUIRED';
 
 export interface Problem {
   readonly code: ProblemCode;

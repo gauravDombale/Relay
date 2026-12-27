@@ -190,9 +190,12 @@ function completionFor(
   task: ClaimedTask,
   loaded: TaskInput,
   error: unknown,
+  started: boolean,
   random: () => number,
 ): Completion {
-  const { message, ...failure } = describe(error);
+  const { message, ...described } = describe(error);
+  // Without a handler there was no effect, so nobody has to look for one.
+  const failure = started ? described : { ...described, effectNotPerformed: true };
   const decision = decideRetry(loaded.retry, task.effectClass, task.attempt, failure, random);
   const stored: TaskFailure = {
     code: decision.kind === 'retry' ? failure.code : decision.code,
@@ -215,6 +218,7 @@ function stoppedByCancel(task: ClaimedTask, started: boolean): Completion {
       message: started
         ? 'The run was cancelled while the handler was working'
         : 'The run was cancelled before the handler started',
+      ...(started ? {} : { effectNotPerformed: true }),
     },
   };
 }
@@ -292,7 +296,7 @@ export async function runAttempt(
       completion =
         lease.stopped === 'CANCELLED' && !understood
           ? stoppedByCancel(task, started)
-          : completionFor(task, loaded, error, options.random);
+          : completionFor(task, loaded, error, started, options.random);
     }
     const interrupted = lease.stopped === 'SHUTDOWN' && completion.next !== 'SUCCEEDED';
     if (lease.stopped === 'LEASE_ENDED' || interrupted) {

@@ -354,13 +354,14 @@ describe('failures', () => {
     ]);
     assert.equal(await finished(run), 'FAILED');
     const errors = await engine.api.database.admin(
-      `SELECT node_id, error ->> 'code' AS code, attempt_count FROM relay.task_runs
+      `SELECT node_id, error ->> 'code' AS code, attempt_count,
+         error -> 'effectNotPerformed' AS harmless FROM relay.task_runs
        WHERE run_id = $1 AND state = 'FAILED' ORDER BY node_id`,
       [run],
     );
     assert.deepEqual(errors.rows, [
-      { node_id: 'join', code: 'INPUT_TOO_LARGE', attempt_count: 1 },
-      { node_id: 'missing', code: 'INPUT_REF_MISSING', attempt_count: 1 },
+      { node_id: 'join', code: 'INPUT_TOO_LARGE', attempt_count: 1, harmless: true },
+      { node_id: 'missing', code: 'INPUT_REF_MISSING', attempt_count: 1, harmless: true },
     ]);
     assert.equal(called, 0);
   });

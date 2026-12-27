@@ -64,6 +64,11 @@ export function translateError(error: unknown): unknown {
       return new ApplicationError('NOT_FOUND', 'The run was not found');
     case 'RL007':
       return new ApplicationError('INVALID_TRANSITION', 'The run is ending or has already ended');
+    case 'RL008':
+      return new ApplicationError(
+        'ACKNOWLEDGEMENT_REQUIRED',
+        'An effect of the earlier run may have happened. Check it first',
+      );
     case '23503':
       return new ApplicationError('NOT_FOUND', 'A referenced item was not found');
     default:

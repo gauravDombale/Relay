@@ -11,6 +11,7 @@ export type ApplicationErrorCode =
   | 'NOT_PUBLISHED'
   | 'IDEMPOTENCY_MISMATCH'
   | 'INVALID_TRANSITION'
+  | 'ACKNOWLEDGEMENT_REQUIRED'
   | 'TEMPORARILY_UNAVAILABLE';
 
 /** An expected failure with a stable public code. Messages are safe to show to clients. */

@@ -227,6 +227,25 @@ export const CancelRun = Type.Object(
   },
   strict,
 );
+export const Rerun = Type.Object(
+  {
+    mode: Type.Union([Type.Literal('FULL'), Type.Literal('FROM_FAILED')], {
+      description:
+        'FROM_FAILED keeps the outputs of tasks that succeeded and runs the others. FULL runs ' +
+        'every task again, so effects outside Relay happen again',
+    }),
+    acknowledge: Type.Optional(
+      Type.Array(Type.String({ pattern: '^[a-z][a-z0-9_-]{0,62}$' }), {
+        maxItems: 100,
+        uniqueItems: true,
+        description:
+          'Node IDs of tasks that did not succeed but whose effect may have happened. Name them ' +
+          'only after checking with the provider. Recorded in the audit log',
+      }),
+    ),
+  },
+  strict,
+);
 /** Pausing and resuming take no options. A field here would be a mistake, so it is refused. */
 export const NoOptions = Type.Object({}, strict);
 export const ControlledRun = Type.Object({ id: Uuid, status: RunStatus }, strict);
@@ -245,6 +264,10 @@ const runFields = {
   deadlineAt: Timestamp,
   startedAt: Nullable(Timestamp),
   finishedAt: Nullable(Timestamp),
+  rerunOf: Nullable(
+    Type.Unsafe<string>({ ...Uuid, description: 'The earlier run that this one repeats' }),
+  ),
+  rerunMode: Nullable(Type.String({ description: 'FULL or FROM_FAILED' })),
 };
 export const Run = Type.Object(
   { ...runFields, input: Type.Record(Type.String(), Type.Unknown()) },
@@ -271,6 +294,9 @@ const taskFields = {
   retryAt: Nullable(Type.String({ description: 'When the next attempt is due' })),
   error: Nullable(StoredError),
   finishedAt: Nullable(Timestamp),
+  imported: Type.Boolean({
+    description: 'True if the output was taken from the earlier run, without an attempt',
+  }),
 };
 export const TaskParams = Type.Object({ tenantId: Uuid, taskId: Uuid }, strict);
 export const Task = Type.Object(

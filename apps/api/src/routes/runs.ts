@@ -1,6 +1,6 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { readPage, type RunService } from '@relay/application';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { readPage, type RunService, type StartedRun } from '@relay/application';
 import * as contract from '@relay/contracts';
 import { contextOf, problemResponses } from './shared.ts';
 
@@ -10,6 +10,17 @@ const allowNoBody = (request: FastifyRequest, _reply: unknown, done: () => void)
   if (body === undefined || body === null) request.body = {};
   done();
 };
+
+const sendStarted = (
+  reply: FastifyReply,
+  tenantId: string,
+  { replayed, ...run }: StartedRun,
+): FastifyReply =>
+  reply
+    .code(202)
+    .header('location', `/api/v1/tenants/${tenantId}/runs/${run.id}`)
+    .header('idempotency-replayed', String(replayed))
+    .send(run);
 
 export function registerRunRoutes(root: FastifyInstance, runs: RunService): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
@@ -28,17 +39,39 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
     },
     async (request, reply) => {
       const { params, body } = request;
-      const { replayed, ...run } = await runs.start(contextOf(request, params), {
+      const run = await runs.start(contextOf(request, params), {
         workflowId: params.workflowId,
         version: body.version,
         input: body.input ?? {},
         idempotencyKey: request.headers['idempotency-key'],
       });
-      return reply
-        .code(202)
-        .header('location', `/api/v1/tenants/${params.tenantId}/runs/${run.id}`)
-        .header('idempotency-replayed', String(replayed))
-        .send(run);
+      return sendStarted(reply, params.tenantId, run);
+    },
+  );
+
+  app.post(
+    '/tenants/:tenantId/runs/:runId/rerun',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary:
+          'Run an ended run again, as a new run with the same version and input. Answers 409 ' +
+          'ACKNOWLEDGEMENT_REQUIRED if an effect may have happened and nobody has checked it',
+        params: contract.RunParams,
+        headers: contract.IdempotencyKey,
+        body: contract.Rerun,
+        response: { 202: contract.StartedRun, ...problemResponses },
+      },
+    },
+    async (request, reply) => {
+      const { params, body } = request;
+      const run = await runs.rerun(contextOf(request, params), {
+        runId: params.runId,
+        mode: body.mode,
+        acknowledged: body.acknowledge ?? [],
+        idempotencyKey: request.headers['idempotency-key'],
+      });
+      return sendStarted(reply, params.tenantId, run);
     },
   );
 

@@ -7,7 +7,7 @@ import {
 } from '@relay/application';
 import { translated } from './errors.ts';
 import type { Pool } from './pool.ts';
-import { controlRun, createRunStore, startRun } from './run-store.ts';
+import { controlRun, createRunStore, rerun, startRun } from './run-store.ts';
 import { isoTime } from './sql.ts';
 import { withTenant } from './tenant.ts';
 import type { TransactionClient } from './transaction.ts';
@@ -109,6 +109,7 @@ function createTenantStore(client: TransactionClient, tenantId: string): TenantS
 export function createTenantStores(pool: Pool): TenantStores {
   return {
     startRun: (command) => translated(startRun(pool, command)),
+    rerun: (command) => translated(rerun(pool, command)),
     controlRun: (command) => translated(controlRun(pool, command)),
     inTenant: (tenantId, work) =>
       translated(withTenant(pool, tenantId, (client) => work(createTenantStore(client, tenantId)))),

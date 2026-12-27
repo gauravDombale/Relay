@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slice 4.4 is done.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 and 4.5 are done.
 
 ## Phase 0 checklist
 
@@ -166,6 +166,7 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 | 4.2 Cancel | Done; F13 is tested |
 | 4.3 Demo provider and `REVIEW_REQUIRED` | Done; F14 and F15 are tested |
 | 4.4 Pause and resume | Done |
+| 4.5 Rerun, also from the failed tasks | Done |
 
 ### Slice 4.1, 2026-12-27
 
@@ -214,6 +215,20 @@ Checks: 109 unit, 8 contract, 347 integration and 10 browser tests; all pass, no
 
 **Limits:** a pause does not stop running attempts, so a long one continues until it ends or times out. Paused time counts toward the run's deadline, which is not enforced until slice 4.8. A paused run also counts toward the tenant's limit of open runs.
 
+### Slice 4.5, 2026-12-27
+
+- `POST /runs/:id/rerun` repeats a run that has ended, as a new run with the same version and input. `FULL` runs everything again. `FROM_FAILED` keeps the outputs of the tasks that succeeded and runs the rest. The earlier run does not change. It needs an `Idempotency-Key`; 20 simultaneous requests create one run.
+- Tasks whose effect may have happened must be named in `acknowledge`, and the audit log records who named which. The API and the database both refuse a rerun without this.
+- **Wider than the specification,** which asks this only for `REVIEW_REQUIRED`: it also covers `IDEMPOTENT` tasks, because a new run has a new provider key, and tasks whose success was discarded by a cancel. All attempts count, not only the last. See the [design](low-level-design.md).
+- The console shows which run a rerun continues and which tasks it kept. The button comes in slice 5.4.
+- 8 of 8 deliberate mistakes were caught.
+- The previous version's API and worker pass 106 of their own integration tests on the new schema. The migration keeps existing runs, and one of them was then rerun.
+- Found and fixed: a task whose handler never started was stored as if its effect might have happened.
+
+Checks: 110 unit, 8 contract, 366 integration and 11 browser tests; all pass, none skipped.
+
+**Limits:** a rerun cannot change the version or input. Relay records that a person says they checked the provider; it cannot check this itself. `FULL` repeats the effects of tasks that succeeded without asking. Kept outputs are copied, so they use storage twice. The migration checks all existing rows while it holds a lock on the run and task tables; this has not been measured on large tables.
+
 ### Decision
 
 The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
@@ -257,4 +272,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.5: full rerun, and rerun from the failed tasks.
+Slice 4.6, the next one in the [backlog](backlog.md), after the owner's go-ahead.

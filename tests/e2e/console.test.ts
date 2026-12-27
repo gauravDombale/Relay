@@ -209,6 +209,43 @@ describe('the console', () => {
     await visible(page.getByText('Run resumed')).toBeVisible();
   });
 
+  it('shows what a rerun kept, and leads to the earlier run', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const [source] = await engine.runs(tenant, [
+      { id: 'kept' },
+      { id: 'broken', dependsOn: ['kept'] },
+    ]);
+    assert.ok(source);
+    const worker = randomUUID();
+    for (const end of ['succeed', 'fail'] as const) {
+      const [task] = await engine.claim(worker, 1);
+      assert.ok(task);
+      await engine[end](worker, task);
+    }
+    const path = `/tenants/${tenant.id}/runs/${source}/rerun`;
+    const key = { 'idempotency-key': randomUUID() };
+    const answer = await tenant.owner.call('POST', path, { mode: 'FROM_FAILED' }, key);
+    assert.equal(answer.status, 202, JSON.stringify(answer.body));
+    const { page, problems } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${field(answer.body, 'id')}`);
+    const lane = (node: string) => page.locator(`[data-node="${node}"]`);
+    await visible(lane('kept')).toContainText('Kept from the earlier run');
+    assert.equal(await lane('kept').locator('[data-outcome]').count(), 0);
+    await visible(lane('broken')).toContainText('Waiting for a worker');
+    await visible(page.getByText('to run what did not succeed')).toBeVisible();
+    await capture(page, 'rerun');
+    await page.getByRole('link', { name: source }).click();
+    await visible(page.locator('dd [data-status="FAILED"]')).toBeVisible();
+    await visible(lane('kept').locator('[data-outcome]')).toHaveAttribute(
+      'data-outcome',
+      'SUCCEEDED',
+    );
+    assert.equal(await page.getByText('Kept from the earlier run').count(), 0);
+    assert.deepEqual(problems, []);
+  });
+
   it('shows nothing of another tenant', async () => {
     const tenant = await engine.tenant();
     const [run] = await engine.runs(tenant, [{ id: 'private' }]);

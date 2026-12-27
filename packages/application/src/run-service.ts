@@ -1,10 +1,12 @@
 import {
+  checkAcknowledged,
   checkRunInput,
   checkSchema,
   findJsonProblem,
   limits,
   ProblemList,
   type Problem,
+  type RerunMode,
   type RunControl,
 } from '@relay/domain';
 import { ApplicationError, notFound } from './errors.ts';
@@ -13,6 +15,7 @@ import { rolesWith } from './identity.ts';
 import { toPage, type Page, type PageRequest } from './pagination.ts';
 import type {
   ControlledRun,
+  CreateOperation,
   Run,
   RunEvent,
   RunSummary,
@@ -20,6 +23,7 @@ import type {
   Task,
   TaskAttempt,
   TaskSummary,
+  TenantStore,
   TenantStores,
   WorkflowVersion,
 } from './ports.ts';
@@ -39,6 +43,14 @@ export interface StartRun {
   readonly idempotencyKey: string;
 }
 
+export interface Rerun {
+  readonly runId: string;
+  readonly mode: RerunMode;
+  /** Tasks whose effect may have happened, and which the caller has checked. */
+  readonly acknowledged: readonly string[];
+  readonly idempotencyKey: string;
+}
+
 const refuseInput = (problems: readonly Problem[]): ApplicationError =>
   new ApplicationError('INVALID_INPUT', 'The run input is not valid', problems);
 
@@ -50,6 +62,48 @@ function checkSize(input: unknown): void {
   if (Buffer.byteLength(JSON.stringify(input)) > limits.taskPayloadBytes) {
     const message = `At most ${limits.taskPayloadBytes} bytes are allowed`;
     throw refuseInput([{ code: 'LIMIT_EXCEEDED', path: 'input', message }]);
+  }
+}
+
+/** The run that the same request created before. Refuses the key for any other request. */
+async function knownRun(
+  store: TenantStore,
+  context: RequestContext,
+  operation: CreateOperation,
+  key: string,
+  requestHash: Buffer,
+): Promise<StartedRun | undefined> {
+  const known = await store.findIdempotentRun(operation, context.identity.id, key);
+  if (known === undefined || known.requestHash.equals(requestHash)) return known?.run;
+  throw new ApplicationError(
+    'IDEMPOTENCY_MISMATCH',
+    'This Idempotency-Key was already used for a different request',
+  );
+}
+
+function requireAcknowledged(uncertain: readonly string[], acknowledged: readonly string[]): void {
+  const { missing, unneeded } = checkAcknowledged(uncertain, acknowledged);
+  if (unneeded.length > 0) {
+    throw new ApplicationError(
+      'INVALID_INPUT',
+      'Only tasks whose effect may have happened can be acknowledged',
+      unneeded.map((node) => ({
+        code: 'INVALID_VALUE',
+        path: 'acknowledge',
+        message: `${node} needs no acknowledgement in this run`,
+      })),
+    );
+  }
+  if (missing.length > 0) {
+    throw new ApplicationError(
+      'ACKNOWLEDGEMENT_REQUIRED',
+      'The effect of some tasks may have happened. Check them, then name them in acknowledge',
+      missing.map((node) => ({
+        code: 'ACKNOWLEDGEMENT_REQUIRED',
+        path: 'acknowledge',
+        message: node,
+      })),
+    );
   }
 }
 
@@ -75,14 +129,8 @@ export class RunService {
     };
     const found = await authorized(this.#stores, context, operation, async (store) => {
       // Before validating, because a newer version may no longer accept the original input.
-      const known = await store.findIdempotentRun(context.identity.id, key);
-      if (known !== undefined) {
-        if (known.requestHash.equals(requestHash)) return { run: known.run };
-        throw new ApplicationError(
-          'IDEMPOTENCY_MISMATCH',
-          'This Idempotency-Key was already used for a different request',
-        );
-      }
+      const known = await knownRun(store, context, 'run.start', key, requestHash);
+      if (known !== undefined) return { run: known };
       if ((await store.findWorkflow(workflowId)) === undefined) throw notFound('The workflow');
       if (version === undefined) {
         const latest = await store.latestVersion(workflowId);
@@ -104,6 +152,50 @@ export class RunService {
       requestHash,
       versionId: found.version.id,
       input: checkInput(found.version, input),
+    });
+  }
+
+  /**
+   * Repeats a run that has ended, as a new run with the same version and input. FROM_FAILED keeps
+   * what succeeded and runs only the rest. FULL repeats everything, including every effect.
+   */
+  async rerun(context: RequestContext, request: Rerun): Promise<StartedRun> {
+    const { runId, mode, idempotencyKey: key } = request;
+    const acknowledged = [...request.acknowledged].sort();
+    const requestHash = hashJson({ runId, mode, acknowledged });
+    const operation: Operation = {
+      permission: 'run:write',
+      action: 'run.rerun',
+      resourceType: 'run',
+      resourceId: runId,
+    };
+    // An ended run never changes, so what is checked here still holds when the new run starts.
+    const known = await authorized(this.#stores, context, operation, async (store) => {
+      const run = await knownRun(store, context, 'run.rerun', key, requestHash);
+      if (run !== undefined) return run;
+      const source = await store.findRun(runId);
+      if (source === undefined) throw notFound('The run');
+      if (source.finishedAt === null) {
+        throw new ApplicationError('INVALID_TRANSITION', 'Only a run that has ended can run again');
+      }
+      if (mode === 'FROM_FAILED' && source.status === 'SUCCEEDED') {
+        const message = 'Every task of this run succeeded, so none is left to run';
+        throw new ApplicationError('INVALID_TRANSITION', message);
+      }
+      requireAcknowledged(await store.listUncertainTasks(runId), acknowledged);
+      return undefined;
+    });
+    if (known !== undefined) return known;
+    return this.#stores.rerun({
+      tenantId: context.tenantId,
+      actor: context.identity,
+      allowedRoles: rolesWith('run:write'),
+      requestId: context.requestId,
+      idempotencyKey: key,
+      requestHash,
+      sourceRunId: runId,
+      mode,
+      acknowledged,
     });
   }
 

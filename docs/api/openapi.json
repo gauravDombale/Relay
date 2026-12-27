@@ -3372,6 +3372,222 @@
         }
       }
     },
+    "/api/v1/tenants/{tenantId}/runs/{runId}/rerun": {
+      "post": {
+        "summary": "Run an ended run again, as a new run with the same version and input. Answers 409 ACKNOWLEDGEMENT_REQUIRED if an effect may have happened and nobody has checked it",
+        "tags": ["Runs"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["mode"],
+                "properties": {
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["FULL"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["FROM_FAILED"]
+                      }
+                    ],
+                    "description": "FROM_FAILED keeps the outputs of tasks that succeeded and runs the others. FULL runs every task again, so effects outside Relay happen again"
+                  },
+                  "acknowledge": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+                    },
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "description": "Node IDs of tasks that did not succeed but whose effect may have happened. Name them only after checking with the provider. Recorded in the audit log"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\u0021-\\u007e]{1,200}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "description": "Chosen by the client, for example a UUID. Remembered for 24 hours"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["id", "workflowId", "version", "status", "createdAt"],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "workflowId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "QUEUED, RUNNING, PAUSED, CANCELLING, SUCCEEDED, FAILED or CANCELLED"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenantId}/runs/{runId}/cancel": {
       "post": {
         "summary": "Cancel a run. Running tasks are asked to stop, and effects that already happened are not undone. Repeating a cancel changes nothing",
@@ -3935,6 +4151,8 @@
                     "deadlineAt",
                     "startedAt",
                     "finishedAt",
+                    "rerunOf",
+                    "rerunMode",
                     "input"
                   ],
                   "properties": {
@@ -4006,6 +4224,29 @@
                         {
                           "type": "string",
                           "description": "UTC time in ISO 8601 with microseconds"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rerunOf": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                          "description": "The earlier run that this one repeats"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rerunMode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "FULL or FROM_FAILED"
                         },
                         {
                           "type": "null"
@@ -4191,7 +4432,9 @@
                           "createdAt",
                           "deadlineAt",
                           "startedAt",
-                          "finishedAt"
+                          "finishedAt",
+                          "rerunOf",
+                          "rerunMode"
                         ],
                         "properties": {
                           "id": {
@@ -4262,6 +4505,29 @@
                               {
                                 "type": "string",
                                 "description": "UTC time in ISO 8601 with microseconds"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rerunOf": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                "description": "The earlier run that this one repeats"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rerunMode": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "FULL or FROM_FAILED"
                               },
                               {
                                 "type": "null"
@@ -4446,7 +4712,8 @@
                           "maxAttempts",
                           "retryAt",
                           "error",
-                          "finishedAt"
+                          "finishedAt",
+                          "imported"
                         ],
                         "properties": {
                           "id": {
@@ -4525,6 +4792,10 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "imported": {
+                            "type": "boolean",
+                            "description": "True if the output was taken from the earlier run, without an attempt"
                           }
                         },
                         "additionalProperties": false
@@ -4892,6 +5163,7 @@
                     "retryAt",
                     "error",
                     "finishedAt",
+                    "imported",
                     "output"
                   ],
                   "properties": {
@@ -4971,6 +5243,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "imported": {
+                      "type": "boolean",
+                      "description": "True if the output was taken from the earlier run, without an attempt"
                     },
                     "output": {
                       "anyOf": [

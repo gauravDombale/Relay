@@ -11,6 +11,7 @@ export async function describeApi(): Promise<object> {
   const stores: TenantStores = {
     inTenant: unavailable,
     startRun: unavailable,
+    rerun: unavailable,
     controlRun: unavailable,
   };
   const identities: IdentityStore = {

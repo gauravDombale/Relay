@@ -18,5 +18,6 @@ export {
   type FailureCode,
   type RetryDecision,
 } from './retry.ts';
+export { checkAcknowledged, type AcknowledgementCheck, type RerunMode } from './rerun.ts';
 export * from './transitions.ts';
 export { checkSchema, checkValue, type SchemaType, type ValueSchema } from './value-schema.ts';

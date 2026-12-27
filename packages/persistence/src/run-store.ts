@@ -7,6 +7,7 @@ import type {
   RunSummary,
   StartedRun,
   StartRunCommand,
+  RerunCommand,
   Task,
   TaskAttempt,
   TaskSummary,
@@ -20,7 +21,8 @@ const runColumns = `r.id, r.workflow_id AS "workflowId", w.name AS "workflowName
   v.version_no AS version, r.status,
   r.total, r.succeeded, r.failed, r.unfinished, r.cancel_reason AS "cancelReason",
   ${isoTime('r.created_at')} AS "createdAt", ${isoTime('r.deadline_at')} AS "deadlineAt",
-  ${isoTime('r.started_at')} AS "startedAt", ${isoTime('r.finished_at')} AS "finishedAt"`;
+  ${isoTime('r.started_at')} AS "startedAt", ${isoTime('r.finished_at')} AS "finishedAt",
+  r.rerun_of AS "rerunOf", r.rerun_mode AS "rerunMode"`;
 const runTables = `relay.workflow_runs r
   JOIN relay.workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.version_id
   JOIN relay.workflows w ON w.tenant_id = r.tenant_id AND w.id = r.workflow_id`;
@@ -32,7 +34,7 @@ const taskColumns = `k.id, k.run_id AS "runId", k.node_id AS "nodeId", k.state,
   k.handler_type AS "handlerType", k.handler_version AS "handlerVersion",
   k.effect_class AS "effectClass", k.attempt_count AS attempts, k.max_attempts AS "maxAttempts",
   CASE WHEN k.state = 'RETRY_WAIT' THEN ${isoTime('k.available_at')} END AS "retryAt",
-  ${errorOf('k.error')}, ${isoTime('k.finished_at')} AS "finishedAt"`;
+  ${errorOf('k.error')}, ${isoTime('k.finished_at')} AS "finishedAt", k.imported`;
 
 export function createRunStore(client: TransactionClient, tenantId: string): RunStore {
   const exists = async (table: 'workflow_runs' | 'task_runs', id: string): Promise<boolean> => {
@@ -101,7 +103,14 @@ export function createRunStore(client: TransactionClient, tenantId: string): Run
       );
       return result.rows;
     },
-    findIdempotentRun: async (actorId, key) => {
+    listUncertainTasks: async (runId) => {
+      const result = await client.query<{ nodeId: string }>(
+        `SELECT node_id AS "nodeId" FROM relay.uncertain_tasks($1, $2) ORDER BY node_index`,
+        [tenantId, runId],
+      );
+      return result.rows.map(({ nodeId }) => nodeId);
+    },
+    findIdempotentRun: async (operation, actorId, key) => {
       const result = await client.query<StartedRun & { requestHash: Buffer }>(
         `SELECT k.request_hash AS "requestHash", r.id, r.workflow_id AS "workflowId",
            v.version_no AS version, r.status, ${isoTime('r.created_at')} AS "createdAt",
@@ -109,9 +118,9 @@ export function createRunStore(client: TransactionClient, tenantId: string): Run
          FROM relay.idempotency_keys k
          JOIN relay.workflow_runs r ON r.tenant_id = k.tenant_id AND r.id = k.run_id
          JOIN relay.workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.version_id
-         WHERE k.tenant_id = $1 AND k.actor_id = $2 AND k.operation = 'run.start' AND k.key = $3
+         WHERE k.tenant_id = $1 AND k.actor_id = $2 AND k.operation = $4 AND k.key = $3
            AND k.expires_at > clock_timestamp()`,
-        [tenantId, actorId, key],
+        [tenantId, actorId, key, operation],
       );
       const row = result.rows[0];
       if (row === undefined) return undefined;
@@ -122,12 +131,17 @@ export function createRunStore(client: TransactionClient, tenantId: string): Run
 }
 
 /** One statement, so the locks inside are never held across a round trip. */
-export async function startRun(pool: Pool, command: StartRunCommand): Promise<StartedRun> {
+async function create(
+  pool: Pool,
+  call: string,
+  command: Omit<StartRunCommand, 'versionId' | 'input'>,
+  values: readonly unknown[],
+): Promise<StartedRun> {
   const result = await retryConflicts(() =>
     pool.query<StartedRun>(
       `SELECT run_id AS id, workflow_id AS "workflowId", version_no AS version, status,
          ${isoTime('created_at')} AS "createdAt", replayed
-       FROM relay.start_run($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       FROM ${call}`,
       [
         command.tenantId,
         command.actor.kind,
@@ -136,15 +150,27 @@ export async function startRun(pool: Pool, command: StartRunCommand): Promise<St
         command.requestId,
         command.idempotencyKey,
         command.requestHash,
-        command.versionId,
-        JSON.stringify(command.input),
+        ...values,
       ],
     ),
   );
   const run = result.rows[0];
-  if (run === undefined) throw new Error('start_run returned nothing');
+  if (run === undefined) throw new Error('the database returned no run');
   return run;
 }
+
+export const startRun = (pool: Pool, command: StartRunCommand): Promise<StartedRun> =>
+  create(pool, 'relay.start_run($1, $2, $3, $4, $5, $6, $7, $8, $9)', command, [
+    command.versionId,
+    JSON.stringify(command.input),
+  ]);
+
+export const rerun = (pool: Pool, command: RerunCommand): Promise<StartedRun> =>
+  create(pool, 'relay.rerun_run($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', command, [
+    command.sourceRunId,
+    command.mode,
+    command.acknowledged,
+  ]);
 
 /** One statement, for the same reason. */
 export async function controlRun(pool: Pool, command: ControlRunCommand): Promise<ControlledRun> {

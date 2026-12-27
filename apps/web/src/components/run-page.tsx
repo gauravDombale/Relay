@@ -30,12 +30,13 @@ export function RunPage(props: { readonly tenantId: string; readonly runId: stri
       {view === undefined && <h1>Run</h1>}
       <Notice error={error} stale={view !== undefined} />
       {view === undefined && error === undefined && <p className="muted">Loading</p>}
-      {view !== undefined && <RunDetails view={view} />}
+      {view !== undefined && <RunDetails tenantId={tenantId} view={view} />}
     </>
   );
 }
 
-function RunDetails({ view }: { readonly view: RunView }) {
+function RunDetails(props: { readonly tenantId: string; readonly view: RunView }) {
+  const { tenantId, view } = props;
   const { run, tasks, events } = view;
   const lanes = useMemo(() => buildLanes(tasks, events), [tasks, events]);
   const from = Date.parse(run.createdAt);
@@ -76,6 +77,14 @@ function RunDetails({ view }: { readonly view: RunView }) {
           <dt>Run ID</dt>
           <dd className="code">{run.id}</dd>
         </div>
+        {run.rerunOf !== null && (
+          <div>
+            <dt>{run.rerunMode === 'FULL' ? 'Repeats' : 'Continues'}</dt>
+            <dd className="code">
+              <Link href={`/t/${tenantId}/runs/${run.rerunOf}`}>{run.rerunOf}</Link>
+            </dd>
+          </div>
+        )}
         {run.cancelReason !== null && (
           <div>
             <dt>Reason for the cancel</dt>

@@ -12,6 +12,7 @@ const statuses: Readonly<Record<string, Status>> = {
   PAUSED: { label: 'Paused', tone: 'waiting' },
   CANCELLING: { label: 'Cancelling', tone: 'waiting' },
   SUCCEEDED: { label: 'Succeeded', tone: 'good' },
+  IMPORTED: { label: 'Kept from the earlier run', tone: 'good' },
   FAILED: { label: 'Failed', tone: 'critical' },
   CANCELLED: { label: 'Cancelled', tone: 'neutral' },
   BLOCKED: { label: 'Waiting for other tasks', tone: 'waiting' },

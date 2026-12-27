@@ -76,6 +76,20 @@ describe('buildLanes', () => {
     );
   });
 
+  it('shows neither an attempt nor a wait for a task kept from an earlier run', () => {
+    const lanes = buildLanes(
+      [task('kept'), task('next', 'READY')],
+      [event(0, 'RUN_CREATED', { mode: 'FROM_FAILED' }), event(0, 'TASK_IMPORTED', of('kept'))],
+    );
+    assert.deepEqual(
+      lanes.map(({ attempts, waits }) => [attempts, waits]),
+      [
+        [[], []],
+        [[], [{ start, end: null }]],
+      ],
+    );
+  });
+
   it('ends the wait of a retry when the run is cancelled', () => {
     const [lane] = buildLanes(
       [task('a', 'CANCELLED')],
@@ -105,6 +119,18 @@ describe('describeEvent', () => {
     const worker = 'aaaaaaaa-0000-4000-8000-000000000000';
     const cases: [RunEvent, string][] = [
       [event(0, 'RUN_CREATED', { total: 4 }), 'Run accepted'],
+      [
+        event(0, 'RUN_CREATED', { mode: 'FULL' }),
+        'Run accepted, to repeat an earlier run from the start',
+      ],
+      [
+        event(0, 'RUN_CREATED', { mode: 'FROM_FAILED' }),
+        'Run accepted, to run what did not succeed in an earlier run',
+      ],
+      [
+        event(0, 'TASK_IMPORTED', of('a')),
+        'node-a: already succeeded in the earlier run, so its output is used again',
+      ],
       [
         event(0, 'TASK_STARTED', of('a', { attempt: 2, workerId: worker })),
         'node-a: attempt 2 started on worker aaaaaaaa',

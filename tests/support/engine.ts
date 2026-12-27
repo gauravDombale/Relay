@@ -87,15 +87,22 @@ const consistencyChecks: Readonly<Record<string, string>> = {
   'one terminal event per finished task': `
     SELECT k.id FROM relay.task_runs k LEFT JOIN relay.run_events e
       ON e.run_id = k.run_id AND e.payload ->> 'taskId' = k.id::text
-      AND e.type IN ('TASK_SUCCEEDED', 'TASK_FAILED', 'TASK_SKIPPED', 'TASK_CANCELLED')
+      AND e.type IN ('TASK_SUCCEEDED', 'TASK_FAILED', 'TASK_SKIPPED', 'TASK_CANCELLED',
+        'TASK_IMPORTED')
     GROUP BY k.id, k.tenant_id
     HAVING count(e.seq) <> (k.finished_at IS NOT NULL)::integer`,
+  'imported tasks': `
+    SELECT k.id FROM relay.task_runs k JOIN relay.workflow_runs r ON r.id = k.run_id
+    LEFT JOIN relay.task_runs old ON old.run_id = r.rerun_of AND old.node_id = k.node_id
+    WHERE k.imported AND (r.rerun_mode IS DISTINCT FROM 'FROM_FAILED'
+      OR old.state IS DISTINCT FROM 'SUCCEEDED' OR old.output IS DISTINCT FROM k.output)`,
   attempts: `
     SELECT k.id FROM relay.task_runs k LEFT JOIN relay.task_attempts a ON a.task_id = k.id
     GROUP BY k.id, k.tenant_id HAVING k.attempt_count <> count(a.task_id)
       OR (k.state = 'RUNNING')::integer <>
         count(*) FILTER (WHERE a.task_id IS NOT NULL AND a.outcome IS NULL)
-      OR count(*) FILTER (WHERE a.outcome = 'SUCCEEDED') <> (k.state = 'SUCCEEDED')::integer`,
+      OR count(*) FILTER (WHERE a.outcome = 'SUCCEEDED')
+        <> (k.state = 'SUCCEEDED' AND NOT k.imported)::integer`,
 };
 
 /** Drives the engine through its real functions, connected as the real worker role. */

@@ -155,12 +155,12 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 
 | Function | Called by | Locks |
 |---|---|---|
-| `start_run` | api | idempotency key, tenant, new rows |
+| `start_run` and `rerun_run`, which both call `create_run` | api | idempotency key, tenant, new rows. A rerun also reads the earlier run without a lock, because an ended run never changes |
 | `claim_tasks` | worker | one tenant, runs by id, tasks by id |
 | `heartbeat_task` | worker | one task only |
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
-| `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id (rerun uses `start_run`) |
+| `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
 | `settle_expired`, `promote_retries`, later `expire_runs` | scheduler | one tenant: tenant, runs by id, tasks by id |
 | `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
 | `fire_schedule` | scheduler | schedule, tenant, new rows |
@@ -228,9 +228,15 @@ Running attempts are not told about a pause. They finish, retry or expire as usu
 
 ### Rerun (R2)
 
-- `FULL` starts again from the beginning.
+A rerun is a new run with the version and input of a run that has ended. It stores `rerun_of` and `rerun_mode`. To use another version or input, start a run in the normal way.
+
+- `FULL` starts again from the beginning. Every effect happens again, also those of tasks that succeeded.
 - `FROM_FAILED` (**added**) creates a new run that imports succeeded outputs from the old one and executes only the rest. Without this, a full rerun repeats side effects under new provider keys.
+- An imported task is `SUCCEEDED` from the start, with `imported` set, no attempt, and one `TASK_IMPORTED` event. If every task succeeded, `FROM_FAILED` answers 409.
 - Any `REVIEW_REQUIRED` node must be listed explicitly in the request, confirming that an operator checked the provider. This is audited.
+- **Added:** the same holds for every other task whose effect may have happened: not `PURE`, not succeeded, and with at least one attempt that did not report `effectNotPerformed`. An `IDEMPOTENT` task needs this too, because the new run has a new provider key, so the provider cannot recognize the repetition. The rule is one SQL function, `uncertain_tasks`. A missing name answers 409 `ACKNOWLEDGEMENT_REQUIRED` and lists the tasks; an unneeded one answers 422.
+- A worker reports `effectNotPerformed` itself when the handler never started, for example because its input was missing.
+- There is no foreign key to the earlier run, so retention can remove it first.
 
 ## 5. Sequences
 

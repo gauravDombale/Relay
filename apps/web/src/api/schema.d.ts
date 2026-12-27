@@ -1781,6 +1781,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/runs/{runId}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run an ended run again, as a new run with the same version and input. Answers 409 ACKNOWLEDGEMENT_REQUIRED if an effect may have happened and nobody has checked it */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Chosen by the client, for example a UUID. Remembered for 24 hours */
+                    "idempotency-key": string;
+                };
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description FROM_FAILED keeps the outputs of tasks that succeeded and runs the others. FULL runs every task again, so effects outside Relay happen again */
+                        mode: "FULL" | "FROM_FAILED";
+                        /** @description Node IDs of tasks that did not succeed but whose effect may have happened. Name them only after checking with the provider. Recorded in the audit log */
+                        acknowledge?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            /** @description Lowercase UUID */
+                            workflowId: string;
+                            version: number;
+                            /** @description QUEUED, RUNNING, PAUSED, CANCELLING, SUCCEEDED, FAILED or CANCELLED */
+                            status: string;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            createdAt: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/runs/{runId}/cancel": {
         parameters: {
             query?: never;
@@ -2116,6 +2223,8 @@ export interface paths {
                             deadlineAt: string;
                             startedAt: string | null;
                             finishedAt: string | null;
+                            rerunOf: string | null;
+                            rerunMode: string | null;
                             input: {
                                 [key: string]: unknown;
                             };
@@ -2229,6 +2338,8 @@ export interface paths {
                                 deadlineAt: string;
                                 startedAt: string | null;
                                 finishedAt: string | null;
+                                rerunOf: string | null;
+                                rerunMode: string | null;
                             }[];
                             nextCursor: string | null;
                         };
@@ -2339,6 +2450,8 @@ export interface paths {
                                     message: string;
                                 } | null;
                                 finishedAt: string | null;
+                                /** @description True if the output was taken from the earlier run, without an attempt */
+                                imported: boolean;
                             }[];
                         };
                     };
@@ -2552,6 +2665,8 @@ export interface paths {
                                 message: string;
                             } | null;
                             finishedAt: string | null;
+                            /** @description True if the output was taken from the earlier run, without an attempt */
+                            imported: boolean;
                             output: {
                                 [key: string]: unknown;
                             } | null;

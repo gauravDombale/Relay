@@ -12,7 +12,7 @@ export default async function Page(props: RunPageProps) {
   if (!isUuid(tenantId) || !isUuid(runId)) notFound();
   return (
     <SignedIn>
-      <RunPage tenantId={tenantId} runId={runId} />
+      <RunPage key={runId} tenantId={tenantId} runId={runId} />
     </SignedIn>
   );
 }

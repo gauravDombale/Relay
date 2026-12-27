@@ -20,8 +20,11 @@ const percent = (value: number) => `${value.toFixed(3)}%`;
 const outcomes = ['SUCCEEDED', 'RUNNING', 'LEASE_EXPIRED', 'TIMEOUT', 'FAILED', 'CANCELLED'];
 
 /** No worker will take a ready task of a paused run, so "waiting for a worker" would mislead. */
-const shownState = (state: string, paused: boolean) =>
-  paused && state === 'READY' ? 'PAUSED' : state;
+function shownState(task: RunView['tasks'][number] | undefined, paused: boolean): string {
+  if (task === undefined) return '';
+  if (task.imported) return 'IMPORTED';
+  return paused && task.state === 'READY' ? 'PAUSED' : task.state;
+}
 
 /** One row per task and one bar per attempt, on a shared time axis. */
 export function Timeline({ lanes, tasks, paused, from, to }: TimelineProps) {
@@ -48,7 +51,7 @@ export function Timeline({ lanes, tasks, paused, from, to }: TimelineProps) {
           <li key={lane.taskId} className="lane" data-node={lane.nodeId}>
             <div className="lane-name">
               <strong title={lane.nodeId}>{lane.nodeId}</strong>
-              <StatusLabel name={shownState(tasks[index]?.state ?? '', paused)} />
+              <StatusLabel name={shownState(tasks[index], paused)} />
             </div>
             <div className="plot">
               {marks.map((mark) => (

@@ -1,4 +1,4 @@
-import type { CompiledWorkflow, JsonObject, RunControl } from '@relay/domain';
+import type { CompiledWorkflow, JsonObject, RerunMode, RunControl } from '@relay/domain';
 import type { Identity, Role, TokenScope } from './identity.ts';
 import type { PageRequest } from './pagination.ts';
 
@@ -145,6 +145,9 @@ export interface Run {
   readonly deadlineAt: string;
   readonly startedAt: string | null;
   readonly finishedAt: string | null;
+  /** The earlier run that this one repeats. It may have been removed since. */
+  readonly rerunOf: string | null;
+  readonly rerunMode: RerunMode | null;
 }
 
 /** A run without its input, which can be large. */
@@ -170,6 +173,8 @@ export interface TaskSummary {
   readonly retryAt: string | null;
   readonly error: StoredError | null;
   readonly finishedAt: string | null;
+  /** The output was taken from the earlier run, so this run has no attempt. */
+  readonly imported: boolean;
 }
 
 export interface Task extends TaskSummary {
@@ -207,6 +212,16 @@ export interface StartRunCommand {
   readonly input: JsonObject;
 }
 
+export interface RerunCommand extends Omit<StartRunCommand, 'versionId' | 'input'> {
+  readonly sourceRunId: string;
+  readonly mode: RerunMode;
+  /** Tasks whose effect may have happened, and which somebody has checked. */
+  readonly acknowledged: readonly string[];
+}
+
+/** Requests that create a run. Each has its own idempotency keys. */
+export type CreateOperation = 'run.start' | 'run.rerun';
+
 export interface ControlRunCommand {
   readonly tenantId: string;
   readonly actor: Identity;
@@ -234,7 +249,10 @@ export interface RunStore {
   /** Events after the given one, oldest first. */
   listEvents(runId: string, after: string, limit: number): Promise<readonly RunEvent[]>;
   findRun(id: string): Promise<Run | undefined>;
+  /** Node IDs of tasks in an ended run whose effect may have happened without Relay knowing. */
+  listUncertainTasks(runId: string): Promise<readonly string[]>;
   findIdempotentRun(
+    operation: CreateOperation,
     actorId: string,
     key: string,
   ): Promise<{ readonly requestHash: Buffer; readonly run: StartedRun } | undefined>;
@@ -266,6 +284,8 @@ export interface TenantStores {
   inTenant<T>(tenantId: string, work: (store: TenantStore) => Promise<T>): Promise<T>;
   /** Commits the run and its whole graph, or nothing. */
   startRun(command: StartRunCommand): Promise<StartedRun>;
+  /** As `startRun`, from an earlier run that has ended. */
+  rerun(command: RerunCommand): Promise<StartedRun>;
   /** Commits the whole change, or nothing. Repeating it returns the current status. */
   controlRun(command: ControlRunCommand): Promise<ControlledRun>;
 }
