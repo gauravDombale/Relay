@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { fastify, LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
-import type { AccessService, LimitService, RunService, WorkflowService } from '@relay/application';
+import type {
+  AccessService,
+  LimitService,
+  RunService,
+  ScheduleService,
+  WorkflowService,
+} from '@relay/application';
 import type { Logger, Metrics, ReadinessProbe } from '@relay/telemetry';
 import { registerAuth, type AuthOptions, type Sessions } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
@@ -11,6 +17,7 @@ import { registerProblems } from './problems.ts';
 import { registerAccessRoutes } from './routes/access.ts';
 import { registerLimitRoutes } from './routes/limits.ts';
 import { registerRunRoutes } from './routes/runs.ts';
+import { registerScheduleRoutes } from './routes/schedules.ts';
 import { registerWorkflowRoutes } from './routes/workflows.ts';
 
 export interface ApiOptions extends AuthOptions {
@@ -18,6 +25,7 @@ export interface ApiOptions extends AuthOptions {
   readonly limits: LimitService;
   readonly workflows: WorkflowService;
   readonly runs: RunService;
+  readonly schedules: ScheduleService;
   /** Adds development-only routes. Never set in production. */
   readonly devLogin?: (app: FastifyInstance, sessions: Sessions) => void;
 }
@@ -137,6 +145,7 @@ async function registerApi(app: FastifyInstance, options: ApiOptions): Promise<v
       registerWorkflowRoutes(api, options.workflows);
       registerRunRoutes(api, options.runs);
       registerLimitRoutes(api, options.limits);
+      registerScheduleRoutes(api, options.schedules);
       done();
     },
     { prefix: '/api/v1' },

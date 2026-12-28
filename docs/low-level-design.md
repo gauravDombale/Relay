@@ -117,7 +117,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 
 | Table | Important columns |
 |---|---|
-| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks, max_stored_bytes |
+| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks, max_stored_bytes, max_schedules |
 | `task_type_limits` | handler_type, max_active; primary key (tenant, handler_type). No row means no limit |
 | `tenant_storage` | definition_bytes: drafts and versions, counted by a trigger |
 | `system_limits` | One row for the whole system: max_ready_tasks |
@@ -130,7 +130,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 | `task_attempts` | task_id, attempt_no, fence, worker_id, started_at, finished_at, outcome, error; unique (tenant, task, attempt_no) |
 | `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
 | `idempotency_keys` | actor, operation, key, request_hash, run_id, expires_at (24 hours); unique (tenant, actor, operation, key) |
-| `schedule_firings` | schedule_id, scheduled_at, status, run_id; unique (tenant, schedule, scheduled_at) |
+| `schedule_firings` | key (tenant, schedule_id, scheduled_at); status, reason, run_id, missed_since |
 | `worker_instances` | Not built yet. id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
 
 CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
@@ -149,7 +149,8 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
 | `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
-| `workflow_schedules (next_fire_at) WHERE enabled` | Due schedules |
+| `workflow_schedules (next_fire_at) WHERE next_fire_at IS NOT NULL` | Due schedules |
+| `workflow_schedules (backlog_retry_at) WHERE backlog_retry_at IS NOT NULL` | Schedules with a waiting firing |
 
 Heartbeats change `lease_expires_at`, which is indexed, so they cannot use heap-only updates. This is acceptable because short tasks finish before their first heartbeat. Measured in Phase 3: 0.34 ms and 436 bytes of write-ahead log per heartbeat ([load check](performance/phase-3-load.md)).
 
@@ -169,7 +170,8 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
 | `settle_expired`, `promote_retries`, later `expire_runs` | scheduler | one tenant: tenant, runs by id, tasks by id |
 | `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
-| `fire_schedule` | scheduler | schedule, tenant, new rows |
+| `fire_schedule`, `retry_firing` | scheduler | schedule, tenant, new rows |
+| `due_schedules`, `schedules_with_backlog` | scheduler | none; read only |
 
 Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms, `statement_timeout` 5 s, `idle_in_transaction_session_timeout` 5 s. Candidates are read without locks, then locked in order and **rechecked**. Expiry checks use `clock_timestamp()` after the locks are held.
 
@@ -371,13 +373,21 @@ The sweep has two steps. The scheduler reads a list of expired leases without lo
 
 A worker sends its next heartbeat after the normal interval or half of the remaining lease, whichever is shorter. So a slow claim or two failed heartbeats in a row do not lose a healthy task.
 
-## 6. Schedules (R2)
+## 6. Schedules
 
-- Each firing locks the schedule row with `SKIP LOCKED`. It inserts the firing, starts the run and advances `next_fire_at` in one transaction. The unique constraint prevents duplicates even if a lock is lost.
-- **Misfire** after downtime: `FIRE_ONCE` (default) runs the latest missed time once; `SKIP` runs none.
-- **DST:** times are evaluated in the schedule's IANA zone. A skipped local time fires at the next valid instant. A repeated local time fires once, at its first occurrence.
-- **Overlap (added):** `SKIP` (default) records a skipped firing if the previous run is still open; `ALLOW` starts another.
-- **Quota exceeded:** the firing is stored as `PENDING` and retried, up to 10 per schedule. Beyond that, the firing is recorded as skipped and an alert is raised.
+A schedule pins one workflow version, and has a cron expression, a time zone, an input and two policies. A schedule without a `next_fire_at` is disabled. Built in slice 4.7.
+
+**Firing.** The scheduler reads due schedules without locks. `domain` calculates which time to run and the next one, because PostgreSQL cannot read cron expressions. It uses the database's clock, which comes with the list. Then one call to `fire_schedule` locks the schedule row with `SKIP LOCKED` and checks that `revision` and `next_fire_at` are still what the scheduler saw. It inserts the firing, starts the run and advances `next_fire_at` in one transaction. The key `(tenant, schedule, scheduled_at)` prevents duplicates even if a check is wrong.
+
+- **Same path as other runs:** the run is created by `create_run`, so limits, counters, events and audit apply. The actor is `system`, which the function accepts only from the engine role. The schedule therefore goes on when its creator leaves the tenant.
+- **Misfire** after downtime: `FIRE_ONCE` (default) runs the latest missed time once; `SKIP` runs none. A time counts as missed when it is more than 60 s late. The firing keeps the first missed time in `missed_since`.
+- **DST:** times are evaluated in the schedule's IANA zone. A skipped local time fires at the next valid instant. A repeated local time fires once, at its first occurrence. So a schedule for every 30 minutes pauses for one hour when the clocks go back; use `UTC` to avoid that.
+- **Overlap (added):** `SKIP` (default) records a skipped firing if the previous run is still open; `ALLOW` starts another. A rerun of the previous run is not considered.
+- **A limit refuses the run:** the firing is stored as `PENDING` and retried every 10 s, the oldest first, up to 10 per schedule. A new time waits behind those that wait. Beyond 10, the firing is recorded as skipped with `BACKLOG_FULL`, logged as an error and counted in `relay_scheduler_firings_total`.
+- **Edits** take the same row lock. An edit keeps a time that is already due, unless it changes the expression or the zone. Enabling continues from now. Disabling gives up the firings that wait.
+- **Limits:** 100 schedules for each tenant (`tenant_limits.max_schedules`). Names are unique in a tenant, so repeating a request cannot add a second schedule.
+
+**Cron expressions** have five fields with lists, ranges, steps and English names. As in Unix, if both day fields are restricted, one match is enough. `@daily`, seconds, `L`, `W`, `#` and `?` are refused. The parser is our own, about 200 lines on Node's built-in `Temporal` ([dependencies](dependencies.md)).
 
 ## 7. API
 
@@ -399,7 +409,8 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET `/runs/:id/events/stream` | viewer | SSE | R2 |
 | GET `/limits` | viewer | **Added:** limits and current use | R2 |
 | PUT, DELETE `/limits/task-types/:type` | owner | **Added:** audited | R2 |
-| `/schedules` CRUD, enable, disable | admin | | R2 |
+| `/schedules` CRUD, enable, disable | admin; reading: viewer | `If-Match` to replace | R2 |
+| `GET /schedules/:id/firings` | viewer | | R2 |
 | `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
 | GET `/audit-events` | admin | | R1 |
 

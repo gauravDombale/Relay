@@ -3,15 +3,18 @@ import {
   ApplicationError,
   type ExpiredLease,
   type Recovery,
+  type FiringResult,
   type RecoveryQueue,
+  type ScheduleQueue,
 } from '@relay/application';
-import { decideRetry } from '@relay/domain';
+import { decideRetry, findTimeZone, parseCron, planFiring } from '@relay/domain';
 import { Metrics, type Labels, type Logger } from '@relay/telemetry';
 
 export interface SchedulerOptions {
   readonly queue: RecoveryQueue;
+  readonly schedules: ScheduleQueue;
   readonly logger: Logger;
-  /** Pause between looking for expired leases and due retries. */
+  /** Pause between looking for expired leases, due retries and due schedules. */
   readonly sweepMs: number;
   /** Pause between checking all counters. */
   readonly reconcileMs: number;
@@ -20,6 +23,8 @@ export interface SchedulerOptions {
 }
 
 const batch = 100;
+/** Many schedules are due at a full hour. One pass handles this many batches, then pauses. */
+const batchesPerPass = 10;
 
 const isTemporary = (error: unknown): boolean =>
   error instanceof ApplicationError && error.code === 'TEMPORARILY_UNAVAILABLE';
@@ -47,6 +52,7 @@ export class Scheduler {
   readonly #countRecovered: (labels: Labels) => void;
   readonly #countReleased: (labels: Labels, by: number) => void;
   readonly #countInconsistency: (labels: Labels) => void;
+  readonly #countFiring: (labels: Labels) => void;
   #lastSweepAt = 0;
   #loops: Promise<unknown> | undefined;
 
@@ -72,6 +78,11 @@ export class Scheduler {
       'Problems found by reconciliation. Anything above 0 is a bug',
       ['problem'],
     );
+    this.#countFiring = metrics.counter(
+      'relay_scheduler_firings_total',
+      'What happened at the times of schedules. BACKLOG_FULL means that runs were lost to a limit',
+      ['result'],
+    );
     metrics.gauge(
       'relay_scheduler_last_sweep_timestamp_seconds',
       'When the last complete sweep ended. An old value means that recovery has stopped',
@@ -83,6 +94,7 @@ export class Scheduler {
     const { sweepMs, reconcileMs } = this.#options;
     this.#loops ??= Promise.all([
       this.#repeat('sweep', sweepMs, () => this.sweep()),
+      this.#repeat('schedules', sweepMs, () => this.fireSchedules()),
       this.#repeat('reconciliation', reconcileMs, () => this.reconcile()),
     ]);
   }
@@ -153,6 +165,61 @@ export class Scheduler {
       } catch (error) {
         logger.error({ err: error, tenantId }, 'cannot release retries');
       }
+    }
+  }
+
+  /** Starts runs that waited for a limit, then those whose time has come. */
+  async fireSchedules(): Promise<void> {
+    const { schedules } = this.#options;
+    try {
+      await this.#eachSchedule(
+        () => schedules.schedulesWithBacklog(batch),
+        ({ tenantId, id }) => schedules.retryFiring(tenantId, id),
+      );
+    } finally {
+      await this.#eachSchedule(
+        () => schedules.dueSchedules(batch),
+        async (due) => {
+          const cron = parseCron(due.cron);
+          const plan =
+            cron.ok && findTimeZone(due.timeZone) !== undefined
+              ? planFiring({ ...due, cron: cron.value }, due.dueAt, due.now)
+              : undefined;
+          // Both were checked when they were stored, so this needs a person to look at it.
+          if (plan === undefined) throw new Error('The schedule cannot be read any more');
+          return schedules.fire(due, plan);
+        },
+      );
+    }
+  }
+
+  async #eachSchedule<T extends { readonly tenantId: string; readonly id: string }>(
+    find: () => Promise<readonly T[]>,
+    handle: (schedule: T) => Promise<FiringResult | undefined>,
+  ): Promise<void> {
+    const { logger } = this.#options;
+    const busyTenants = new Set<string>();
+    for (let round = 0; round < batchesPerPass; round += 1) {
+      const found = await find();
+      let handled = 0;
+      for (const schedule of found) {
+        if (this.#stopping.signal.aborted) return;
+        const { tenantId, id } = schedule;
+        if (busyTenants.has(tenantId)) continue;
+        try {
+          const result = await handle(schedule);
+          if (result === undefined) continue;
+          handled += 1;
+          this.#countFiring({ result });
+          const level = result === 'BACKLOG_FULL' ? 'error' : 'info';
+          logger[level]({ tenantId, scheduleId: id, result }, 'schedule fired');
+        } catch (error) {
+          if (isTemporary(error)) busyTenants.add(tenantId);
+          logger.error({ err: error, tenantId, scheduleId: id }, 'cannot fire a schedule');
+        }
+      }
+      // Without progress, the next look would find the same schedules again.
+      if (found.length < batch || handled === 0) return;
     }
   }
 

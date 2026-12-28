@@ -7,5 +7,6 @@ export { createIdentityStore } from './identity-store.ts';
 export { retryConflicts } from './retry.ts';
 export { createTenantStores } from './tenant-store.ts';
 export { createRecoveryQueue } from './recovery-queue.ts';
+export { createScheduleQueue } from './schedule-queue.ts';
 export { createDemoProvider } from './demo-provider.ts';
 export { createWorkQueue } from './work-queue.ts';

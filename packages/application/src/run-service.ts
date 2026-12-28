@@ -54,7 +54,7 @@ export interface Rerun {
 const refuseInput = (problems: readonly Problem[]): ApplicationError =>
   new ApplicationError('INVALID_INPUT', 'The run input is not valid', problems);
 
-function checkSize(input: unknown): void {
+export function checkSize(input: unknown): void {
   const problem = findJsonProblem(input);
   if (problem !== undefined) {
     throw refuseInput([{ code: 'INVALID_VALUE', path: 'input', message: problem }]);
@@ -304,7 +304,7 @@ function read(action: string, resourceType: string, resourceId?: string): Operat
   };
 }
 
-function checkInput(version: WorkflowVersion, input: unknown) {
+export function checkInput(version: WorkflowVersion, input: unknown) {
   const { inputSchema } = version.definition;
   // Checked when it was published. Checked again because the database is not trusted blindly.
   if (inputSchema === undefined || !checkSchema(inputSchema, 'inputSchema', new ProblemList())) {

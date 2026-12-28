@@ -154,9 +154,7 @@ const Definition = Type.Record(Type.String(), Type.Unknown(), {
   description: 'A workflow definition. See docs/low-level-design.md, section 1',
 });
 export const IfMatch = Type.Object({
-  'if-match': Type.Optional(
-    Type.String({ description: 'Required. The ETag of the draft that you last read' }),
-  ),
+  'if-match': Type.Optional(Type.String({ description: 'Required. The ETag that you last read' })),
 });
 
 export const WorkflowParams = Type.Object({ tenantId: Uuid, workflowId: Uuid }, strict);
@@ -385,4 +383,84 @@ export const EventPage = Type.Object(
     hasMore: Type.Boolean(),
   },
   strict,
+);
+
+const ScheduleInput = Type.Record(Type.String(), Type.Unknown());
+const Misfire = Type.Union([Type.Literal('FIRE_ONCE'), Type.Literal('SKIP')], {
+  description:
+    'What to do about times that passed while no scheduler was running. FIRE_ONCE starts one ' +
+    'run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE',
+});
+const Overlap = Type.Union([Type.Literal('SKIP'), Type.Literal('ALLOW')], {
+  description:
+    'What to do when the previous run of the schedule has not ended. SKIP starts no run for ' +
+    'this time. ALLOW starts another. Defaults to SKIP',
+});
+export const ScheduleParams = Type.Object({ tenantId: Uuid, scheduleId: Uuid }, strict);
+export const PutSchedule = Type.Object(
+  {
+    name: Name,
+    workflowId: Uuid,
+    version: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 999_999_999,
+        description: 'Defaults to the latest now. Publishing another does not change the schedule',
+      }),
+    ),
+    cron: Type.String({
+      minLength: 9,
+      maxLength: 200,
+      description:
+        'Minute, hour, day of the month, month and day of the week, for example 30 9 * * mon-fri',
+    }),
+    timeZone: Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        'IANA name, for example Europe/Berlin. A local time that the clocks skip runs at the ' +
+        'first moment after it. One that happens twice runs the first time only',
+    }),
+    input: Type.Optional(ScheduleInput),
+    misfire: Type.Optional(Misfire),
+    overlap: Type.Optional(Overlap),
+  },
+  strict,
+);
+const scheduleFields = {
+  id: Uuid,
+  name: Type.String(),
+  workflowId: Uuid,
+  workflowName: Type.String(),
+  version: Type.Integer(),
+  cron: Type.String(),
+  timeZone: Type.String(),
+  misfire: Misfire,
+  overlap: Overlap,
+  enabled: Type.Boolean(),
+  nextFireAt: Nullable(Timestamp),
+  waiting: Type.Integer({ description: 'Firings that wait because a limit refuses their run' }),
+  lastRunId: Nullable(Uuid),
+  revision: Type.Integer({ description: 'Changes with every edit. Also sent as the ETag' }),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+};
+export const Schedule = Type.Object({ ...scheduleFields, input: ScheduleInput }, strict);
+export const SchedulePage = page(Type.Object(scheduleFields, strict));
+export const FiringPage = page(
+  Type.Object(
+    {
+      scheduledAt: Timestamp,
+      status: Type.String({ description: 'PENDING, STARTED or SKIPPED' }),
+      reason: Nullable(
+        Type.String({ description: 'Why it was skipped: MISSED, OVERLAP, BACKLOG_FULL, DISABLED' }),
+      ),
+      runId: Nullable(Uuid),
+      missedSince: Nullable(
+        Type.String({ description: 'The first time that was missed before this one' }),
+      ),
+      createdAt: Timestamp,
+    },
+    strict,
+  ),
 );

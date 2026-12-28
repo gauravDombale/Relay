@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ApplicationError, type WorkQueue } from '@relay/application';
-import { createRecoveryQueue } from '@relay/persistence';
+import { createRecoveryQueue, createScheduleQueue } from '@relay/persistence';
 import { Scheduler } from '@relay/scheduler/scheduler';
 import { TaskError, type HandlerRegistry, type TaskHandler } from '@relay/task-sdk';
 import { createLogger } from '@relay/telemetry';
@@ -397,6 +397,7 @@ describe('retries', () => {
     };
     const scheduler = new Scheduler({
       queue: createRecoveryQueue(engine.schedulerPool),
+      schedules: createScheduleQueue(engine.schedulerPool),
       logger,
       sweepMs: 20,
       reconcileMs: 1_000,

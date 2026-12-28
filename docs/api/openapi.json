@@ -2207,7 +2207,7 @@
             "in": "header",
             "name": "if-match",
             "required": false,
-            "description": "Required. The ETag of the draft that you last read"
+            "description": "Required. The ETag that you last read"
           }
         ],
         "responses": {
@@ -2530,7 +2530,7 @@
             "in": "header",
             "name": "if-match",
             "required": false,
-            "description": "Required. The ETag of the draft that you last read"
+            "description": "Required. The ETag that you last read"
           }
         ],
         "responses": {
@@ -5995,6 +5995,2148 @@
         "responses": {
           "204": {
             "description": "Default Response"
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/schedules": {
+      "get": {
+        "summary": "List schedules, newest first",
+        "tags": ["Schedules"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]?|100)$"
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "1 to 100"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items", "nextCursor"],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "workflowId",
+                          "workflowName",
+                          "version",
+                          "cron",
+                          "timeZone",
+                          "misfire",
+                          "overlap",
+                          "enabled",
+                          "nextFireAt",
+                          "waiting",
+                          "lastRunId",
+                          "revision",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "description": "Lowercase UUID"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "workflowId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "description": "Lowercase UUID"
+                          },
+                          "workflowName": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          },
+                          "cron": {
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "misfire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["FIRE_ONCE"]
+                              },
+                              {
+                                "type": "string",
+                                "enum": ["SKIP"]
+                              }
+                            ],
+                            "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                          },
+                          "overlap": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["SKIP"]
+                              },
+                              {
+                                "type": "string",
+                                "enum": ["ALLOW"]
+                              }
+                            ],
+                            "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "nextFireAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "UTC time in ISO 8601 with microseconds"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "waiting": {
+                            "type": "integer",
+                            "description": "Firings that wait because a limit refuses their run"
+                          },
+                          "lastRunId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                "description": "Lowercase UUID"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "description": "Changes with every edit. Also sent as the ETag"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "description": "UTC time in ISO 8601 with microseconds"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "description": "UTC time in ISO 8601 with microseconds"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a schedule. It is enabled at once",
+        "tags": ["Schedules"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "workflowId", "cron", "timeZone"],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\u0000-\\u001f]*$"
+                  },
+                  "workflowId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "description": "Lowercase UUID"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 999999999,
+                    "description": "Defaults to the latest now. Publishing another does not change the schedule"
+                  },
+                  "cron": {
+                    "type": "string",
+                    "minLength": 9,
+                    "maxLength": 200,
+                    "description": "Minute, hour, day of the month, month and day of the week, for example 30 9 * * mon-fri"
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "IANA name, for example Europe/Berlin. A local time that the clocks skip runs at the first moment after it. One that happens twice runs the first time only"
+                  },
+                  "input": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "misfire": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["FIRE_ONCE"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["SKIP"]
+                      }
+                    ],
+                    "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                  },
+                  "overlap": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["SKIP"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["ALLOW"]
+                      }
+                    ],
+                    "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "workflowId",
+                    "workflowName",
+                    "version",
+                    "cron",
+                    "timeZone",
+                    "misfire",
+                    "overlap",
+                    "enabled",
+                    "nextFireAt",
+                    "waiting",
+                    "lastRunId",
+                    "revision",
+                    "createdAt",
+                    "updatedAt",
+                    "input"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "workflowId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "workflowName": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "cron": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "misfire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["FIRE_ONCE"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        }
+                      ],
+                      "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                    },
+                    "overlap": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["ALLOW"]
+                        }
+                      ],
+                      "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nextFireAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "UTC time in ISO 8601 with microseconds"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "waiting": {
+                      "type": "integer",
+                      "description": "Firings that wait because a limit refuses their run"
+                    },
+                    "lastRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                          "description": "Lowercase UUID"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "description": "Changes with every edit. Also sent as the ETag"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}": {
+      "get": {
+        "summary": "Get a schedule",
+        "tags": ["Schedules"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "scheduleId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "workflowId",
+                    "workflowName",
+                    "version",
+                    "cron",
+                    "timeZone",
+                    "misfire",
+                    "overlap",
+                    "enabled",
+                    "nextFireAt",
+                    "waiting",
+                    "lastRunId",
+                    "revision",
+                    "createdAt",
+                    "updatedAt",
+                    "input"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "workflowId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "workflowName": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "cron": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "misfire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["FIRE_ONCE"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        }
+                      ],
+                      "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                    },
+                    "overlap": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["ALLOW"]
+                        }
+                      ],
+                      "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nextFireAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "UTC time in ISO 8601 with microseconds"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "waiting": {
+                      "type": "integer",
+                      "description": "Firings that wait because a limit refuses their run"
+                    },
+                    "lastRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                          "description": "Lowercase UUID"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "description": "Changes with every edit. Also sent as the ETag"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Replace a schedule. Answers 412 if someone else changed it first",
+        "tags": ["Schedules"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "workflowId", "cron", "timeZone"],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\u0000-\\u001f]*$"
+                  },
+                  "workflowId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "description": "Lowercase UUID"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 999999999,
+                    "description": "Defaults to the latest now. Publishing another does not change the schedule"
+                  },
+                  "cron": {
+                    "type": "string",
+                    "minLength": 9,
+                    "maxLength": 200,
+                    "description": "Minute, hour, day of the month, month and day of the week, for example 30 9 * * mon-fri"
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "IANA name, for example Europe/Berlin. A local time that the clocks skip runs at the first moment after it. One that happens twice runs the first time only"
+                  },
+                  "input": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "misfire": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["FIRE_ONCE"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["SKIP"]
+                      }
+                    ],
+                    "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                  },
+                  "overlap": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["SKIP"]
+                      },
+                      {
+                        "type": "string",
+                        "enum": ["ALLOW"]
+                      }
+                    ],
+                    "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "scheduleId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "description": "Required. The ETag that you last read"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "workflowId",
+                    "workflowName",
+                    "version",
+                    "cron",
+                    "timeZone",
+                    "misfire",
+                    "overlap",
+                    "enabled",
+                    "nextFireAt",
+                    "waiting",
+                    "lastRunId",
+                    "revision",
+                    "createdAt",
+                    "updatedAt",
+                    "input"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "workflowId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "workflowName": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "cron": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "misfire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["FIRE_ONCE"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        }
+                      ],
+                      "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                    },
+                    "overlap": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["ALLOW"]
+                        }
+                      ],
+                      "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nextFireAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "UTC time in ISO 8601 with microseconds"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "waiting": {
+                      "type": "integer",
+                      "description": "Firings that wait because a limit refuses their run"
+                    },
+                    "lastRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                          "description": "Lowercase UUID"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "description": "Changes with every edit. Also sent as the ETag"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a schedule and the list of its firings. Its runs stay",
+        "tags": ["Schedules"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "scheduleId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}/enable": {
+      "post": {
+        "summary": "Enable a schedule. Times that passed meanwhile are not run",
+        "tags": ["Schedules"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "scheduleId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "workflowId",
+                    "workflowName",
+                    "version",
+                    "cron",
+                    "timeZone",
+                    "misfire",
+                    "overlap",
+                    "enabled",
+                    "nextFireAt",
+                    "waiting",
+                    "lastRunId",
+                    "revision",
+                    "createdAt",
+                    "updatedAt",
+                    "input"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "workflowId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "workflowName": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "cron": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "misfire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["FIRE_ONCE"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        }
+                      ],
+                      "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                    },
+                    "overlap": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["ALLOW"]
+                        }
+                      ],
+                      "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nextFireAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "UTC time in ISO 8601 with microseconds"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "waiting": {
+                      "type": "integer",
+                      "description": "Firings that wait because a limit refuses their run"
+                    },
+                    "lastRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                          "description": "Lowercase UUID"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "description": "Changes with every edit. Also sent as the ETag"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}/disable": {
+      "post": {
+        "summary": "Disable a schedule. Runs that have started go on",
+        "tags": ["Schedules"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "scheduleId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "workflowId",
+                    "workflowName",
+                    "version",
+                    "cron",
+                    "timeZone",
+                    "misfire",
+                    "overlap",
+                    "enabled",
+                    "nextFireAt",
+                    "waiting",
+                    "lastRunId",
+                    "revision",
+                    "createdAt",
+                    "updatedAt",
+                    "input"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "workflowId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "description": "Lowercase UUID"
+                    },
+                    "workflowName": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "cron": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "misfire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["FIRE_ONCE"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        }
+                      ],
+                      "description": "What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE"
+                    },
+                    "overlap": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["SKIP"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["ALLOW"]
+                        }
+                      ],
+                      "description": "What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nextFireAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "UTC time in ISO 8601 with microseconds"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "waiting": {
+                      "type": "integer",
+                      "description": "Firings that wait because a limit refuses their run"
+                    },
+                    "lastRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                          "description": "Lowercase UUID"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "description": "Changes with every edit. Also sent as the ETag"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "UTC time in ISO 8601 with microseconds"
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}/firings": {
+      "get": {
+        "summary": "What happened at each time of a schedule, the latest first",
+        "tags": ["Schedules"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]?|100)$"
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "1 to 100"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "scheduleId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items", "nextCursor"],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "scheduledAt",
+                          "status",
+                          "reason",
+                          "runId",
+                          "missedSince",
+                          "createdAt"
+                        ],
+                        "properties": {
+                          "scheduledAt": {
+                            "type": "string",
+                            "description": "UTC time in ISO 8601 with microseconds"
+                          },
+                          "status": {
+                            "type": "string",
+                            "description": "PENDING, STARTED or SKIPPED"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "Why it was skipped: MISSED, OVERLAP, BACKLOG_FULL, DISABLED"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "runId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                                "description": "Lowercase UUID"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "missedSince": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "The first time that was missed before this one"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "description": "UTC time in ISO 8601 with microseconds"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Default Response",

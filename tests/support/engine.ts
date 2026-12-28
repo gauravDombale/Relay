@@ -115,6 +115,16 @@ const consistencyChecks: Readonly<Record<string, string>> = {
     LEFT JOIN relay.task_runs old ON old.run_id = r.rerun_of AND old.node_id = k.node_id
     WHERE k.imported AND (r.rerun_mode IS DISTINCT FROM 'FROM_FAILED'
       OR old.state IS DISTINCT FROM 'SUCCEEDED' OR old.output IS DISTINCT FROM k.output)`,
+  schedules: `
+    SELECT s.id FROM relay.workflow_schedules s LEFT JOIN relay.schedule_firings f
+      ON f.tenant_id = s.tenant_id AND f.schedule_id = s.id AND f.status = 'PENDING'
+    GROUP BY s.tenant_id, s.id HAVING count(f.schedule_id) > 10
+      OR (s.backlog_retry_at IS NOT NULL) <> (count(f.schedule_id) > 0)`,
+  'one run per started firing': `
+    SELECT f.schedule_id FROM relay.schedule_firings f
+    LEFT JOIN relay.workflow_runs r ON r.tenant_id = f.tenant_id AND r.id = f.run_id
+    WHERE f.status = 'STARTED' GROUP BY f.schedule_id, f.run_id
+    HAVING count(*) <> 1 OR count(r.id) <> 1`,
   attempts: `
     SELECT k.id FROM relay.task_runs k LEFT JOIN relay.task_attempts a ON a.task_id = k.id
     GROUP BY k.id, k.tenant_id HAVING k.attempt_count <> count(a.task_id)

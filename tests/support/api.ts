@@ -8,6 +8,7 @@ import {
   handlerCatalog,
   LimitService,
   RunService,
+  ScheduleService,
   WorkflowService,
 } from '@relay/application';
 import { Secret } from '@relay/config';
@@ -92,6 +93,7 @@ export class TestApi {
         workflows: new WorkflowService(stores, handlerCatalog),
         runs: new RunService(stores),
         limits: new LimitService(stores),
+        schedules: new ScheduleService(stores),
         publicOrigin: TestApi.origin,
         signIn:
           provider &&

@@ -4,6 +4,7 @@ export type ApplicationErrorCode =
   | 'NOT_FOUND'
   | 'FORBIDDEN'
   | 'LAST_OWNER'
+  | 'NAME_TAKEN'
   | 'QUOTA_EXCEEDED'
   | 'STORAGE_LIMIT_REACHED'
   | 'REVISION_MISMATCH'

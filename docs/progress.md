@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.6 are done.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.7 are done.
 
 ## Phase 0 checklist
 
@@ -258,6 +258,20 @@ Checks: 111 unit, 8 contract, 385 integration and 12 browser tests; all pass, no
 
 **Conflict found:** [product.md](product.md) says that admins manage limits, but [ADR 0005](adr/0005-tenancy-auth-rls.md) gives them to owners. The ADR ranks higher, so only owners can change them.
 
+### Slice 4.7, 2026-12-28
+
+- **Schedules** start runs at the times of a cron expression in a time zone. Admins and owners create, replace, enable, disable and delete them with `/schedules`; viewers can read them. `GET /schedules/:id/firings` shows what happened at each time, also why a run was not started.
+- **"2 schedulers one firing"** from the Phase 4 gate: four schedulers that all saw the same 20 due schedules started 20 runs (F16).
+- **Downtime (F17):** `FIRE_ONCE` starts one run for the latest missed time, `SKIP` starts none. **Overlap:** `SKIP` or `ALLOW`. **Limits:** up to 10 firings of a schedule wait for room; further ones are skipped, logged as errors and counted.
+- **Clock changes** are tested in Berlin, New York, Lord Howe Island (half an hour), Beirut (at midnight), Samoa (a missing day) and Newfoundland, and by comparing random expressions with a check of every minute.
+- **No new package.** The dependency plan named `cron-parser`, but it does not follow the approved rules for clock changes ([dependencies](dependencies.md)).
+- 20 of 20 deliberate mistakes were caught. At first 2 were missed: a slower scheduler with an older plan could have moved a schedule back, and a time zone that changes just after midnight was not tested. The code was right in both cases; the tests now prove it.
+- The previous version passes 115 of its own integration tests on the new schema.
+
+Checks: 122 unit, 8 contract, 416 integration and 12 browser tests; all pass, none skipped.
+
+**Limits:** a schedule starts up to about 2 s late, because the scheduler looks every 2 s. How many schedules can fire at the same minute was not measured. A schedule for every few minutes pauses while a local hour repeats in autumn; `UTC` avoids that. A scheduled run belongs to the system, so it goes on after its creator leaves the tenant. API tokens cannot manage schedules. The console cannot show or change them until slice 5.4. The list of firings grows until retention arrives in Phase 6. Inputs of schedules do not count toward the storage limit, but a tenant can have only 100 schedules.
+
 ### Decision
 
 The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
@@ -301,4 +315,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.7, schedules, after the owner's go-ahead.
+Slice 4.8, the run timeout, after the owner's go-ahead.

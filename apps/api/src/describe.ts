@@ -3,6 +3,7 @@ import {
   handlerCatalog,
   LimitService,
   RunService,
+  ScheduleService,
   WorkflowService,
 } from '@relay/application';
 import type { IdentityStore, TenantStores } from '@relay/application';
@@ -37,6 +38,7 @@ export async function describeApi(): Promise<object> {
       workflows: new WorkflowService(stores, handlerCatalog),
       runs: new RunService(stores),
       limits: new LimitService(stores),
+      schedules: new ScheduleService(stores),
       publicOrigin: 'https://relay.example.com',
       signIn: undefined,
     },

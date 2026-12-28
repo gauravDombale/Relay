@@ -1,4 +1,5 @@
 export { checkRunInput, compileWorkflow } from './compiler.ts';
+export { findTimeZone, latestTime, nextTime, parseCron, type Cron } from './cron.ts';
 export type * from './definition.ts';
 export {
   findJsonProblem,
@@ -19,5 +20,12 @@ export {
   type RetryDecision,
 } from './retry.ts';
 export { checkAcknowledged, type AcknowledgementCheck, type RerunMode } from './rerun.ts';
+export {
+  misfireGraceMs,
+  planFiring,
+  type FiringPlan,
+  type MisfirePolicy,
+  type OverlapPolicy,
+} from './schedule.ts';
 export * from './transitions.ts';
 export { checkSchema, checkValue, type SchemaType, type ValueSchema } from './value-schema.ts';

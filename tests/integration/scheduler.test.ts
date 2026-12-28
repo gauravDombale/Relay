@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, Completion } from '@relay/application';
-import { createRecoveryQueue, withTransaction } from '@relay/persistence';
+import { createRecoveryQueue, createScheduleQueue, withTransaction } from '@relay/persistence';
 import { Scheduler } from '@relay/scheduler/scheduler';
 import { createLogger } from '@relay/telemetry';
 import { TestEngine, type TestNode, type TestTenant } from '../support/engine.ts';
@@ -39,6 +39,7 @@ afterEach(async () => {
 const newScheduler = (random = () => 0): Scheduler =>
   new Scheduler({
     queue: createRecoveryQueue(engine.schedulerPool),
+    schedules: createScheduleQueue(engine.schedulerPool),
     logger,
     sweepMs: 50,
     reconcileMs: 50,

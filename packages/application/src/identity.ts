@@ -6,7 +6,7 @@ export const tokenScopes = ['workflow:read', 'workflow:write', 'run:read', 'run:
 export type TokenScope = (typeof tokenScopes)[number];
 
 export type Permission =
-  TokenScope | 'audit:read' | 'member:manage' | 'token:manage' | 'limit:manage';
+  TokenScope | 'audit:read' | 'schedule:manage' | 'member:manage' | 'token:manage' | 'limit:manage';
 
 export type Identity =
   | {
@@ -24,7 +24,7 @@ export type Identity =
 
 const viewer: readonly Permission[] = ['workflow:read', 'run:read'];
 const editor: readonly Permission[] = [...viewer, 'workflow:write', 'run:write'];
-const admin: readonly Permission[] = [...editor, 'audit:read'];
+const admin: readonly Permission[] = [...editor, 'audit:read', 'schedule:manage'];
 
 /** The role table from docs/adr/0005-tenancy-auth-rls.md. */
 export const rolePermissions: Readonly<Record<Role, readonly Permission[]>> = {

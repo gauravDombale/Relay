@@ -4,7 +4,12 @@ import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, Completion } from '@relay/application';
 import { decideControl, runStates } from '@relay/domain';
-import { createRecoveryQueue, withTenant, withTransaction } from '@relay/persistence';
+import {
+  createRecoveryQueue,
+  createScheduleQueue,
+  withTenant,
+  withTransaction,
+} from '@relay/persistence';
 import { Scheduler } from '@relay/scheduler/scheduler';
 import type { TaskHandler } from '@relay/task-sdk';
 import { Worker } from '@relay/worker/worker';
@@ -138,6 +143,7 @@ describe('cancelling', () => {
     await delay(120);
     await new Scheduler({
       queue: recovery(),
+      schedules: createScheduleQueue(engine.schedulerPool),
       logger: quiet,
       sweepMs: 50,
       reconcileMs: 50,

@@ -1,4 +1,11 @@
-import type { CompiledWorkflow, JsonObject, RerunMode, RunControl } from '@relay/domain';
+import type {
+  CompiledWorkflow,
+  JsonObject,
+  MisfirePolicy,
+  OverlapPolicy,
+  RerunMode,
+  RunControl,
+} from '@relay/domain';
 import type { Identity, Role, TokenScope } from './identity.ts';
 import type { PageRequest } from './pagination.ts';
 
@@ -282,8 +289,70 @@ export interface LimitStore {
   removeTaskTypeLimit(type: string): Promise<boolean>;
 }
 
+export interface ScheduleValues {
+  readonly name: string;
+  readonly versionId: string;
+  readonly cron: string;
+  readonly timeZone: string;
+  readonly input: JsonObject;
+  readonly misfire: MisfirePolicy;
+  readonly overlap: OverlapPolicy;
+}
+
+/** A schedule without its input, which can be large. */
+export interface ScheduleSummary extends Omit<ScheduleValues, 'versionId' | 'input'> {
+  readonly id: string;
+  readonly workflowId: string;
+  readonly workflowName: string;
+  readonly version: number;
+  readonly enabled: boolean;
+  /** Null while the schedule is disabled. */
+  readonly nextFireAt: string | null;
+  /** Firings that wait because a limit refuses their run. */
+  readonly waiting: number;
+  readonly lastRunId: string | null;
+  /** Changes with every edit, but not with a firing. */
+  readonly revision: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface Schedule extends ScheduleSummary {
+  readonly input: JsonObject;
+}
+
+export interface ScheduleFiring {
+  readonly scheduledAt: string;
+  readonly status: 'PENDING' | 'STARTED' | 'SKIPPED';
+  /** Why no run started. Null unless skipped. */
+  readonly reason: 'MISSED' | 'OVERLAP' | 'BACKLOG_FULL' | 'DISABLED' | null;
+  readonly runId: string | null;
+  /** The first time that was missed before this one. Null if none was. */
+  readonly missedSince: string | null;
+  readonly createdAt: string;
+}
+
+/** Times are milliseconds since 1970. */
+export interface ScheduleStore {
+  listSchedules(page: PageRequest): Promise<readonly ScheduleSummary[]>;
+  findSchedule(id: string): Promise<Schedule | undefined>;
+  lockSchedule(id: string): Promise<Schedule | undefined>;
+  /** By the database's clock. */
+  currentTime(): Promise<number>;
+  /** Keeps the answer true until the transaction ends. */
+  hasRoomForSchedule(): Promise<boolean>;
+  createSchedule(values: ScheduleValues, nextFireAt: number): Promise<string>;
+  replaceSchedule(id: string, values: ScheduleValues): Promise<void>;
+  setNextFiring(id: string, nextFireAt: number): Promise<void>;
+  enableSchedule(id: string, nextFireAt: number): Promise<void>;
+  /** Also gives up the firings that wait. */
+  disableSchedule(id: string): Promise<void>;
+  deleteSchedule(id: string): Promise<boolean>;
+  listFirings(id: string, page: PageRequest): Promise<readonly ScheduleFiring[]>;
+}
+
 /** Data access inside one transaction, limited to one tenant. */
-export interface TenantStore extends WorkflowStore, RunStore, LimitStore {
+export interface TenantStore extends WorkflowStore, RunStore, LimitStore, ScheduleStore {
   roleOf(userId: string): Promise<Role | undefined>;
   audit(entry: AuditEntry): Promise<void>;
 

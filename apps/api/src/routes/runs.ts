@@ -1,15 +1,8 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { readPage, type RunService, type StartedRun } from '@relay/application';
 import * as contract from '@relay/contracts';
-import { contextOf, problemResponses } from './shared.ts';
-
-/** Every field of these bodies is optional, so the whole body is too. */
-const allowNoBody = (request: FastifyRequest, _reply: unknown, done: () => void): void => {
-  const body: unknown = request.body;
-  if (body === undefined || body === null) request.body = {};
-  done();
-};
+import { allowNoBody, contextOf, problemResponses } from './shared.ts';
 
 const sendStarted = (
   reply: FastifyReply,
