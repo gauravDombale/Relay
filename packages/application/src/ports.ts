@@ -190,6 +190,22 @@ export interface Task extends TaskSummary {
   readonly output: JsonObject | null;
 }
 
+/** A task that failed for good, with what a person needs to find and judge it. */
+export interface FailedTask {
+  readonly id: string;
+  readonly runId: string;
+  readonly workflowId: string;
+  readonly workflowName: string;
+  readonly version: number;
+  readonly nodeId: string;
+  readonly handlerType: string;
+  readonly effectClass: string;
+  readonly attempts: number;
+  readonly maxAttempts: number;
+  readonly error: StoredError;
+  readonly failedAt: string;
+}
+
 export interface TaskAttempt {
   readonly attempt: number;
   readonly workerId: string;
@@ -252,6 +268,8 @@ export interface RunStore {
   hasRun(id: string): Promise<boolean>;
   /** All tasks of a run, in the order of its definition. A run has at most 100. */
   listTasks(runId: string): Promise<readonly TaskSummary[]>;
+  /** Failed tasks of all runs, the latest first. */
+  listFailedTasks(page: PageRequest): Promise<readonly FailedTask[]>;
   hasTask(id: string): Promise<boolean>;
   findTask(id: string): Promise<Task | undefined>;
   listAttempts(taskId: string): Promise<readonly TaskAttempt[]>;

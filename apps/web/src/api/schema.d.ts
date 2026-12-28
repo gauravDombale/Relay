@@ -2617,6 +2617,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/failed-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the tasks of all runs that failed for good, the latest first. Skipped and cancelled tasks are not included. A task stays in the list after a rerun */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1 to 100 */
+                    limit?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                /** @description Lowercase UUID */
+                                id: string;
+                                /** @description Lowercase UUID */
+                                runId: string;
+                                /** @description Lowercase UUID */
+                                workflowId: string;
+                                workflowName: string;
+                                version: number;
+                                nodeId: string;
+                                handlerType: string;
+                                /** @description PURE, IDEMPOTENT or NON_IDEMPOTENT */
+                                effectClass: string;
+                                attempts: number;
+                                maxAttempts: number;
+                                /** @description REVIEW_REQUIRED means that the effect may have happened. Check it with the provider before running the task again */
+                                error: {
+                                    /** @description Stable and safe to branch on */
+                                    code: string;
+                                    message: string;
+                                };
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                failedAt: string;
+                            }[];
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/tasks/{taskId}": {
         parameters: {
             query?: never;

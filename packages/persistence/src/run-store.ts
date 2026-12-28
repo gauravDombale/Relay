@@ -1,6 +1,7 @@
 import type {
   ControlledRun,
   ControlRunCommand,
+  FailedTask,
   Run,
   RunEvent,
   RunStore,
@@ -70,6 +71,24 @@ export function createRunStore(client: TransactionClient, tenantId: string): Run
         `SELECT ${taskColumns} FROM relay.task_runs k
          WHERE k.tenant_id = $1 AND k.run_id = $2 ORDER BY k.node_index LIMIT 100`,
         [tenantId, runId],
+      );
+      return result.rows;
+    },
+    listFailedTasks: async ({ limit, after }) => {
+      const result = await client.query<FailedTask>(
+        `SELECT k.id, k.run_id AS "runId", r.workflow_id AS "workflowId",
+           w.name AS "workflowName", v.version_no AS version, k.node_id AS "nodeId",
+           k.handler_type AS "handlerType", k.effect_class AS "effectClass",
+           k.attempt_count AS attempts, k.max_attempts AS "maxAttempts", ${errorOf('k.error')},
+           ${isoTime('k.finished_at')} AS "failedAt"
+         FROM relay.task_runs k
+         JOIN relay.workflow_runs r ON r.tenant_id = k.tenant_id AND r.id = k.run_id
+         JOIN relay.workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.version_id
+         JOIN relay.workflows w ON w.tenant_id = r.tenant_id AND w.id = r.workflow_id
+         WHERE k.tenant_id = $1 AND k.state = 'FAILED'
+           AND ($2::timestamptz IS NULL OR (k.finished_at, k.id) < ($2::timestamptz, $3::uuid))
+         ORDER BY k.finished_at DESC, k.id DESC LIMIT $4`,
+        [tenantId, after?.at ?? null, after?.id ?? null, limit + 1],
       );
       return result.rows;
     },

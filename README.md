@@ -4,7 +4,19 @@
 
 A multi-tenant workflow engine built on TypeScript and PostgreSQL. It is designed to run versioned task graphs on distributed workers and to recover when they fail.
 
-**Status: Phases 0 to 3 of 9 are complete, and so is the first release, R1.** You can sign in, create tenants, draft and publish workflows, and start, pause, resume, cancel and rerun them. Schedules start them at set times, also when clocks change or a scheduler was down. Runs that take too long are cancelled. Workers execute them with demo handlers, and schedulers recover the tasks of crashed workers. Limits per tenant, run and task type keep one busy user from slowing down the others. A web console shows runs and a live timeline of every attempt. **Not built yet:** changing anything in the console, including schedules; that still needs the API. See [progress](docs/progress.md).
+**Status: Phases 0 to 3 of 9 are complete, and so is the first release, R1. Phase 4, the controls, is built and waits for approval.** You can sign in, create tenants, draft and publish workflows, and start, pause, resume, cancel and rerun them. Schedules start them at set times, also when clocks change or a scheduler was down. Runs that take too long are cancelled. Workers execute them with demo handlers, and schedulers recover the tasks of crashed workers. Limits per tenant, run and task type keep one busy user from slowing down the others. A web console shows runs and a live timeline of every attempt. **Not built yet:** changing anything in the console, including schedules; that still needs the API. See [progress](docs/progress.md).
+
+## What it promises, and what it cannot
+
+Relay stores a run in PostgreSQL before it answers, so an accepted run survives the crash of any Relay process. It accepts one result for each task. But a task may be **started more than once**, because a worker can die after its task had an effect and before Relay heard of it. So each kind of task says what a repeat would do:
+
+| Kind | A repeat | After a lost attempt |
+|---|---|---|
+| `PURE` | Changes nothing outside | Relay tries again |
+| `IDEMPOTENT` | Is recognized by the provider, through the same key | Relay tries again with that key |
+| `NON_IDEMPOTENT`, such as a charge without a key | May do it twice | Relay **stops**, and the task fails with `REVIEW_REQUIRED` |
+
+In the last case a person must look at the provider to see whether it happened. Relay cannot find out. Before a rerun repeats such a task, somebody must confirm that they checked ([ADR 0003](docs/adr/0003-leases-fencing-at-least-once.md)).
 
 ## Run it locally
 

@@ -149,6 +149,7 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
 | `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
+| `task_runs (tenant_id, finished_at DESC, id DESC) WHERE state='FAILED'` | Failed tasks of a tenant |
 | `workflow_schedules (next_fire_at) WHERE next_fire_at IS NOT NULL` | Due schedules |
 | `workflow_schedules (backlog_retry_at) WHERE backlog_retry_at IS NOT NULL` | Schedules with a waiting firing |
 
@@ -404,6 +405,7 @@ Base path: `/api/v1/tenants/:tenantId`
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
 | GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
 | GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |
+| GET `/failed-tasks` | viewer | **Added:** tasks of all runs that failed for good, the latest first, with cursor pages. A rerun does not remove a task from it | R2 |
 | GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
 | POST `/runs/:id/cancel` | editor | Idempotent; optional `reason`; answers 200 with the status | R1 |
 | POST `/runs/:id/pause`, `/resume` | editor | Idempotent; no options; answers 200 with the status | R2 |

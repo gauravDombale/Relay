@@ -15,6 +15,7 @@ import { rolesWith } from './identity.ts';
 import { toPage, type Page, type PageRequest } from './pagination.ts';
 import type {
   ControlledRun,
+  FailedTask,
   CreateOperation,
   Run,
   RunEvent,
@@ -271,6 +272,13 @@ export class RunService {
       if (tasks.length === 0) throw notFound('The run'); // Every run has a task.
       return tasks;
     });
+  }
+
+  /** Tasks of all runs that failed for good, the latest first. */
+  failedTasks(context: RequestContext, page: PageRequest): Promise<Page<FailedTask>> {
+    return authorized(this.#stores, context, read('task.failed', 'task'), async (store) =>
+      toPage(await store.listFailedTasks(page), page, ({ failedAt, id }) => ({ at: failedAt, id })),
+    );
   }
 
   task(context: RequestContext, id: string): Promise<Task> {

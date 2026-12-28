@@ -397,6 +397,37 @@ describe('the console', () => {
     assert.equal(await page.getByText('may be out of date').count(), 0);
   });
 
+  it('lists what failed, warns about uncertain effects, and leads to the run', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const [run] = await engine.runs(tenant, [{ id: 'plain' }, { id: 'pay', type: 'demo.charge' }]);
+    assert.ok(run);
+    const worker = randomUUID();
+    const message = '<img src=x onerror=alert(1)>';
+    for (const task of await engine.claim(worker)) {
+      if (task.nodeId === 'plain') {
+        const error = { code: 'PERMANENT', message } as const;
+        await engine.queue.complete(worker, task, { next: 'FAILED', error });
+      } else {
+        const error = { code: 'TRANSIENT', message: 'busy' } as const;
+        await engine.queue.complete(worker, task, { next: 'RETRY_WAIT', delayMs: 0, error });
+      }
+    }
+    const { page, problems } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs`);
+    await page.getByRole('link', { name: 'Failed tasks' }).click();
+    await visible(page.getByRole('heading', { name: 'Failed tasks' })).toBeVisible();
+    await visible(page.locator('tbody tr')).toHaveCount(2);
+    await visible(page.getByRole('row', { name: /^pay/ })).toContainText('may have happened');
+    const plain = page.getByRole('row', { name: /^plain/ });
+    await visible(plain).toContainText(message);
+    await capture(page, 'failed-light');
+    await plain.getByRole('link', { name: 'Test' }).click();
+    await page.waitForURL(`${origin}/t/${tenant.id}/runs/${run}`);
+    assert.deepEqual(problems, []);
+  });
+
   it('leads through more runs than fit on one page', async () => {
     const tenant = await engine.tenant();
     const runs = await engine.runs(tenant, [{ id: 'only' }], 30);

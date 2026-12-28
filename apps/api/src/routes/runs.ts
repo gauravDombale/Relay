@@ -191,6 +191,26 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
   );
 
   app.get(
+    '/tenants/:tenantId/failed-tasks',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary:
+          'List the tasks of all runs that failed for good, the latest first. Skipped and ' +
+          'cancelled tasks are not included. A task stays in the list after a rerun',
+        params: contract.TenantParams,
+        querystring: contract.PageQuery,
+        response: { 200: contract.FailedTaskPage, ...problemResponses },
+      },
+    },
+    async (request) => {
+      const page = readPage(request.query);
+      const found = await runs.failedTasks(contextOf(request, request.params), page);
+      return { ...found, items: [...found.items] };
+    },
+  );
+
+  app.get(
     '/tenants/:tenantId/tasks/:taskId',
     {
       schema: {

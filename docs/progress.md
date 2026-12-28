@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.8 are done.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.9 are done. **Phase 4 is built and waits for the owner's approval.**
 
 ## Phase 0 checklist
 
@@ -168,6 +168,9 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 | 4.4 Pause and resume | Done |
 | 4.5 Rerun, also from the failed tasks | Done |
 | 4.6 Concurrency limits, fairness, backpressure | Done |
+| 4.7 Schedules, clock changes, misfires, overlap | Done; F16 and F17 are tested |
+| 4.8 Run timeout | Done; F21 is tested |
+| 4.9 List of failed tasks | Done |
 
 ### Slice 4.1, 2026-12-27
 
@@ -287,9 +290,35 @@ Checks: 122 unit, 8 contract, 431 integration and 13 browser tests; all pass, no
 
 **Limits:** a timeout comes up to about 2 s late, and a worker notices it at its next heartbeat, so after up to about 10 s more. Effects that already happened are not undone. The deadline of a run that has started cannot be extended.
 
+### Slice 4.9, 2026-12-28
+
+- `GET /failed-tasks` lists the tasks of all runs in a tenant that failed for good, the latest first, with the reason, the attempts and the run. Everyone who can see runs can see it. The console has a page for it, which warns when an effect may have happened.
+- A new index holds only failed tasks. With 300,000 tasks in one tenant, 6,000 of them failed, one page took 2.0 ms (median of 30) with it and 16.7 ms without.
+- 5 of 5 deliberate mistakes were caught.
+- The previous version passes 168 of its own integration tests on the new schema.
+
+Checks: 122 unit, 8 contract, 435 integration and 14 browser tests; all pass, none skipped.
+
+**Limits:** the list is a history, not a to-do list. A task stays in it after a successful rerun, and nobody can mark one as handled. It has no filters. A cancelled task whose effect may have happened is not in it; the rerun of its run still asks for a check.
+
+### Phase 4 gate, 2026-12-28
+
+| Gate requirement | Result |
+|---|---|
+| Two schedulers, one firing | Pass; four schedulers that all saw the same 20 due schedules started 20 runs (F16) |
+| Cancel against claim and finish has one clear order | Pass; both orders are forced, and 24 runs are cancelled while 4 workers work (F13) |
+| A retry survives a crash | Pass; the only scheduler gets `SIGKILL` and a new one releases each retry once (F11) |
+| A pause prevents claims | Pass; also while many workers claim |
+| Exhausted failures skip what depends on them | Pass; other branches go on (F12) |
+| A noisy neighbour is bounded | Pass; 300 ready tasks of one tenant delay each of 5 others by one turn at most. F18's dispatch target under load is a Phase 8 measurement |
+| A crash after the provider's effect, before the commit, is deduplicated | Pass with the demo provider, for `notify` (F14). An uncertain `charge` is never repeated (F15) |
+| The risk of non-idempotent tasks is documented | [README](../README.md) and [ADR 0003](adr/0003-leases-fencing-at-least-once.md) |
+
+**Still open, by design:** a person who reviews an uncertain effect checks the provider without help from Relay. Schedules, controls and limits have no console pages until slice 5.4. Nothing is deleted yet; retention is Phase 6.
+
 ### Decision
 
-The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
+The specification asks for a "dead-task view" that no slice contained. It is slice 4.9.
 
 ## Phase 5 progress
 
@@ -330,4 +359,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.9, the list of failed tasks, after the owner's go-ahead. It is the last slice of Phase 4; the Phase 4 gate follows.
+The owner decides on the Phase 4 gate. After approval: merge `phase-4-controls` into `main`, then slice 5.2, the workflow editor.

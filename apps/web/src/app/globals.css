@@ -148,6 +148,11 @@ form p {
   margin-top: 1rem;
 }
 
+/* The links above a list, not those below it. */
+h1 + .pages {
+  margin-bottom: 1rem;
+}
+
 .scroll {
   overflow-x: auto;
   background: var(--surface);

@@ -341,6 +341,30 @@ export const Task = Type.Object(
   strict,
 );
 export const TaskList = Type.Object({ items: Type.Array(Type.Object(taskFields, strict)) }, strict);
+export const FailedTaskPage = page(
+  Type.Object(
+    {
+      id: Uuid,
+      runId: Uuid,
+      workflowId: Uuid,
+      workflowName: Type.String(),
+      version: Type.Integer(),
+      nodeId: Type.String(),
+      handlerType: Type.String(),
+      effectClass: taskFields.effectClass,
+      attempts: Type.Integer(),
+      maxAttempts: Type.Integer(),
+      error: Type.Object(StoredError.properties, {
+        ...strict,
+        description:
+          'REVIEW_REQUIRED means that the effect may have happened. Check it with the provider ' +
+          'before running the task again',
+      }),
+      failedAt: Timestamp,
+    },
+    strict,
+  ),
+);
 const TaskAttempt = Type.Object(
   {
     attempt: Type.Integer(),

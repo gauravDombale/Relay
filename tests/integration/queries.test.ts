@@ -48,6 +48,110 @@ async function claimOne(): Promise<ClaimedTask> {
 }
 const pair: TestNode[] = [{ id: 'a' }, { id: 'b', dependsOn: ['a'] }];
 
+describe('the list of failed tasks', () => {
+  type FailedPage = { readonly items: Item[]; readonly nextCursor: string | null };
+  const failed = async () => (await read<FailedPage>('/failed-tasks')).items;
+
+  it('shows what failed for good and why, and nothing else', async () => {
+    const run = await startRun([
+      { id: 'permanent' },
+      { id: 'exhausted', maxAttempts: 1 },
+      { id: 'payment', type: 'demo.charge' },
+      { id: 'retried', maxAttempts: 2 },
+      { id: 'fine' },
+      { id: 'running' },
+      { id: 'skipped', dependsOn: ['permanent'] },
+    ]);
+    const byNode = new Map((await engine.claim(worker)).map((task) => [task.nodeId, task]));
+    const task = (node: string) => byNode.get(node) ?? assert.fail(node);
+    const error = { code: 'TRANSIENT', message: 'busy' } as const;
+    const retry = { next: 'RETRY_WAIT', delayMs: 60_000, error } as const;
+    await engine.succeed(worker, task('fine'));
+    for (const node of ['retried', 'exhausted', 'payment']) {
+      await engine.queue.complete(worker, task(node), retry);
+    }
+    await engine.fail(worker, task('permanent'));
+    const [shown] = (await read<{ items: Item[] }>('/runs')).items;
+    const common = { runId: run, workflowId: shown?.['workflowId'], workflowName: 'Test' };
+    const items = await failed();
+    assert.partialDeepStrictEqual(items, [
+      { ...common, nodeId: 'permanent', version: 1, error: { code: 'PERMANENT', message: 'no' } },
+      { ...common, nodeId: 'payment', error: { code: 'REVIEW_REQUIRED', message: 'busy' } },
+      { ...common, nodeId: 'exhausted', attempts: 1, maxAttempts: 1, error },
+    ]);
+    assert.equal(items.length, 3);
+    const states = await engine.states(run);
+    assert.deepEqual(
+      [states['retried'], states['running'], states['skipped']],
+      ['RETRY_WAIT', 'RUNNING', 'SKIPPED'],
+    );
+    // The same facts as in the run itself.
+    const inRun = (await tasksOf(run)).find(({ nodeId }) => nodeId === 'payment');
+    assert.partialDeepStrictEqual(items[1], {
+      id: inRun?.id,
+      error: inRun?.['error'],
+      failedAt: inRun?.['finishedAt'],
+      effectClass: 'NON_IDEMPOTENT',
+      handlerType: 'demo.charge',
+    });
+  });
+
+  it('leaves out tasks that were cancelled, and keeps those that a rerun repeats', async () => {
+    const [cancelled, broken] = [await startRun(pair), await startRun([{ id: 'a' }])];
+    await engine.cancel(tenant, cancelled);
+    await engine.fail(worker, await claimOne());
+    const key = { 'idempotency-key': randomUUID() };
+    const body = { mode: 'FROM_FAILED' };
+    const rerun = await tenant.owner.call('POST', `${base}/runs/${broken}/rerun`, body, key);
+    assert.equal(rerun.status, 202);
+    await engine.succeed(worker, await claimOne());
+    assert.partialDeepStrictEqual(await failed(), [{ runId: broken, nodeId: 'a' }]);
+    assert.equal((await failed()).length, 1);
+  });
+
+  it('returns every failure once, although more tasks fail while a client reads', async () => {
+    const runs = await engine.runs(tenant, [{ id: 'a' }], 9);
+    const tasks = await engine.claim(worker);
+    assert.equal(tasks.length, 9);
+    for (const task of tasks.slice(0, 7)) await engine.fail(worker, task);
+    // The same time to the microsecond, so that only the ID tells them apart.
+    await engine.api.database.admin(
+      `UPDATE relay.task_runs SET finished_at = '2026-01-01T00:00:00.123456Z'
+       WHERE run_id = ANY ($1) AND state = 'FAILED'`,
+      [runs],
+    );
+    const seen: string[] = [];
+    let cursor: string | null = '';
+    for (let pages = 0; cursor !== null; pages += 1) {
+      assert.ok(pages < 10);
+      const next: string = cursor === '' ? '' : `&cursor=${cursor}`;
+      const page: FailedPage = await read(`/failed-tasks?limit=3${next}`);
+      seen.push(...page.items.map(({ id }) => id));
+      cursor = page.nextCursor;
+      const late = tasks[7 + pages];
+      if (late !== undefined) await engine.fail(worker, late);
+    }
+    const expected = tasks.slice(0, 7).map(({ taskId }) => taskId);
+    assert.deepEqual(seen.sort(), expected.sort());
+    assert.equal((await failed()).length, 9);
+    for (const query of ['limit=0', 'limit=101', 'cursor=nonsense', 'state=READY']) {
+      const refused = await tenant.owner.call('GET', `${base}/failed-tasks?${query}`);
+      assert.ok([400, 422].includes(refused.status), query);
+    }
+  });
+
+  it('shows nothing of another tenant', async () => {
+    await startRun([{ id: 'a' }]);
+    await engine.fail(worker, await claimOne());
+    assert.equal((await failed()).length, 1);
+    const stranger = await engine.tenant();
+    const own = await stranger.owner.call('GET', `/tenants/${stranger.id}/failed-tasks`);
+    assert.deepEqual(own.body, { items: [], nextCursor: null });
+    const foreign = await stranger.owner.call('GET', `${base}/failed-tasks`);
+    assertProblem(foreign, 404, 'NOT_FOUND');
+  });
+});
+
 describe('the list of runs', () => {
   it('returns every run once, although new ones start while a client reads', async () => {
     const expected = await engine.runs(tenant, [{ id: 'a' }], 7);
@@ -193,7 +297,7 @@ describe('access', () => {
     const viewer = await api.member(tenant.owner, tenant.id, `v-${worker.slice(0, 8)}`, 'viewer');
     const reader = await api.tokenFor(tenant.owner, tenant.id, ['run:read']);
     const other = await api.tokenFor(tenant.owner, tenant.id, ['workflow:read', 'run:write']);
-    for (const path of ['/runs', ...paths(run, task)]) {
+    for (const path of ['/runs', '/failed-tasks', ...paths(run, task)]) {
       assert.equal((await viewer.call('GET', `${base}${path}`)).status, 200, path);
       const url = `/api/v1${base}${path}`;
       const as = (secret: string) => api.send('GET', url, { authorization: `Bearer ${secret}` });
