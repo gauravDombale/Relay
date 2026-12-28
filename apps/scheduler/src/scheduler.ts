@@ -14,7 +14,7 @@ export interface SchedulerOptions {
   readonly queue: RecoveryQueue;
   readonly schedules: ScheduleQueue;
   readonly logger: Logger;
-  /** Pause between looking for expired leases, due retries and due schedules. */
+  /** Pause between looking for overdue runs, expired leases, due retries and due schedules. */
   readonly sweepMs: number;
   /** Pause between checking all counters. */
   readonly reconcileMs: number;
@@ -50,6 +50,7 @@ export class Scheduler {
   readonly #stopping = new AbortController();
   readonly #passSeconds: (seconds: number, labels: Labels) => void;
   readonly #countRecovered: (labels: Labels) => void;
+  readonly #countTimeout: (labels: Labels) => void;
   readonly #countReleased: (labels: Labels, by: number) => void;
   readonly #countInconsistency: (labels: Labels) => void;
   readonly #countFiring: (labels: Labels) => void;
@@ -68,6 +69,10 @@ export class Scheduler {
       'relay_scheduler_recovered_attempts_total',
       'Attempts ended because their lease expired',
       ['code'],
+    );
+    this.#countTimeout = metrics.counter(
+      'relay_scheduler_run_timeouts_total',
+      'Runs cancelled because they passed their deadline',
     );
     this.#countReleased = metrics.counter(
       'relay_scheduler_released_retries_total',
@@ -122,12 +127,42 @@ export class Scheduler {
     }
   }
 
-  /** One look for expired leases, then for due retries. A failure in one does not stop the other. */
+  /**
+   * One look for overdue runs, for expired leases and for due retries. Overdue runs come first, so
+   * that none of their tasks is tried again. A failure in one part does not stop the others.
+   */
   async sweep(): Promise<void> {
-    try {
-      await this.#recoverLeases();
-    } finally {
-      await this.#promoteRetries();
+    const failures: unknown[] = [];
+    const parts = [
+      () => this.#expireRuns(),
+      () => this.#recoverLeases(),
+      () => this.#promoteRetries(),
+    ];
+    for (const part of parts) {
+      try {
+        await part();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    // The cause, because that is what the log shows of an error.
+    if (failures.length > 0) throw new Error('The sweep is not complete', { cause: failures });
+  }
+
+  async #expireRuns(): Promise<void> {
+    const { queue, logger } = this.#options;
+    const busyTenants = new Set<string>();
+    for (const run of await queue.overdueRuns(batch)) {
+      if (this.#stopping.signal.aborted) return;
+      if (busyTenants.has(run.tenantId)) continue;
+      try {
+        if (!(await queue.expireRun(run))) continue;
+        this.#countTimeout({});
+        logger.warn({ ...run }, 'run cancelled because it passed its deadline');
+      } catch (error) {
+        if (isTemporary(error)) busyTenants.add(run.tenantId);
+        logger.error({ err: error, ...run }, 'cannot cancel an overdue run');
+      }
     }
   }
 

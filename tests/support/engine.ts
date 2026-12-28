@@ -180,7 +180,7 @@ export class TestEngine {
     nodes: readonly TestNode[],
     count = 1,
     input: object = {},
-    settings: { readonly maxActiveTasks?: number } = {},
+    settings: { readonly maxActiveTasks?: number; readonly runTimeoutMs?: number } = {},
   ): Promise<string[]> {
     const base = `/tenants/${tenant.id}/workflows`;
     const definition = {

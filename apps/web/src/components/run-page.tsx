@@ -88,7 +88,11 @@ function RunDetails(props: { readonly tenantId: string; readonly view: RunView }
         {run.cancelReason !== null && (
           <div>
             <dt>Reason for the cancel</dt>
-            <dd>{run.cancelReason}</dd>
+            <dd>
+              {run.cancelReason === 'RUN_TIMEOUT'
+                ? 'The run passed its time limit'
+                : run.cancelReason}
+            </dd>
           </div>
         )}
       </dl>

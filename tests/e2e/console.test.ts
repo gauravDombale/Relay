@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, type Browser, type Page } from '@playwright/test';
+import { createRecoveryQueue } from '@relay/persistence';
 import { field } from '../support/api.ts';
 import { TestEngine, waitFor, type TestNode, type TestTenant } from '../support/engine.ts';
 import {
@@ -225,6 +226,20 @@ describe('the console', () => {
     assert.ok(task);
     await engine.succeed(worker, task);
     await visible(lane).toContainText('Waiting for a worker');
+  });
+
+  it('says when a run ended because of its time limit', async () => {
+    const tenant = await engine.tenant();
+    const [run] = await engine.runs(tenant, [{ id: 'a' }], 1, {}, { runTimeoutMs: 1_000 });
+    assert.ok(run);
+    const queue = createRecoveryQueue(engine.schedulerPool);
+    const { page } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    await waitFor('the timeout', async () =>
+      (await queue.expireRun({ tenantId: tenant.id, runId: run })) ? true : undefined,
+    );
+    await visible(page.locator('main')).toContainText('The run passed its time limit');
   });
 
   it('shows what a rerun kept, and leads to the earlier run', async () => {

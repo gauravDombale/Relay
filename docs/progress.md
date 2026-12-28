@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.7 are done.
+**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.8 are done.
 
 ## Phase 0 checklist
 
@@ -272,6 +272,21 @@ Checks: 122 unit, 8 contract, 416 integration and 12 browser tests; all pass, no
 
 **Limits:** a schedule starts up to about 2 s late, because the scheduler looks every 2 s. How many schedules can fire at the same minute was not measured. A schedule for every few minutes pauses while a local hour repeats in autumn; `UTC` avoids that. A scheduled run belongs to the system, so it goes on after its creator leaves the tenant. API tokens cannot manage schedules. The console cannot show or change them until slice 5.4. The list of firings grows until retention arrives in Phase 6. Inputs of schedules do not count toward the storage limit, but a tenant can have only 100 schedules.
 
+### Slice 4.8, 2026-12-28
+
+- **Run timeout:** the scheduler cancels every run that passes its deadline, with the reason `RUN_TIMEOUT` and an audit entry of the system. Workflows could already set `runTimeoutMs`, but nothing enforced it. The default is 24 hours.
+- It uses the cancel path, so nothing further starts, running tasks are asked to stop, and a rerun can continue the run.
+- F21 passes: four schedulers that all saw the same 15 overdue runs cancelled each once. If the last result comes first, the run succeeds; if the timeout comes first, the result is discarded. A lost worker's task is not tried again.
+- People can no longer write `RUN_TIMEOUT` as their own reason for a cancel. The console explains the reason in words.
+- 10 of 10 deliberate mistakes were caught.
+- The previous version passes 146 of its own integration tests on the new schema.
+
+Checks: 122 unit, 8 contract, 431 integration and 13 browser tests; all pass, none skipped.
+
+**When upgrading:** open runs that are already past their deadline are cancelled by the first sweeps, up to 100 for each pass of 2 s. This includes paused runs.
+
+**Limits:** a timeout comes up to about 2 s late, and a worker notices it at its next heartbeat, so after up to about 10 s more. Effects that already happened are not undone. The deadline of a run that has started cannot be extended.
+
 ### Decision
 
 The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
@@ -315,4 +330,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.8, the run timeout, after the owner's go-ahead.
+Slice 4.9, the list of failed tasks, after the owner's go-ahead. It is the last slice of Phase 4; the Phase 4 gate follows.

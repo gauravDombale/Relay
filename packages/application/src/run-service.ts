@@ -51,6 +51,9 @@ export interface Rerun {
   readonly idempotencyKey: string;
 }
 
+/** The database gives this reason to a run that passed its deadline. */
+const timeoutReason = 'RUN_TIMEOUT';
+
 const refuseInput = (problems: readonly Problem[]): ApplicationError =>
   new ApplicationError('INVALID_INPUT', 'The run input is not valid', problems);
 
@@ -203,7 +206,13 @@ export class RunService {
    * Starts no further tasks and asks running ones to stop. The run ends when they have ended.
    * Effects that already happened outside are not undone.
    */
-  cancel(context: RequestContext, runId: string, reason?: string): Promise<ControlledRun> {
+  async cancel(context: RequestContext, runId: string, reason?: string): Promise<ControlledRun> {
+    if (reason === timeoutReason) {
+      const message = 'is reserved for runs that pass their deadline';
+      throw new ApplicationError('INVALID_INPUT', 'The reason is not valid', [
+        { code: 'INVALID_VALUE', path: 'reason', message },
+      ]);
+    }
     return this.#control(context, runId, 'cancel', reason);
   }
 

@@ -2219,7 +2219,7 @@ export interface paths {
                             cancelReason: string | null;
                             /** @description UTC time in ISO 8601 with microseconds */
                             createdAt: string;
-                            /** @description UTC time in ISO 8601 with microseconds */
+                            /** @description UTC time at which Relay cancels the run if it is still open */
                             deadlineAt: string;
                             startedAt: string | null;
                             finishedAt: string | null;
@@ -2334,7 +2334,7 @@ export interface paths {
                                 cancelReason: string | null;
                                 /** @description UTC time in ISO 8601 with microseconds */
                                 createdAt: string;
-                                /** @description UTC time in ISO 8601 with microseconds */
+                                /** @description UTC time at which Relay cancels the run if it is still open */
                                 deadlineAt: string;
                                 startedAt: string | null;
                                 finishedAt: string | null;

@@ -26,7 +26,7 @@ Status: **Approved 2026-12-27.** Items marked **added** were agreed on 2026-12-2
 
 **Hash:** SHA-256 of the RFC 8785 canonical JSON. The snapshot also stores each handler's effect class.
 
-`runTimeoutMs` is **added**. On expiry the scheduler cancels the run with the reason `RUN_TIMEOUT`, reusing the cancel path instead of adding a state. Paused time counts.
+`runTimeoutMs` is **added**: 1 second to 7 days, 24 hours by default. It counts from the moment the run is accepted, including time in the queue and time while paused. On expiry the scheduler cancels the run with the reason `RUN_TIMEOUT`, reusing the cancel path instead of adding a state. A person cannot give that reason, so it always means a timeout. Each run keeps the deadline it started with. A rerun gets the full time again.
 
 `maxActiveTasks` is **added**: 1 to 100, optional. It limits how many tasks of one run run at the same time. Without it, only the tenant's limits apply.
 
@@ -168,8 +168,8 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
 | `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
-| `settle_expired`, `promote_retries`, later `expire_runs` | scheduler | one tenant: tenant, runs by id, tasks by id |
-| `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
+| `settle_expired`, `promote_retries`, `expire_run`, which calls `cancel_run` | scheduler | one tenant: tenant, runs by id, tasks by id |
+| `overdue_runs`, `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
 | `fire_schedule`, `retry_firing` | scheduler | schedule, tenant, new rows |
 | `due_schedules`, `schedules_with_backlog` | scheduler | none; read only |
 
@@ -369,7 +369,9 @@ The sweep and retry promotion each run every 2 s, backoff after a lost lease is 
 
 The sweep also enforces attempt timeouts. A lease never extends past the attempt deadline, so a timed-out attempt always has an expired lease. It is recorded as `TIMEOUT` when the lease ran up to the deadline and `LEASE_EXPIRED` otherwise. Both values are stored, so a late sweep gives the same answer.
 
-The sweep has two steps. The scheduler reads a list of expired leases without locks, at most 100 and at most 20 per tenant. `domain` decides between retry, failure and review. Then one call per task checks the fence and the lease again under the locks and applies the decision. If a tenant is locked, the pass skips the rest of its tasks and continues with other tenants.
+A sweep first cancels runs that have passed their deadline, then recovers expired leases, then releases due retries. In this order, a task of an overdue run is never tried again. A failure in one part does not stop the others. Overdue runs are listed without locks, at most 100 and at most 20 per tenant; `expire_run` checks each again under the tenant's lock.
+
+Recovering a lease has two steps. The scheduler reads a list of expired leases without locks, at most 100 and at most 20 per tenant. `domain` decides between retry, failure and review. Then one call per task checks the fence and the lease again under the locks and applies the decision. If a tenant is locked, the pass skips the rest of its tasks and continues with other tenants.
 
 A worker sends its next heartbeat after the normal interval or half of the remaining lease, whichever is shorter. So a slow claim or two failed heartbeats in a row do not lose a healthy task.
 

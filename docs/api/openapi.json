@@ -4193,7 +4193,8 @@
                     "cancelReason": {
                       "anyOf": [
                         {
-                          "type": "string"
+                          "type": "string",
+                          "description": "RUN_TIMEOUT if the run passed its deadline"
                         },
                         {
                           "type": "null"
@@ -4206,7 +4207,7 @@
                     },
                     "deadlineAt": {
                       "type": "string",
-                      "description": "UTC time in ISO 8601 with microseconds"
+                      "description": "UTC time at which Relay cancels the run if it is still open"
                     },
                     "startedAt": {
                       "anyOf": [
@@ -4474,7 +4475,8 @@
                           "cancelReason": {
                             "anyOf": [
                               {
-                                "type": "string"
+                                "type": "string",
+                                "description": "RUN_TIMEOUT if the run passed its deadline"
                               },
                               {
                                 "type": "null"
@@ -4487,7 +4489,7 @@
                           },
                           "deadlineAt": {
                             "type": "string",
-                            "description": "UTC time in ISO 8601 with microseconds"
+                            "description": "UTC time at which Relay cancels the run if it is still open"
                           },
                           "startedAt": {
                             "anyOf": [

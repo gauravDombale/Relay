@@ -1,4 +1,4 @@
-import type { ExpiredLease, Inconsistency, RecoveryQueue } from '@relay/application';
+import type { ExpiredLease, Inconsistency, OverdueRun, RecoveryQueue } from '@relay/application';
 import { translated } from './errors.ts';
 import type { Pool } from './pool.ts';
 import { retryConflicts } from './retry.ts';
@@ -36,6 +36,26 @@ export function createRecoveryQueue(pool: Pool): RecoveryQueue {
         ),
       );
       return result.rows[0]?.settled === true;
+    },
+    overdueRuns: async (limit) => {
+      const result = await translated(
+        pool.query<OverdueRun>(
+          'SELECT tenant_id AS "tenantId", run_id AS "runId" FROM relay.overdue_runs($1)',
+          [limit],
+        ),
+      );
+      return result.rows;
+    },
+    expireRun: async ({ tenantId, runId }) => {
+      const result = await translated(
+        retryConflicts(() =>
+          pool.query<{ status: string | null }>('SELECT relay.expire_run($1, $2) AS status', [
+            tenantId,
+            runId,
+          ]),
+        ),
+      );
+      return typeof result.rows[0]?.status === 'string';
     },
     tenantsWithDueRetries: async (limit) => {
       const result = await translated(

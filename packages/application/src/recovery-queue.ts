@@ -17,6 +17,11 @@ export interface ExpiredLease {
 
 export type Recovery = Exclude<Completion, { readonly next: 'SUCCEEDED' }>;
 
+export interface OverdueRun {
+  readonly tenantId: string;
+  readonly runId: string;
+}
+
 export interface Inconsistency {
   readonly problem:
     | 'RUN_COUNTERS'
@@ -32,6 +37,10 @@ export interface RecoveryQueue {
   expiredLeases(limit: number): Promise<readonly ExpiredLease[]>;
   /** False means that the attempt was no longer expired, and that nothing was changed. */
   settleExpired(lease: ExpiredLease, recovery: Recovery): Promise<boolean>;
+  /** Open runs that have passed their deadline. */
+  overdueRuns(limit: number): Promise<readonly OverdueRun[]>;
+  /** Cancels the run. False means that it had already ended or was being cancelled. */
+  expireRun(run: OverdueRun): Promise<boolean>;
   tenantsWithDueRetries(limit: number): Promise<readonly string[]>;
   /** Returns how many tasks became ready. */
   promoteRetries(tenantId: string, limit: number): Promise<number>;

@@ -288,9 +288,14 @@ const runFields = {
   succeeded: Type.Integer(),
   failed: Type.Integer(),
   unfinished: Type.Integer(),
-  cancelReason: Nullable(Type.String()),
+  cancelReason: Nullable(
+    Type.String({ description: 'RUN_TIMEOUT if the run passed its deadline' }),
+  ),
   createdAt: Timestamp,
-  deadlineAt: Timestamp,
+  deadlineAt: Type.Unsafe<string>({
+    ...Timestamp,
+    description: 'UTC time at which Relay cancels the run if it is still open',
+  }),
   startedAt: Nullable(Timestamp),
   finishedAt: Nullable(Timestamp),
   rerunOf: Nullable(
