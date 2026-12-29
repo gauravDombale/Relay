@@ -197,6 +197,31 @@ export const WorkflowVersion = Type.Object(
   strict,
 );
 
+export const VersionPage = page(
+  Type.Object(
+    { version: Type.Integer(), contentHash: Type.String(), publishedAt: Timestamp },
+    strict,
+  ),
+);
+export const TaskTypeList = Type.Object(
+  {
+    items: Type.Array(
+      Type.Object(
+        {
+          type: Type.String(),
+          version: Type.Integer(),
+          effectClass: Type.String({ description: 'PURE, IDEMPOTENT or NON_IDEMPOTENT' }),
+          configSchema: Type.Record(Type.String(), Type.Unknown(), {
+            description: 'What `config` of such a task may contain. See ADR 0009',
+          }),
+        },
+        strict,
+      ),
+    ),
+  },
+  strict,
+);
+
 export const AuditEvent = Type.Object(
   {
     id: Uuid,

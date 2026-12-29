@@ -89,6 +89,8 @@ export interface WorkflowVersion {
   readonly definition: JsonObject;
 }
 
+export type VersionSummary = Pick<WorkflowVersion, 'version' | 'contentHash' | 'publishedAt'>;
+
 export interface AuditRecord {
   readonly id: string;
   readonly at: string;
@@ -117,6 +119,12 @@ export interface WorkflowStore {
   ): Promise<Draft | undefined>;
   latestVersion(workflowId: string): Promise<WorkflowVersion | undefined>;
   findVersion(workflowId: string, version: number): Promise<WorkflowVersion | undefined>;
+  /** Newest first, starting below `before`. Empty if the workflow does not exist. */
+  listVersions(
+    workflowId: string,
+    before: number | undefined,
+    limit: number,
+  ): Promise<readonly VersionSummary[]>;
   addVersion(
     workflowId: string,
     version: number,

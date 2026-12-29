@@ -224,12 +224,80 @@ describe('lists', () => {
   });
 });
 
+describe('the history of a workflow', () => {
+  const versionsOf = async (id: string, query = '') => {
+    const answer = await owner.call('GET', `${base}/${id}/versions${query}`);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    return answer.body as { items: Record<string, unknown>[]; nextCursor: string | null };
+  };
+
+  it('lists every version once, newest first, without the definitions', async () => {
+    const id = await create();
+    assert.deepEqual(await versionsOf(id), { items: [], nextCursor: null });
+    await publish(id, 1);
+    for (let revision = 1; revision < 5; revision += 1) {
+      await save(id, revision, graph(node(`a${revision}`)));
+      assert.equal((await publish(id, revision + 1)).status, 201);
+    }
+    await publish(await create(graph(node('other'))), 1);
+    const seen: Record<string, unknown>[] = [];
+    let query = '?limit=2';
+    for (let pages = 0; query !== ''; pages += 1) {
+      assert.ok(pages < 5, 'the cursor does not advance');
+      const { items, nextCursor } = await versionsOf(id, query);
+      seen.push(...items);
+      query = nextCursor === null ? '' : `?limit=2&cursor=${nextCursor}`;
+    }
+    assert.deepEqual(
+      seen.map(({ version }) => version),
+      [5, 4, 3, 2, 1],
+    );
+    const { body } = await owner.call('GET', `${base}/${id}/versions/5`);
+    const { contentHash, publishedAt } = body as Record<string, unknown>;
+    assert.deepEqual(seen[0], { version: 5, contentHash, publishedAt });
+  });
+
+  it('refuses a cursor that is not from this list', async () => {
+    const id = await create();
+    for (const cursor of ['0', '-1', '1e3', '9999999999', '1%20OR%201=1']) {
+      const answer = await owner.call('GET', `${base}/${id}/versions?cursor=${cursor}`);
+      assertProblem(answer, 422, 'INVALID_INPUT');
+    }
+  });
+
+  it('is not found for a workflow that does not exist', async () => {
+    const answer = await owner.call('GET', `${base}/${randomUUID()}/versions`);
+    assertProblem(answer, 404, 'NOT_FOUND');
+  });
+});
+
+describe('task types', () => {
+  it('are exactly those that a definition may use', async () => {
+    const answer = await owner.call('GET', `/tenants/${tenant}/task-types`);
+    const { items } = answer.body as { items: { type: string; version: number }[] };
+    assert.ok(items.length > 0);
+    const nodes = items.map(({ type, version }, index) => ({
+      id: `n${index}`,
+      type,
+      handlerVersion: version,
+    }));
+    const id = await create(graph(...nodes));
+    assert.equal((await owner.call('POST', `${base}/${id}/validate`)).status, 200);
+    assert.partialDeepStrictEqual(
+      items.find(({ type, version }) => type === 'demo.charge' && version === 2),
+      { effectClass: 'NON_IDEMPOTENT', configSchema: { type: 'object' } },
+    );
+  });
+});
+
 describe('access to workflows', () => {
   const reads = (id: string): [Method, string, object?][] => [
     ['GET', base],
     ['GET', `${base}/${id}`],
     ['GET', `${base}/${id}/draft`],
+    ['GET', `${base}/${id}/versions`],
     ['GET', `${base}/${id}/versions/1`],
+    ['GET', `/tenants/${tenant}/task-types`],
   ];
   const writes = (id: string): [Method, string, object?][] => [
     ['POST', base, { name: 'x' }],

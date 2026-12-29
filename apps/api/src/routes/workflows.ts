@@ -140,6 +140,41 @@ export function registerWorkflowRoutes(root: FastifyInstance, workflows: Workflo
   );
 
   app.get(
+    `${base}/:workflowId/versions`,
+    {
+      schema: {
+        ...documented('List the published versions, newest first'),
+        params: contract.WorkflowParams,
+        querystring: contract.PageQuery,
+        response: { 200: contract.VersionPage, ...problemResponses },
+      },
+    },
+    async (request) => {
+      const { params, query } = request;
+      const { limit } = readPage({ limit: query.limit });
+      const page = await workflows.listVersions(contextOf(request, params), params.workflowId, {
+        limit,
+        cursor: query.cursor,
+      });
+      return { ...page, items: [...page.items] };
+    },
+  );
+
+  app.get(
+    '/tenants/:tenantId/task-types',
+    {
+      schema: {
+        ...documented('List the task types that a definition may use'),
+        params: contract.TenantParams,
+        response: { 200: contract.TaskTypeList, ...problemResponses },
+      },
+    },
+    async (request) => ({
+      items: [...(await workflows.listTaskTypes(contextOf(request, request.params)))],
+    }),
+  );
+
+  app.get(
     `${base}/:workflowId/versions/:version`,
     {
       schema: {

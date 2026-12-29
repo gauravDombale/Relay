@@ -401,7 +401,9 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET, POST `/workflows`, GET `/workflows/:id` | viewer, editor | Cursor pages | R1 |
 | GET, PATCH `/workflows/:id/draft` | viewer, editor | `If-Match` required; 412 if stale | R1 |
 | POST `/workflows/:id/validate`, `/publish` | editor | 422 with node errors; publish needs `If-Match` and answers 200 if nothing changed | R1 |
+| GET `/workflows/:id/versions` | viewer | Cursor pages, newest first, without definitions | R2 |
 | GET `/workflows/:id/versions/:version` | viewer | | R1 |
+| GET `/task-types` | viewer | What a definition may use, with the schema of each `config` | R2 |
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
 | GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
 | GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |

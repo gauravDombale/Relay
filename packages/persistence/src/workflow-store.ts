@@ -1,6 +1,7 @@
 import type {
   AuditRecord,
   Draft,
+  VersionSummary,
   Workflow,
   WorkflowStore,
   WorkflowVersion,
@@ -86,6 +87,17 @@ export function createWorkflowStore(client: TransactionClient, tenantId: string)
         [tenantId, workflowId, version],
       );
       return result.rows[0];
+    },
+    listVersions: async (workflowId, before, limit) => {
+      const result = await client.query<VersionSummary>(
+        `SELECT version_no AS version, encode(content_hash, 'hex') AS "contentHash",
+           ${isoTime('published_at')} AS "publishedAt"
+         FROM relay.workflow_versions
+         WHERE tenant_id = $1 AND workflow_id = $2 AND ($3::integer IS NULL OR version_no < $3)
+         ORDER BY version_no DESC LIMIT $4`,
+        [tenantId, workflowId, before ?? null, limit],
+      );
+      return result.rows;
     },
     addVersion: async (workflowId, version, definition, hash) => {
       const result = await client.query<WorkflowVersion>(
