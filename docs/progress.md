@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, all slices are done. The gate waits for the owner.
+**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 is being planned.
 
 ## Phase 0 checklist
 
@@ -510,11 +510,25 @@ Three full browser runs failed before the last one passed, each because of a tes
 | Loading, errors, keyboard and mobile are checked | Pass; see slice 5.5 |
 | No pretend metrics | Every number on a page comes from the API |
 
-**Phase 5 gate: waits for the owner.**
+CI passed on commit `9549a43`, from a clean checkout: checks, integration, browser tests, the full stack and the supply-chain scans.
+
+Two older checks were repeated before the decision, because the code they cover had changed:
+
+- **Sign-in through a real Keycloak:** pass, with `npm run test:sign-in`. A one-off check in a real browser also opened a page while signed out, signed in at Keycloak, and landed on that page.
+- **Load check:** pass; no run was lost or repeated, and every counter agrees. With 1 tenant, the first run reached only 138 tasks/s. To find out why, three versions ran in turns at 50 runs/s for 15 s:
+
+| 1 tenant, tasks/s | First run | Second run |
+|---|---|---|
+| Slice 5.5 (`9549a43`) | 208 | 251 |
+| Slice 5.4 (`ba2a971`), before run search and worker reports | 240 | 152 |
+| Phase 4 (`ef32215`) | 222 | 237 |
+
+One version varies more than the versions differ, so there is no sign of a slowdown. Two runs each are too few to exclude a small one. With 50 tenants, the current version did 248 tasks/s.
+
+**Phase 5 gate: approved** by the owner on 2026-12-29.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. The Phase 5 gate: the owner approves it or asks for changes.
-2. Then Phase 6, hardening. It starts only with the owner's approval.
+1. Split Phase 6 into slices in the [backlog](backlog.md), then build the first one. The owner approved the start on 2026-12-29.
