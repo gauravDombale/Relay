@@ -21,6 +21,15 @@ export function useSession(): Me {
 const loadMe = async (_: Me | undefined, signal: AbortSignal): Promise<Me> =>
   (await answer(api.GET('/api/v1/me', { signal }))).data;
 const once = () => true;
+const sections = [
+  { path: 'runs', label: 'Runs' },
+  { path: 'workflows', label: 'Workflows' },
+  { path: 'failed-tasks', label: 'Failed tasks' },
+];
+
+/** The person's role in a workspace, or undefined if they are not a member. */
+export const useRole = (tenantId: string): string | undefined =>
+  useSession().tenants.find(({ id }) => id === tenantId)?.role;
 
 /** The frame of every page behind sign-in. Without a session, it leads to the sign-in page. */
 export function SignedIn({ children }: { readonly children: ReactNode }) {
@@ -33,7 +42,22 @@ export function SignedIn({ children }: { readonly children: ReactNode }) {
         <Link href="/" className="brand">
           Relay
         </Link>
-        {tenant && <Link href={`/t/${tenant.id}/runs`}>{tenant.name}</Link>}
+        {tenant && (
+          <>
+            <span className="workspace">{tenant.name}</span>
+            <nav aria-label="Workspace">
+              {sections.map(({ path, label }) => {
+                const href = `/t/${tenant.id}/${path}`;
+                const current = pathname === href ? 'page' : pathname.startsWith(`${href}/`);
+                return (
+                  <Link key={path} href={href} aria-current={current}>
+                    {label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </>
+        )}
         <span className="space" />
         {me && <span className="muted">{me.user?.displayName ?? me.user?.email}</span>}
         {me && <SignOut csrfToken={me.csrfToken} />}

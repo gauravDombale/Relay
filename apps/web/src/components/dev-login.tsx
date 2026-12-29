@@ -22,6 +22,7 @@ export function DevLogin() {
   };
   return (
     <form
+      className="dev-login"
       onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
         event.preventDefault();
         const name = new FormData(event.currentTarget).get('name');

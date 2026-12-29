@@ -29,9 +29,6 @@ export function RunList(props: { readonly tenantId: string; readonly cursor: str
   return (
     <>
       <h1>Runs</h1>
-      <nav className="pages" aria-label="Workspace">
-        <Link href={`/t/${tenantId}/failed-tasks`}>Failed tasks</Link>
-      </nav>
       <Notice error={error} stale={page !== undefined} />
       {page === undefined && error === undefined && <p className="muted">Loading</p>}
       {page?.items.length === 0 && <p>No runs here.</p>}

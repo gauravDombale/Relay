@@ -290,7 +290,11 @@ describe('the console', () => {
     const { page } = await open();
     await signIn(page, displayName);
     await visible(page.getByText('You are not a member of any workspace yet')).toBeVisible();
-    for (const path of ['runs', `runs/${run}`]) {
+    const flows = await tenant.owner.call('GET', `/tenants/${tenant.id}/workflows`);
+    const [flow] = (flows.body as { items: { id: string }[] }).items;
+    assert.ok(flow);
+    const pages = ['', '/edit', '/start'].map((page) => `workflows/${flow.id}${page}`);
+    for (const path of ['runs', `runs/${run}`, 'failed-tasks', 'workflows', ...pages]) {
       const answers: number[] = [];
       page.on('response', (response) => {
         if (response.url().includes('/tenants/')) answers.push(response.status());
@@ -442,6 +446,319 @@ describe('the console', () => {
     await visible(rows.last()).toContainText(runs[0]?.slice(-8) ?? '');
     await page.getByRole('link', { name: 'Newest runs' }).click();
     await visible(rows).toHaveCount(25);
+  });
+});
+
+describe('workflows in the console', () => {
+  const nodes = (...ids: string[]) =>
+    ids.map((id) => ({ id, type: 'demo.extract', handlerVersion: 1 }));
+  async function editorOf(tenant: TestTenant): Promise<string> {
+    const name = `e-${randomUUID().slice(0, 8)}`;
+    await engine.api.member(tenant.owner, tenant.id, name, 'editor');
+    return name;
+  }
+  /** Creates a workflow through the API and returns its address in the API and in the console. */
+  async function workflowOf(tenant: TestTenant, definition: object, publish = true) {
+    const base = `/tenants/${tenant.id}/workflows`;
+    const created = await tenant.owner.call('POST', base, { name: 'Flow', definition });
+    const path = `${base}/${field(created.body, 'id')}`;
+    if (publish) {
+      const match = { 'if-match': '"1"' };
+      const published = await tenant.owner.call('POST', `${path}/publish`, undefined, match);
+      assert.equal(published.status, 201, JSON.stringify(published.body));
+    }
+    return { path, url: `${origin}${path.replace('/tenants/', '/t/')}` };
+  }
+  const draftOf = async (tenant: TestTenant, path: string) =>
+    (await tenant.owner.call('GET', `${path}/draft`)).body as {
+      revision: number;
+      definition: Record<string, unknown>;
+    };
+  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+  it('leads from an empty workflow to a finished run', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const { page, problems } = await open();
+    await signIn(page, await editorOf(tenant));
+    await page.getByRole('link', { name: 'Acme' }).click();
+    await page.getByRole('link', { name: 'Workflows' }).click();
+    await page.getByLabel('New workflow').fill('Invoices');
+    await button(page, 'Create').click();
+    await visible(page.getByRole('heading', { name: 'Invoices draft' })).toBeVisible();
+
+    // Two branches that meet again.
+    const type = page.getByLabel('New task');
+    await type.selectOption({ label: 'demo.fetch v1' });
+    await button(page, 'Add').click();
+    await type.selectOption({ label: 'demo.extract v1' });
+    await button(page, 'Add after fetch').click();
+    await page.locator('[data-task="fetch"] button').click();
+    await type.selectOption({ label: 'demo.classify v1' });
+    await button(page, 'Add after fetch').click();
+    await page.getByLabel('durationMs').fill('50');
+    await type.selectOption({ label: 'demo.notify v1' });
+    await button(page, 'Add after classify').click();
+    await page.getByRole('checkbox', { name: 'extract' }).check();
+
+    // A new name also reaches the tasks that come after it.
+    await page.locator('[data-task="fetch"] button').click();
+    await visible(page.getByRole('checkbox', { name: /^notify/ })).toBeDisabled();
+    const name = page.getByLabel('Name', { exact: true });
+    await name.fill('notify');
+    await visible(page.getByText('Another task already has this name')).toBeVisible();
+    await name.fill('download');
+    await name.press('Enter');
+    await visible(page.locator('[data-task="extract"]')).toContainText('after download');
+    await page.getByLabel('Input that a run needs').fill(
+      JSON.stringify({
+        type: 'object',
+        required: ['url'],
+        properties: { url: { type: 'string', title: 'Address' }, depth: { type: 'integer' } },
+      }),
+    );
+    await page.locator('[data-task="notify"] button').click();
+    await capture(page, 'editor-light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capture(page, 'editor-dark');
+    await page.setViewportSize({ width: 390, height: 800 });
+    await capture(page, 'editor-narrow');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await button(page, 'Publish').click();
+    await visible(page.getByText('This is version 1 now')).toBeVisible();
+
+    await page.getByRole('link', { name: 'Start a run' }).click();
+    await page.getByLabel('Address (required)').fill('https://example.test/');
+    await page.getByLabel('depth').fill('2');
+    await capture(page, 'start-light');
+    await button(page, 'Start').click();
+    await page.waitForURL(/\/runs\/[0-9a-f-]{36}$/);
+    const run = page.url().slice(-36);
+    const stored = await tenant.owner.call('GET', `/tenants/${tenant.id}/runs/${run}`);
+    assert.deepEqual((stored.body as { input: unknown }).input, {
+      url: 'https://example.test/',
+      depth: 2,
+    });
+    const box = (id: string) => page.locator(`[data-task="${id}"]`);
+    await visible(box('download')).toContainText('Waiting for a worker');
+    await visible(box('notify')).toContainText('Waiting for other tasks');
+    await launchWorker('worker');
+    for (const id of ['download', 'extract', 'classify', 'notify']) {
+      await expect(box(id)).toContainText('Succeeded', { timeout: 20_000 });
+    }
+    await capture(page, 'run-graph-light');
+    await page.getByRole('link', { name: 'Show this version' }).click();
+    await page.waitForURL(/\/workflows\/[0-9a-f-]{36}\?version=1$/);
+    await visible(page.getByRole('heading', { name: 'Invoices v1' })).toBeVisible();
+    await visible(page.getByRole('row', { name: /^notify/ })).toContainText('extract');
+    await visible(page.getByText('v1, shown above')).toBeVisible();
+    await capture(page, 'workflow-light');
+    assert.deepEqual(problems, []);
+  });
+
+  it('never replaces the work of another editor without a choice', async () => {
+    const tenant = await engine.tenant();
+    const { path, url } = await workflowOf(tenant, { schemaVersion: 1, nodes: nodes('a') }, false);
+    const theirs = async (revision: number, id: string) => {
+      const match = { 'if-match': `"${revision}"` };
+      const definition = { schemaVersion: 1, nodes: nodes(id) };
+      const saved = await tenant.owner.call('PATCH', `${path}/draft`, { definition }, match);
+      assert.equal(saved.status, 200);
+    };
+    const { page } = await open();
+    await signIn(page, await editorOf(tenant));
+    await page.goto(`${url}/edit`);
+    const limit = page.getByLabel('Time limit of a run');
+    await limit.fill('5000');
+    await theirs(1, 'theirs');
+    for (const action of ['Save', 'Check', 'Publish']) {
+      await button(page, action).click();
+      await visible(page.getByText('Someone else saved this draft first')).toBeVisible();
+    }
+    assert.partialDeepStrictEqual(await draftOf(tenant, path), {
+      revision: 2,
+      definition: { nodes: [{ id: 'theirs' }] },
+    });
+    await visible(limit).toHaveValue('5000');
+
+    // The choice is about the draft that the person was told about, not about any later one.
+    await theirs(2, 'later');
+    await button(page, 'Keep mine, replace theirs').click();
+    await visible(button(page, 'Keep mine, replace theirs')).toBeEnabled();
+    assert.equal((await draftOf(tenant, path)).revision, 3);
+    await button(page, 'Keep mine, replace theirs').click();
+    await visible(page.getByText('Saved.', { exact: true })).toBeVisible();
+    assert.partialDeepStrictEqual(await draftOf(tenant, path), {
+      revision: 4,
+      definition: { runTimeoutMs: 5_000, nodes: [{ id: 'a' }] },
+    });
+
+    await limit.fill('6000');
+    await theirs(4, 'last');
+    await button(page, 'Save').click();
+    await button(page, 'Show theirs, drop mine').click();
+    await visible(page.locator('[data-task="last"]')).toBeVisible();
+    await visible(limit).toHaveValue('');
+    assert.equal((await draftOf(tenant, path)).revision, 5);
+  });
+
+  it('knows its own save when only the answer was lost', async () => {
+    const tenant = await engine.tenant();
+    const { path, url } = await workflowOf(tenant, { schemaVersion: 1, nodes: nodes('a') }, false);
+    const { page } = await open();
+    await signIn(page, await editorOf(tenant));
+    await page.goto(`${url}/edit`);
+    await page.getByLabel('Time limit of a run').fill('5000');
+    await page.route(
+      '**/draft',
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await button(page, 'Save').click();
+    await visible(page.getByText('Relay did not answer')).toBeVisible();
+    await button(page, 'Save').click();
+    await visible(page.getByText('Saved.', { exact: true })).toBeVisible();
+    assert.equal((await draftOf(tenant, path)).revision, 2);
+  });
+
+  it('keeps what it does not know, and leads from a problem to its task', async () => {
+    const tenant = await engine.tenant();
+    const [a, b] = nodes('a', 'b');
+    const definition = { schemaVersion: 1, future: { x: 1 }, nodes: [a, { ...b, note: 'n' }] };
+    const { path, url } = await workflowOf(tenant, definition, false);
+    const { page, problems } = await open();
+    page.on('dialog', (dialog) => void dialog.dismiss());
+    await signIn(page, await editorOf(tenant));
+    await page.goto(`${url}/edit`);
+    await page.locator('[data-task="b"] button').click();
+    await page.getByLabel('Attempts', { exact: true }).fill('9');
+    await button(page, 'Check').click();
+    const list = page.getByRole('list', { name: 'Problems' });
+    await visible(list).toContainText('future');
+    assert.deepEqual((await draftOf(tenant, path)).definition, {
+      ...definition,
+      nodes: [a, { ...b, note: 'n', retry: { maxAttempts: 9 } }],
+    });
+    await page.locator('[data-task="a"] button').click();
+    await list.getByRole('button', { name: 'b.retry.maxAttempts' }).click();
+    await visible(page.getByRole('heading', { name: 'Task b' })).toBeVisible();
+    await capture(page, 'problems-light');
+
+    // Half-written JSON is not saved and not lost, also while another task is open.
+    const input = page.getByLabel('Input (JSON)');
+    await input.fill('{"half": ');
+    await visible(button(page, 'Publish')).toBeDisabled();
+    await page.locator('[data-task="a"] button').click();
+    await visible(input).toHaveValue('');
+    await visible(page.getByText('b.input: this is not valid JSON yet')).toBeVisible();
+    await button(page, 'Remove this task').click();
+    await visible(page.getByText('b.input: this is not valid JSON yet')).toBeVisible();
+    await page.locator('[data-task="b"] button').click();
+    await visible(input).toHaveValue('{"half": ');
+
+    // Leaving asks first, and this person stays.
+    await page.getByRole('link', { name: 'Published versions' }).click();
+    await visible(input).toHaveValue('{"half": ');
+    await input.fill('{"half": 1}');
+    await button(page, 'Save').click();
+    await visible(page.getByText('Saved.', { exact: true })).toBeVisible();
+    assert.partialDeepStrictEqual((await draftOf(tenant, path)).definition, {
+      nodes: [{ id: 'b', note: 'n', input: { half: 1 } }],
+    });
+    await page.getByRole('link', { name: 'Published versions' }).click();
+    await visible(page.getByText('not published yet')).toBeVisible();
+    assert.deepEqual(problems, []);
+  });
+
+  it('shows a draft of an unknown shape as JSON only', async () => {
+    const tenant = await engine.tenant();
+    const { path, url } = await workflowOf(tenant, { nodes: 'later' }, false);
+    const { page } = await open();
+    await signIn(page, await editorOf(tenant));
+    await page.goto(`${url}/edit`);
+    await visible(page.getByText('Only the JSON view')).toBeVisible();
+    await visible(button(page, 'Edit in the form')).toBeDisabled();
+    const text = page.getByLabel('Definition');
+    await text.fill(JSON.stringify({ schemaVersion: 1, nodes: nodes('a') }));
+    await button(page, 'Check').click();
+    await visible(page.getByText('No problems found')).toBeVisible();
+    assert.equal((await draftOf(tenant, path)).revision, 2);
+  });
+
+  it('starts one run, also when the first answer was lost', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const { url } = await workflowOf(tenant, {
+      schemaVersion: 1,
+      inputSchema: { type: 'object', properties: { size: { type: 'integer', maximum: 5 } } },
+      nodes: nodes('a'),
+    });
+    const { page } = await open();
+    await signIn(page, await editorOf(tenant));
+    await page.goto(`${url}/start`);
+    await button(page, 'Write the input as JSON').click();
+    const json = page.getByLabel('Input (JSON)');
+    await json.fill('{"size": 9}');
+    await button(page, 'Start').click();
+    await visible(page.getByRole('list', { name: 'Problems' })).toContainText('size');
+    await json.fill('{"size": 5}');
+    await page.route(
+      '**/runs',
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await button(page, 'Start').click();
+    await visible(page.getByText('Relay did not confirm the start')).toBeVisible();
+    await button(page, 'Start').click();
+    await page.waitForURL(/\/runs\/[0-9a-f-]{36}$/);
+    const runs = await tenant.owner.call('GET', `/tenants/${tenant.id}/runs`);
+    assert.equal((runs.body as { items: unknown[] }).items.length, 1);
+  });
+
+  it('shows earlier versions, and gives a viewer nothing to change', async () => {
+    const tenant = await engine.tenant();
+    const { path, url } = await workflowOf(tenant, { schemaVersion: 1, nodes: nodes('old') });
+    for (let revision = 1; revision <= 10; revision += 1) {
+      const definition = { schemaVersion: 1, nodes: nodes('old', `new-${revision}`) };
+      const match = (value: number) => ({ 'if-match': `"${value}"` });
+      await tenant.owner.call('PATCH', `${path}/draft`, { definition }, match(revision));
+      const answer = await tenant.owner.call(
+        'POST',
+        `${path}/publish`,
+        undefined,
+        match(revision + 1),
+      );
+      assert.equal(answer.status, 201);
+    }
+    const { page, problems } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/workflows`);
+    await visible(page.getByRole('row', { name: /Flow/ })).toContainText('v11');
+    assert.equal(await button(page, 'Create').count(), 0);
+    await page.getByRole('link', { name: 'Flow', exact: true }).click();
+    await visible(page.locator('[data-task="new-10"]')).toBeVisible();
+    await page.getByRole('link', { name: 'Older versions' }).click();
+    await page.getByRole('link', { name: 'v1', exact: true }).click();
+    await visible(page.getByRole('heading', { name: 'Flow v1' })).toBeVisible();
+    await visible(page.locator('[data-task]')).toHaveCount(1);
+    for (const name of ['Edit the draft', 'Start a run']) {
+      assert.equal(await page.getByRole('link', { name }).count(), 0, name);
+    }
+    for (const place of ['edit', 'start']) {
+      await page.goto(`${url}/${place}`);
+      await visible(page.getByText('Your role lets you look')).toBeVisible();
+      for (const name of ['Save', 'Publish', 'Start']) {
+        assert.equal(await button(page, name).count(), 0, name);
+      }
+    }
+    assert.deepEqual(problems, []);
   });
 });
 

@@ -30,9 +30,6 @@ export function FailedTasks(props: {
   return (
     <>
       <h1>Failed tasks</h1>
-      <nav className="pages" aria-label="Workspace">
-        <Link href={`/t/${tenantId}/runs`}>All runs</Link>
-      </nav>
       <p className="muted">
         Tasks that Relay will not try again. A task stays in this list after a rerun.
       </p>

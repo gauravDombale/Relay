@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 import { describeEvent } from '../lib/events.ts';
 import { duration } from '../lib/format.ts';
-import { loadRun, type RunView } from '../lib/run-view.ts';
+import { loadRun, shownState, type RunView } from '../lib/run-view.ts';
 import { buildLanes } from '../lib/timeline.ts';
+import { Graph } from './graph.tsx';
 import { Notice } from './notice.tsx';
 import { StatusLabel } from './status.tsx';
 import { Time } from './time.tsx';
@@ -18,7 +19,7 @@ export function RunPage(props: { readonly tenantId: string; readonly runId: stri
   const { tenantId, runId } = props;
   const load = useCallback(
     (previous: RunView | undefined, signal: AbortSignal) =>
-      loadRun(tenantId, runId, previous?.events ?? [], signal),
+      loadRun(tenantId, runId, previous, signal),
     [tenantId, runId],
   );
   const { data: view, error } = usePolling(load, isFinal, 2_000);
@@ -39,6 +40,7 @@ function RunDetails(props: { readonly tenantId: string; readonly view: RunView }
   const { tenantId, view } = props;
   const { run, tasks, events } = view;
   const lanes = useMemo(() => buildLanes(tasks, events), [tasks, events]);
+  const byNode = new Map(tasks.map((task) => [task.nodeId, task]));
   const from = Date.parse(run.createdAt);
   const latest = Date.parse(events.at(-1)?.at ?? run.createdAt);
   const to = run.finishedAt === null ? Math.max(latest, view.serverTime) : latest;
@@ -50,6 +52,11 @@ function RunDetails(props: { readonly tenantId: string; readonly view: RunView }
       <h1>
         {run.workflowName} <span className="muted">v{run.version}</span>
       </h1>
+      <p>
+        <Link href={`/t/${tenantId}/workflows/${run.workflowId}?version=${run.version}`}>
+          Show this version of the workflow
+        </Link>
+      </p>
       <dl className="facts">
         <div>
           <dt>Status</dt>
@@ -96,6 +103,17 @@ function RunDetails(props: { readonly tenantId: string; readonly view: RunView }
           </div>
         )}
       </dl>
+      <section aria-labelledby="graph">
+        <h2 id="graph">Graph</h2>
+        <Graph tasks={view.graph}>
+          {({ id }) => (
+            <>
+              <strong title={id}>{id}</strong>
+              <StatusLabel name={shownState(byNode.get(id), run.status === 'PAUSED')} />
+            </>
+          )}
+        </Graph>
+      </section>
       <section aria-labelledby="timeline">
         <h2 id="timeline">Timeline</h2>
         <Timeline

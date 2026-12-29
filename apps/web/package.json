@@ -17,9 +17,13 @@
     "@types/react-dom": "19.3.0"
   },
   "exports": {
+    "./definition": "./src/lib/definition.ts",
     "./events": "./src/lib/events.ts",
     "./format": "./src/lib/format.ts",
+    "./graph": "./src/lib/graph.ts",
+    "./json": "./src/lib/json.ts",
     "./poll": "./src/lib/poll.ts",
+    "./schema-form": "./src/lib/schema-form.ts",
     "./settings": "./src/lib/settings.ts",
     "./timeline": "./src/lib/timeline.ts"
   }

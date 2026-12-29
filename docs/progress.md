@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slice 5.1 is done and 5.2 to 5.5 remain.
+**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 and 5.2 are done and 5.3 to 5.5 remain.
 
 ## Phase 0 checklist
 
@@ -359,8 +359,36 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 
 **R1: approved** by the owner on 2026-12-27, including the added type packages and [ADR 0010](adr/0010-console-as-same-origin-proxy.md)'s design.
 
+### Slice 5.2, 2026-12-29
+
+- **Workflows** has its own list, where an editor can create one. Its page shows the graph, the tasks and the settings of a published version, and every earlier version.
+- **The editor** changes a draft through a form, with the graph next to it, or as JSON. It works on the JSON itself, so fields that it does not know stay. A draft that a form could not show in full opens as JSON only.
+- **Check** and **Publish** save first. Each problem names its task and leads to it.
+- **The start form** is made from the workflow's input schema. Without one, the input is written as JSON.
+- **The run page** also shows the graph, with the live state of each task.
+- The API got two read-only routes for this: the versions of a workflow, and the task types that a definition may use. No migration was needed.
+
+| Risk | What happens | Tested by |
+|---|---|---|
+| Two people edit one draft | The second save is refused. The page keeps both and asks which one stays | Browser test with two editors |
+| The answer to a save is lost | Saving again recognizes the earlier save, so there is no false conflict | Browser test that drops the answer |
+| The answer to a start is lost | The same input keeps its idempotency key, so pressing Start again leads to the same run | Browser test that drops the answer |
+| Text that is not valid JSON yet | It stays with its task and blocks saving, but is not lost when another task is opened | Browser test |
+| Another tenant, or a viewer | The API refuses. The pages show nothing of the workflow, or no buttons | API and browser tests |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | 142, 8, 439 and 21; all pass, none skipped |
+| Deliberate mistakes in the new code | 14 of 15 caught. The other one changed nothing, because the condition it removed was never needed; that condition is gone now |
+
+**Decision:** `@xyflow/react` was approved "if needed" and is not needed, so there is no new dependency ([dependencies](dependencies.md)). Connections are chosen from a list, which also works with a keyboard.
+
+**Limits:** the browser's back button leaves the editor without asking about unsaved changes; links, reloading and closing the tab do ask. A task's input is written as JSON. There is no comparison of two versions, and a workflow cannot be renamed or deleted, because the API has no route for it. A full accessibility review is slice 5.5.
+
+One browser run stopped because the laptop went to sleep in the middle of it. It passed when repeated.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 5.2, the workflow editor, graph view, versions and start form.
+Slice 5.3, live events with replay. The run page then gets its news pushed, instead of asking every 2 s.
