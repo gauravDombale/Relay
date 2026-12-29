@@ -281,6 +281,10 @@ export interface RunStore {
   hasTask(id: string): Promise<boolean>;
   findTask(id: string): Promise<Task | undefined>;
   listAttempts(taskId: string): Promise<readonly TaskAttempt[]>;
+  /** How far a run has come, or undefined if there is no such run. */
+  findProgress(
+    id: string,
+  ): Promise<{ readonly lastSeq: string; readonly finished: boolean } | undefined>;
   /** Events after the given one, oldest first. */
   listEvents(runId: string, after: string, limit: number): Promise<readonly RunEvent[]>;
   findRun(id: string): Promise<Run | undefined>;

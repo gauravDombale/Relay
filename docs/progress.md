@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 and 5.2 are done and 5.3 to 5.5 remain.
+**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 to 5.3 are done and 5.4 and 5.5 remain.
 
 ## Phase 0 checklist
 
@@ -387,8 +387,32 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 
 One browser run stopped because the laptop went to sleep in the middle of it. It passed when repeated.
 
+### Slice 5.3, 2026-12-29
+
+- **The API** can stream the events of a run. A client says which event it saw last, and gets everything after it, then each new event within about a second.
+- **The run page** listens to this stream instead of asking every 2 s. While a run is quiet, the page sends no request at all. Its clock counts on by itself.
+- **Without a stream**, for example because someone has too many open, the page asks every 2 s as before. A hidden page closes its stream and catches up when it is shown again.
+- No migration and no new dependency. The design is in [live events](low-level-design.md#live-events).
+
+| Acceptance | Result |
+|---|---|
+| F20: after a lost connection, a client continues without a gap or a repeat | Pass; 12 connections lost while a run was working, and every event arrived once, in order |
+| A client that takes nothing does not slow down the others | Pass; another client got all 4,001 events of about 4 kB, and the slow one was dropped |
+| A stream ends when the access ends | Pass; for a removed member, an ended session and a revoked token |
+| Limits hold when many connect at once, and places are given back | Pass; also when a client leaves before the answer |
+| The console's server does not hold events back ([ADR 0010](adr/0010-console-as-same-origin-proxy.md)) | Pass; in a real browser. Leaving the page also ends the stream at the API |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 150 unit, 8 contract, 452 integration and 25 browser tests, none skipped |
+| Deliberate mistakes in the new code | 17 of 17 caught. One was missed at first: reading on for a client that takes nothing. The test now also checks the memory held for that client |
+
+**Decision:** ADR 0006 allows 256 buffered events per client. Relay keeps no queue of its own: a client that is behind is read for later, from PostgreSQL. So the limit holds, and catching up needs no separate path.
+
+**Limits:** someone whose access ended may receive events for up to 60 s more, as ADR 0006 accepts. The lists of runs and failed tasks still ask every 5 s. The load of 100 streams on the database is not measured yet; that belongs to Phase 8.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 5.3, live events with replay. The run page then gets its news pushed, instead of asking every 2 s.
+Slice 5.4: run controls, schedules, members, tokens, the audit log and creating a workspace, all in the console.

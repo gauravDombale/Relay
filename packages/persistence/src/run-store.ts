@@ -112,6 +112,15 @@ export function createRunStore(client: TransactionClient, tenantId: string): Run
       );
       return result.rows;
     },
+    findProgress: async (id) => {
+      const result = await client.query<{ lastSeq: string; finished: boolean }>(
+        `SELECT (next_event_seq - 1)::text AS "lastSeq",
+           status IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AS finished
+         FROM relay.workflow_runs WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, id],
+      );
+      return result.rows[0];
+    },
     listEvents: async (runId, after, limit) => {
       const result = await client.query<RunEvent>(
         `SELECT e.seq::text AS seq, e.type, e.payload_version AS "payloadVersion", e.payload,

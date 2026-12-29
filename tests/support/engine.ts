@@ -6,7 +6,7 @@ import type { RunControl } from '@relay/domain';
 import { createPool, createWorkQueue, withTenant, type Pool } from '@relay/persistence';
 import { createLogger } from '@relay/telemetry';
 import { demoHandlers } from '@relay/worker/handlers';
-import { field, TestApi, type Answer, type Person } from './api.ts';
+import { field, TestApi, type Answer, type Person, type TestApiOptions } from './api.ts';
 
 export interface TestNode {
   readonly id: string;
@@ -152,8 +152,8 @@ export class TestEngine {
     );
   }
 
-  static async start(): Promise<TestEngine> {
-    return new TestEngine(await TestApi.start());
+  static async start(options: TestApiOptions = {}): Promise<TestEngine> {
+    return new TestEngine(await TestApi.start(undefined, options));
   }
 
   async stop(): Promise<void> {

@@ -7,6 +7,13 @@ export { handlerCatalog } from './handler-catalog.ts';
 export { LimitService } from './limit-service.ts';
 export { readPage, toPage, type Page, type PageRequest, type Position } from './pagination.ts';
 export { RunService, type StartRun } from './run-service.ts';
+export {
+  RunStreams,
+  streamLimits,
+  type StreamClient,
+  type StreamEnd,
+  type StreamLimits,
+} from './run-streams.ts';
 export { ScheduleService, type ScheduleRequest } from './schedule-service.ts';
 export { hashJson, WorkflowService } from './workflow-service.ts';
 export type * from './demo-provider.ts';

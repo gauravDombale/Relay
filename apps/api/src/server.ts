@@ -6,6 +6,7 @@ import type {
   AccessService,
   LimitService,
   RunService,
+  RunStreams,
   ScheduleService,
   WorkflowService,
 } from '@relay/application';
@@ -18,6 +19,7 @@ import { registerAccessRoutes } from './routes/access.ts';
 import { registerLimitRoutes } from './routes/limits.ts';
 import { registerRunRoutes } from './routes/runs.ts';
 import { registerScheduleRoutes } from './routes/schedules.ts';
+import { registerStreamRoute, streamTimes, type StreamTimes } from './routes/stream.ts';
 import { registerWorkflowRoutes } from './routes/workflows.ts';
 
 export interface ApiOptions extends AuthOptions {
@@ -26,6 +28,9 @@ export interface ApiOptions extends AuthOptions {
   readonly workflows: WorkflowService;
   readonly runs: RunService;
   readonly schedules: ScheduleService;
+  readonly streams: RunStreams;
+  /** Shortened by tests. */
+  readonly streamTimes?: Partial<StreamTimes>;
   /** Adds development-only routes. Never set in production. */
   readonly devLogin?: (app: FastifyInstance, sessions: Sessions) => void;
 }
@@ -38,6 +43,13 @@ export interface ServerOptions {
   readonly api?: ApiOptions;
   /** Shortened by tests. */
   readonly requestTimeoutMs?: number;
+}
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** The answer stays open and has no end that the server chooses. */
+    readonly stream?: boolean;
+  }
 }
 
 const acceptableRequestId = /^[A-Za-z0-9_-]{8,64}$/;
@@ -94,12 +106,16 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
   );
   app.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions.url ?? 'unmatched';
+    // A stream stays open for as long as someone watches, which says nothing about speed.
+    const timed = request.routeOptions.config.stream !== true;
     // The route's pattern, not its URL, so that no ID and no unlimited set of values gets in.
-    observeRequest?.(reply.elapsedTime / 1_000, {
-      method: request.method,
-      route,
-      status: String(reply.statusCode),
-    });
+    if (timed) {
+      observeRequest?.(reply.elapsedTime / 1_000, {
+        method: request.method,
+        route,
+        status: String(reply.statusCode),
+      });
+    }
     // Successful health checks run every few seconds and would drown everything else.
     const level = route.startsWith('/health/') && reply.statusCode < 400 ? 'debug' : 'info';
     request.log[level](
@@ -134,7 +150,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
 
 async function registerApi(app: FastifyInstance, options: ApiOptions): Promise<void> {
   await registerOpenApi(app);
-  const { sessions, authenticate } = await registerAuth(app, options);
+  const { sessions, authenticate, identify } = await registerAuth(app, options);
   registerAuthRoutes(app, { ...options, sessions, authenticate });
   options.devLogin?.(app, sessions);
   // Authentication is attached to the whole prefix, so a new route cannot forget it.
@@ -144,6 +160,8 @@ async function registerApi(app: FastifyInstance, options: ApiOptions): Promise<v
       registerAccessRoutes(api, options);
       registerWorkflowRoutes(api, options.workflows);
       registerRunRoutes(api, options.runs);
+      const times = { ...streamTimes, ...options.streamTimes };
+      registerStreamRoute(api, { ...options, identify, times });
       registerLimitRoutes(api, options.limits);
       registerScheduleRoutes(api, options.schedules);
       done();

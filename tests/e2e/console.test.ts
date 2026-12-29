@@ -449,6 +449,140 @@ describe('the console', () => {
   });
 });
 
+describe('live events in the console', () => {
+  const isStream = (url: string) => url.includes('/events/stream');
+  /** Follows every request to the API that this page makes. */
+  function watch(page: Page) {
+    const requests: string[] = [];
+    const streams: number[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/api/')) requests.push(request.url());
+    });
+    page.on('response', (response) => {
+      if (isStream(response.url())) streams.push(response.status());
+    });
+    return { requests, streams };
+  }
+  const opened = (streams: readonly number[], count = 1) =>
+    waitFor('a stream', () => Promise.resolve(streams.length >= count || undefined));
+  async function work(): Promise<void> {
+    const worker = randomUUID();
+    const [task] = await engine.claim(worker, 1);
+    assert.ok(task);
+    await engine.succeed(worker, task);
+  }
+
+  it('arrive while the stream is open, without asking for them', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const [run] = await engine.runs(tenant, [{ id: 'a' }, { id: 'b', dependsOn: ['a'] }]);
+    assert.ok(run);
+    const { page, problems } = await open();
+    const { requests, streams } = watch(page);
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    await opened(streams);
+    assert.deepEqual(streams, [200]);
+    requests.splice(0);
+    const clock = page.locator('dl.facts div', { hasText: 'Running for' }).locator('dd');
+    const before = await clock.innerText();
+    // Longer than two polls would take. This proves an absence, so there is nothing to wait for.
+    await page.waitForTimeout(4_500);
+    const meanwhile = [...requests];
+    assert.deepEqual(meanwhile, [], 'a quiet run needs no request');
+    assert.notEqual(await clock.innerText(), before, 'but its time goes on');
+
+    await work();
+    await visible(page.locator('[data-task="a"]')).toContainText('Succeeded');
+    await visible(page.getByText('a: succeeded on attempt 1')).toBeVisible();
+    assert.ok(requests.length > 0 && !requests.some((url) => url.includes('/events')));
+    await work();
+    await visible(page.locator('dd [data-status="SUCCEEDED"]')).toBeVisible();
+    await visible(page.getByText('Run succeeded')).toBeVisible();
+    const rows = page.locator('section[aria-labelledby="events"] tbody tr');
+    await visible(rows).toHaveCount((await engine.events(run)).length);
+    assert.equal(streams.length, 1, 'one stream was enough');
+    assert.deepEqual(problems, []);
+  });
+
+  it('give their place back when the page is left', async () => {
+    const tenant = await engine.tenant();
+    const [run] = await engine.runs(tenant, [{ id: 'a' }]);
+    assert.ok(run);
+    const { page } = await open();
+    const { streams } = watch(page);
+    await signIn(page, await viewerOf(tenant));
+    // One person may have five. If the console's server kept them open, the sixth would fail.
+    for (let visit = 1; visit <= 8; visit += 1) {
+      await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+      await opened(streams, visit);
+      await page.goto(`${origin}/t/${tenant.id}/failed-tasks`);
+      await visible(page.getByText('No failed tasks here')).toBeVisible();
+    }
+    assert.deepEqual(
+      streams,
+      Array.from({ length: 8 }, () => 200),
+    );
+  });
+
+  it('are replaced by asking when there is no place for a stream', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const [run] = await engine.runs(tenant, [{ id: 'a' }]);
+    assert.ok(run);
+    const { page } = await open();
+    const { streams } = watch(page);
+    await signIn(page, await viewerOf(tenant));
+    const cookie = (await page.context().cookies())
+      .map(({ name, value }) => `${name}=${value}`)
+      .join('; ');
+    const url = `http://127.0.0.1:${apiPort}/api/v1/tenants/${tenant.id}/runs/${run}/events/stream`;
+    const others = new AbortController();
+    const taken = await Promise.all(
+      Array.from({ length: 5 }, () => fetch(url, { headers: { cookie }, signal: others.signal })),
+    );
+    assert.ok(taken.every(({ status }) => status === 200));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    await opened(streams);
+    await work();
+    await visible(page.locator('dd [data-status="SUCCEEDED"]')).toBeVisible();
+    assert.deepEqual(streams, [429]);
+    assert.equal(await page.locator('.notice').count(), 0, 'the reader need not know');
+    others.abort();
+  });
+
+  it('pause while nobody can see the page, and catch up afterwards', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const [run] = await engine.runs(tenant, [{ id: 'a' }, { id: 'b', dependsOn: ['a'] }]);
+    assert.ok(run);
+    const { page } = await open();
+    const { requests, streams } = watch(page);
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    await opened(streams);
+    // A headless browser never hides a page, so the page is told that it did.
+    const hide = (hidden: boolean) =>
+      page.evaluate(`
+        Object.defineProperty(document, 'hidden', { value: ${hidden}, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      `);
+    await hide(true);
+    requests.splice(0);
+    await work();
+    await page.waitForTimeout(2_500); // Proves an absence.
+    assert.deepEqual(requests, []);
+    await visible(page.locator('[data-task="a"]')).toContainText('Waiting for a worker');
+    await hide(false);
+    await visible(page.locator('[data-task="a"]')).toContainText('Succeeded');
+    await opened(streams, 2);
+    await work();
+    await visible(page.locator('dd [data-status="SUCCEEDED"]')).toBeVisible();
+    const rows = page.locator('section[aria-labelledby="events"] tbody tr');
+    await visible(rows).toHaveCount((await engine.events(run)).length);
+  });
+});
+
 describe('workflows in the console', () => {
   const nodes = (...ids: string[]) =>
     ids.map((id) => ({ id, type: 'demo.extract', handlerVersion: 1 }));

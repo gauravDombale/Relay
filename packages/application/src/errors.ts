@@ -14,6 +14,7 @@ export type ApplicationErrorCode =
   | 'IDEMPOTENCY_MISMATCH'
   | 'INVALID_TRANSITION'
   | 'ACKNOWLEDGEMENT_REQUIRED'
+  | 'TOO_MANY_STREAMS'
   | 'TEMPORARILY_UNAVAILABLE';
 
 /** An expected failure with a stable public code. Messages are safe to show to clients. */

@@ -3135,6 +3135,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/runs/{runId}/events/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the events of a run as server-sent events
+         * @description Sends the events after `Last-Event-ID`, or after `after`, and then each new one within about a second. `end` means that the run has finished. `resync` means that events are no longer stored, so read the run again. `heartbeat` only shows that the stream lives.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The last event already seen */
+                    after?: string;
+                };
+                header?: {
+                    /** @description The last event already seen */
+                    "last-event-id"?: string;
+                };
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Each message is one event, as in the list of events */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/limits": {
         parameters: {
             query?: never;

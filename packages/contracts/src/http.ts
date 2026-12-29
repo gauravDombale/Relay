@@ -420,6 +420,13 @@ export const EventQuery = Type.Object(
   },
   strict,
 );
+export const StreamQuery = Type.Object({ after: EventQuery.properties.after }, strict);
+export const LastEventId = Type.Object({ 'last-event-id': EventQuery.properties.after });
+export const EventStream = {
+  description: 'Each message is one event, as in the list of events',
+  // Text for clients. The server hands over something that produces it bit by bit.
+  content: { 'text/event-stream': { schema: Type.Unsafe<AsyncIterable<unknown>>(Type.String()) } },
+};
 const RunEvent = Type.Object(
   {
     seq: Type.String({ description: 'Counts from 1 without gaps in each run' }),

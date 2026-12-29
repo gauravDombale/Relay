@@ -3,6 +3,7 @@ import {
   handlerCatalog,
   LimitService,
   RunService,
+  RunStreams,
   ScheduleService,
   WorkflowService,
 } from '@relay/application';
@@ -39,6 +40,11 @@ try {
       // Loaded only on request, because production images do not contain the file.
       const devLogin = config.devLogin ? await import('./auth/dev-login.ts') : undefined;
       const stores = createTenantStores(pool);
+      const streams = new RunStreams(stores, (error) => {
+        logger.warn({ err: error }, 'event streams ended, because the database did not answer');
+      });
+      metrics.gauge('relay_api_streams', 'Open event streams', () => streams.size);
+      metrics.gauge('relay_api_streams_runs', 'Runs read for streams', () => streams.watched);
       const app = await buildServer({
         logger,
         probe: readiness.probe,
@@ -50,6 +56,7 @@ try {
           runs: new RunService(stores),
           limits: new LimitService(stores),
           schedules: new ScheduleService(stores),
+          streams,
           publicOrigin: config.publicOrigin,
           signIn: config.oidc && createOidcSignIn(config.oidc, config.publicOrigin),
           ...(devLogin && { devLogin: devLogin.registerDevLogin }),

@@ -412,7 +412,7 @@ Base path: `/api/v1/tenants/:tenantId`
 | POST `/runs/:id/cancel` | editor | Idempotent; optional `reason`; answers 200 with the status | R1 |
 | POST `/runs/:id/pause`, `/resume` | editor | Idempotent; no options; answers 200 with the status | R2 |
 | POST `/runs/:id/rerun` | editor | Needs `Idempotency-Key` | R2 |
-| GET `/runs/:id/events/stream` | viewer | SSE | R2 |
+| GET `/runs/:id/events/stream` | viewer | Server-sent events, see [live events](#live-events) | R2 |
 | GET `/limits` | viewer | **Added:** limits and current use | R2 |
 | PUT, DELETE `/limits/task-types/:type` | owner | **Added:** audited | R2 |
 | `/schedules` CRUD, enable, disable | admin; reading: viewer | `If-Match` to replace | R2 |
@@ -432,7 +432,27 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 | 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
 | 404 | `NOT_FOUND`, also used for another tenant's resources |
 | 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `ACKNOWLEDGEMENT_REQUIRED`, `STORAGE_LIMIT_REACHED`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
-| 429, 503 | `QUOTA_EXCEEDED` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+| 429, 503 | `QUOTA_EXCEEDED` and `TOO_MANY_STREAMS` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+
+### Live events
+
+`GET /runs/:id/events/stream` sends the events after `Last-Event-ID`, or after the `after` parameter, and then new ones as they are committed.
+
+| Message | Meaning |
+|---|---|
+| no name, with an `id` | One event, the same as in the list of events. The `id` is its number |
+| `end` | The run has finished, and everything was sent |
+| `resync` | Events are missing or were never written. Read the run again |
+| `heartbeat` | Every 15 s, so that a dead connection is noticed |
+
+- **PostgreSQL is the only buffer.** Each client has a position. One reader per watched run reads every second, from the position of the client that is furthest behind. Catching up and following live are therefore the same, and nothing can get lost between them.
+- **Missing events are noticed**, because the numbers of a run have no gaps.
+- **A slow client** has at most one batch of 256 events on its way, next to two buffers of 16 kB. Until it takes them, nothing more is read for it, and the others are not affected. After 30 s without taking anything, it is disconnected.
+- **Limits:** 5 streams per person or token and 100 per replica; 3 reads at the same time, so that normal requests always find a database connection.
+- **Access** is checked at the start and every 60 s, including the session or token itself.
+- **When anything fails**, the stream ends without `end`. The client reads again and learns the reason.
+
+The run page reads the run once, then listens. News makes it read the run and its tasks again; it never works out a state from events. After any loss it reads first and then listens again, and without a stream it asks every 2 s. A hidden page closes its stream.
 
 ## 8. Reconciliation
 

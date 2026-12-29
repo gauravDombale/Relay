@@ -1,28 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { describeEvent } from '../lib/events.ts';
 import { duration } from '../lib/format.ts';
-import { loadRun, shownState, type RunView } from '../lib/run-view.ts';
+import { shownState, type RunView } from '../lib/run-view.ts';
 import { buildLanes } from '../lib/timeline.ts';
 import { Graph } from './graph.tsx';
 import { Notice } from './notice.tsx';
 import { StatusLabel } from './status.tsx';
 import { Time } from './time.tsx';
 import { AttemptTable, Timeline } from './timeline.tsx';
-import { usePolling } from './use-polling.ts';
-
-const isFinal = (view: RunView) => view.isFinal;
+import { useRun, useServerTime } from './use-run.ts';
 
 export function RunPage(props: { readonly tenantId: string; readonly runId: string }) {
   const { tenantId, runId } = props;
-  const load = useCallback(
-    (previous: RunView | undefined, signal: AbortSignal) =>
-      loadRun(tenantId, runId, previous, signal),
-    [tenantId, runId],
-  );
-  const { data: view, error } = usePolling(load, isFinal, 2_000);
+  const { data: view, error } = useRun(tenantId, runId);
   return (
     <>
       <p>
@@ -31,19 +24,27 @@ export function RunPage(props: { readonly tenantId: string; readonly runId: stri
       {view === undefined && <h1>Run</h1>}
       <Notice error={error} stale={view !== undefined} />
       {view === undefined && error === undefined && <p className="muted">Loading</p>}
-      {view !== undefined && <RunDetails tenantId={tenantId} view={view} />}
+      {view !== undefined && (
+        <RunDetails tenantId={tenantId} view={view} current={error === undefined} />
+      )}
     </>
   );
 }
 
-function RunDetails(props: { readonly tenantId: string; readonly view: RunView }) {
-  const { tenantId, view } = props;
+function RunDetails(props: {
+  readonly tenantId: string;
+  readonly view: RunView;
+  /** False while Relay does not answer. Then the clock stands still, like everything else. */
+  readonly current: boolean;
+}) {
+  const { tenantId, view, current } = props;
   const { run, tasks, events } = view;
   const lanes = useMemo(() => buildLanes(tasks, events), [tasks, events]);
+  const now = useServerTime(view.serverTime, current && view.run.finishedAt === null);
   const byNode = new Map(tasks.map((task) => [task.nodeId, task]));
   const from = Date.parse(run.createdAt);
   const latest = Date.parse(events.at(-1)?.at ?? run.createdAt);
-  const to = run.finishedAt === null ? Math.max(latest, view.serverTime) : latest;
+  const to = run.finishedAt === null ? Math.max(latest, now) : latest;
   const lost = lanes.some(({ attempts }) =>
     attempts.some(({ outcome }) => outcome === 'LEASE_EXPIRED'),
   );

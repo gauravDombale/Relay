@@ -297,6 +297,13 @@ export class RunService {
     });
   }
 
+  /** Succeeds only if the caller may read this run. */
+  assertReadable(context: RequestContext, runId: string): Promise<void> {
+    return authorized(this.#stores, context, read('run.events', 'run', runId), async (store) => {
+      if (!(await store.hasRun(runId))) throw notFound('The run');
+    });
+  }
+
   /** The caller continues with `nextAfter`, also when nothing new has happened yet. */
   events(
     context: RequestContext,

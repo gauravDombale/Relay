@@ -19,6 +19,7 @@
   "exports": {
     "./definition": "./src/lib/definition.ts",
     "./events": "./src/lib/events.ts",
+    "./follow": "./src/lib/follow.ts",
     "./format": "./src/lib/format.ts",
     "./graph": "./src/lib/graph.ts",
     "./json": "./src/lib/json.ts",

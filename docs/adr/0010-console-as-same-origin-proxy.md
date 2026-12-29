@@ -16,7 +16,7 @@ The console's server forwards `/api` and `/auth` to the API unchanged, and serve
 ## Consequences
 - The console is in the path of browser requests. If it dies, browsers cannot reach the API through it. API clients that call the API directly are not affected.
 - It buffers up to 10 MB of a request before the API refuses it at 1.2 MB.
-- Event streams (slice 5.3) will pass through it, so that slice must prove that they are not buffered.
+- Event streams pass through it. Slice 5.3 proved with a real browser that events arrive while a stream is open, and that leaving the page ends the stream at the API. This needs `no-transform`, or the console's server compresses the stream and holds it back.
 
 ## Revisit when
 TLS is needed outside this computer (Phase 7), or event streams or load make the extra step a problem. A dedicated proxy can then take over without changes to either program.

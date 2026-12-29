@@ -36,6 +36,7 @@ const applicationStatus: Readonly<Record<ApplicationErrorCode, number>> = {
   INVALID_DEFINITION: 422,
   INVALID_INPUT: 422,
   QUOTA_EXCEEDED: 429,
+  TOO_MANY_STREAMS: 429,
   TEMPORARILY_UNAVAILABLE: 503,
 };
 

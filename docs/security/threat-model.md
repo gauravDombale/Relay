@@ -38,7 +38,8 @@ flowchart LR
 | Denial of service | Tiny-chunk request bodies ([GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm)) | Fastify ≥ 5.12.9, nonzero `requestTimeout`, low `bodyLimit` | Slow-body test | 1, 6 |
 | Denial of service | One tenant floods the queue | Atomic quotas, limits per run and task type, fair claims, 429; 503 when the whole system is behind | Noisy-neighbour test | 2, 4 |
 | Denial of service | Large graphs or payloads | Limits checked before expensive work | Boundary tests | 2 |
-| Denial of service | Too many event streams | Per-user and per-replica caps | Connection flood | 5 |
+| Denial of service | Too many event streams, or clients that take nothing | 5 per person and 100 per replica; one batch of 256 events and small buffers per client, then a disconnect; few reads at the same time | Simultaneous requests, early disconnects and a client that never reads | 5 |
+| Information disclosure | A stream outlives a session, a token or a membership | All three are checked again every 60 s | Each one withdrawn while a stream is open | 5 |
 | Elevation | SSRF through an HTTP handler | Allowlist, resolved IP pinning, private-range rejection, redirect revalidation | Encoded and mapped addresses, DNS rebinding | 4, 6 |
 | Elevation | `SECURITY DEFINER` abuse | Fixed `search_path`, `EXECUTE` revoked from `PUBLIC`, non-login owner | Role privilege tests | 2, 3 |
 | Elevation | A viewer performs changes | Policy checked in the application layer | Role × endpoint matrix | 2 |
@@ -58,6 +59,7 @@ flowchart LR
 | Unlimited sign-in attempts and requests | Rate limits are planned for Phase 6. Relay is for local use only until then |
 | A tenant that reaches its storage limit cannot free space, except by making drafts smaller | Nothing is deleted until retention arrives in Phase 6. An operator can raise the limit in the database |
 | A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
+| Someone whose access ended may receive events for up to 60 s more | Checking before every event would cost a query each. Streams carry no task inputs or outputs |
 | Requests through the console have no separate limits | It buffers up to 10 MB of a request before the API refuses it at 1.2 MB. Rate limits arrive in Phase 6 |
 | The demo provider is in every build | It has no external effect, stores only hashes of requests, and only workers can call it |
 | Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |

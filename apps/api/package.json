@@ -24,6 +24,10 @@
       "types": "./dist/server.d.ts",
       "default": "./dist/server.js"
     },
+    "./stream": {
+      "types": "./dist/routes/stream.d.ts",
+      "default": "./dist/routes/stream.js"
+    },
     "./oidc": {
       "types": "./dist/auth/oidc.d.ts",
       "default": "./dist/auth/oidc.js"

@@ -3,6 +3,7 @@ import {
   handlerCatalog,
   LimitService,
   RunService,
+  RunStreams,
   ScheduleService,
   WorkflowService,
 } from '@relay/application';
@@ -39,6 +40,7 @@ export async function describeApi(): Promise<object> {
       runs: new RunService(stores),
       limits: new LimitService(stores),
       schedules: new ScheduleService(stores),
+      streams: new RunStreams(stores, () => undefined),
       publicOrigin: 'https://relay.example.com',
       signIn: undefined,
     },
