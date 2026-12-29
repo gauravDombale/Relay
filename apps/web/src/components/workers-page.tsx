@@ -5,6 +5,7 @@ import { answer, api } from '../api/client.ts';
 import type { paths } from '../api/schema.d.ts';
 import { Notice } from './notice.tsx';
 import { StatusLabel } from './status.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { usePolling } from './use-polling.ts';
 
@@ -47,34 +48,30 @@ function TaskTypes({ types }: { readonly types: Status['taskTypes'] }) {
       {types.length === 0 ? (
         <p>No task runs or waits for a worker now.</p>
       ) : (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Task type</th>
-                <th className="number">Running</th>
-                <th className="number">Waiting for a worker</th>
-                <th>Oldest waits since</th>
-                <th>Workers that can run it</th>
+        <Table label="Tasks of this workspace">
+          <thead>
+            <tr>
+              <th>Task type</th>
+              <th className="number">Running</th>
+              <th className="number">Waiting for a worker</th>
+              <th>Oldest waits since</th>
+              <th>Workers that can run it</th>
+            </tr>
+          </thead>
+          <tbody>
+            {types.map(({ type, version, running, waiting, waitingSince, workers }) => (
+              <tr key={`${type} ${version}`}>
+                <td>
+                  {type} <span className="muted">v{version}</span>
+                </td>
+                <td className="number">{running}</td>
+                <td className="number">{waiting}</td>
+                <td>{waitingSince !== null && <Time at={waitingSince} />}</td>
+                <td>{workers === 0 && waiting > 0 ? <StatusLabel name="NO_WORKER" /> : workers}</td>
               </tr>
-            </thead>
-            <tbody>
-              {types.map(({ type, version, running, waiting, waitingSince, workers }) => (
-                <tr key={`${type} ${version}`}>
-                  <td>
-                    {type} <span className="muted">v{version}</span>
-                  </td>
-                  <td className="number">{running}</td>
-                  <td className="number">{waiting}</td>
-                  <td>{waitingSince !== null && <Time at={waitingSince} />}</td>
-                  <td>
-                    {workers === 0 && waiting > 0 ? <StatusLabel name="NO_WORKER" /> : workers}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
     </section>
   );
@@ -87,44 +84,42 @@ function Workers({ workers }: { readonly workers: Status['workers'] }) {
       {workers.length === 0 ? (
         <p>No worker has reported in the last hour. Tasks wait until one runs.</p>
       ) : (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Worker</th>
-                <th>State</th>
-                <th className="number">Your tasks</th>
-                <th className="number">Places</th>
-                <th>Started</th>
-                <th>Last report</th>
-                <th>Can run</th>
+        <Table label="Workers of the last hour">
+          <thead>
+            <tr>
+              <th>Worker</th>
+              <th>State</th>
+              <th className="number">Your tasks</th>
+              <th className="number">Places</th>
+              <th>Started</th>
+              <th>Last report</th>
+              <th>Can run</th>
+            </tr>
+          </thead>
+          <tbody>
+            {workers.map((worker) => (
+              <tr key={worker.id}>
+                <td className="code" title={worker.id}>
+                  {worker.id.slice(-8)}
+                </td>
+                <td>
+                  <StatusLabel name={worker.state} />
+                </td>
+                <td className="number">{worker.running}</td>
+                <td className="number">{worker.slots}</td>
+                <td>
+                  <Time at={worker.startedAt} />
+                </td>
+                <td>
+                  <Time at={worker.lastSeenAt} />
+                </td>
+                <td className="details">
+                  {worker.taskTypes.map(({ type, version }) => `${type} v${version}`).join(', ')}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {workers.map((worker) => (
-                <tr key={worker.id}>
-                  <td className="code" title={worker.id}>
-                    {worker.id.slice(-8)}
-                  </td>
-                  <td>
-                    <StatusLabel name={worker.state} />
-                  </td>
-                  <td className="number">{worker.running}</td>
-                  <td className="number">{worker.slots}</td>
-                  <td>
-                    <Time at={worker.startedAt} />
-                  </td>
-                  <td>
-                    <Time at={worker.lastSeenAt} />
-                  </td>
-                  <td className="details">
-                    {worker.taskTypes.map(({ type, version }) => `${type} v${version}`).join(', ')}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
     </section>
   );

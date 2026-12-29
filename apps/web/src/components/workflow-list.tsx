@@ -8,6 +8,7 @@ import { canWrite } from '../lib/roles.ts';
 import { listWorkflows } from '../lib/workflows.ts';
 import { Notice } from './notice.tsx';
 import { useRole } from './session.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { useLoaded } from './use-loaded.ts';
 import { explain, useSend } from './use-send.ts';
@@ -32,32 +33,30 @@ export function WorkflowList(props: {
       {page === undefined && error === undefined && <p className="muted">Loading</p>}
       {page?.items.length === 0 && <p>No workflows here.</p>}
       {page !== undefined && page.items.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Workflow</th>
-                <th>Latest version</th>
-                <th>Created</th>
+        <Table label="Workflows">
+          <thead>
+            <tr>
+              <th>Workflow</th>
+              <th>Latest version</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map(({ id, name, latestVersion, createdAt }) => (
+              <tr key={id}>
+                <td>
+                  <Link href={`${base}/${id}`} prefetch={false}>
+                    {name}
+                  </Link>
+                </td>
+                <td>{latestVersion === null ? 'Not published' : `v${latestVersion}`}</td>
+                <td>
+                  <Time at={createdAt} />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {page.items.map(({ id, name, latestVersion, createdAt }) => (
-                <tr key={id}>
-                  <td>
-                    <Link href={`${base}/${id}`} prefetch={false}>
-                      {name}
-                    </Link>
-                  </td>
-                  <td>{latestVersion === null ? 'Not published' : `v${latestVersion}`}</td>
-                  <td>
-                    <Time at={createdAt} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
       <nav className="pages" aria-label="Pages">
         {cursor !== undefined && <Link href={base}>Newest workflows</Link>}

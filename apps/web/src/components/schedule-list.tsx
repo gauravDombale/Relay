@@ -6,6 +6,7 @@ import { canOperate } from '../lib/roles.ts';
 import { listSchedules } from '../lib/schedules.ts';
 import { Notice } from './notice.tsx';
 import { useRole } from './session.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { usePolling } from './use-polling.ts';
 
@@ -37,46 +38,44 @@ export function ScheduleList(props: {
       {page === undefined && error === undefined && <p className="muted">Loading</p>}
       {page?.items.length === 0 && <p>No schedules here.</p>}
       {page !== undefined && page.items.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Schedule</th>
-                <th>Workflow</th>
-                <th>Times</th>
-                <th>Next</th>
-                <th>Latest run</th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.items.map((schedule) => (
-                <tr key={schedule.id}>
-                  <td>
-                    <Link href={`${base}/${schedule.id}`} prefetch={false}>
-                      {schedule.name}
+        <Table label="Schedules">
+          <thead>
+            <tr>
+              <th>Schedule</th>
+              <th>Workflow</th>
+              <th>Times</th>
+              <th>Next</th>
+              <th>Latest run</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map((schedule) => (
+              <tr key={schedule.id}>
+                <td>
+                  <Link href={`${base}/${schedule.id}`} prefetch={false}>
+                    {schedule.name}
+                  </Link>
+                </td>
+                <td>
+                  {schedule.workflowName} <span className="muted">v{schedule.version}</span>
+                </td>
+                <td>
+                  <code>{schedule.cron}</code> <span className="muted">{schedule.timeZone}</span>
+                </td>
+                <td>
+                  <NextTime {...schedule} />
+                </td>
+                <td>
+                  {schedule.lastRunId !== null && (
+                    <Link href={`/t/${tenantId}/runs/${schedule.lastRunId}`} prefetch={false}>
+                      {schedule.lastRunId.slice(-8)}
                     </Link>
-                  </td>
-                  <td>
-                    {schedule.workflowName} <span className="muted">v{schedule.version}</span>
-                  </td>
-                  <td>
-                    <code>{schedule.cron}</code> <span className="muted">{schedule.timeZone}</span>
-                  </td>
-                  <td>
-                    <NextTime {...schedule} />
-                  </td>
-                  <td>
-                    {schedule.lastRunId !== null && (
-                      <Link href={`/t/${tenantId}/runs/${schedule.lastRunId}`} prefetch={false}>
-                        {schedule.lastRunId.slice(-8)}
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       )}
       <nav className="pages" aria-label="Pages">
         {cursor !== undefined && <Link href={base}>Newest schedules</Link>}

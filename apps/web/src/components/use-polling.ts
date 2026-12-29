@@ -1,10 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { isSignedOut, isTemporary } from '../api/client.ts';
 import { sleep, visible } from '../lib/browser-waits.ts';
 import { poll } from '../lib/poll.ts';
+import { useSignIn } from './use-sign-in.ts';
 
 export interface Polled<T> {
   readonly data: T | undefined;
@@ -26,7 +26,7 @@ export function usePolling<T>(
   isFinal: (data: T) => boolean,
   intervalMs: number,
 ): Reloadable<T> {
-  const router = useRouter();
+  const signIn = useSignIn();
   const [state, setState] = useState<Polled<T>>({ data: undefined, error: undefined });
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -43,7 +43,7 @@ export function usePolling<T>(
         setState({ data, error: undefined });
       },
       onError: (error) => {
-        if (isSignedOut(error)) router.replace('/sign-in');
+        if (isSignedOut(error)) signIn();
         else setState((current) => ({ data: current.data, error }));
       },
     });
@@ -51,7 +51,7 @@ export function usePolling<T>(
       controller.abort();
     };
     // A new round also ends the request on its way, so an older answer cannot replace a newer one.
-  }, [load, isFinal, intervalMs, router, round]);
+  }, [load, isFinal, intervalMs, signIn, round]);
   const reload = useCallback(() => {
     setRound((current) => current + 1);
   }, []);

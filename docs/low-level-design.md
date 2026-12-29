@@ -439,6 +439,8 @@ The exact request and response shapes are in [api/openapi.json](api/openapi.json
 
 When a browser asks for a page and signing in fails, `/auth/login` and `/auth/callback` lead to the console's `/sign-in?problem=<code>`. Other clients get Problem Details.
 
+Without a session, the console leads to `/sign-in?next=<page>`. The tab remembers that page until someone has signed in, so the API needs no parameter for it and always returns to the first page.
+
 Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`, `/auth/logout`, `/health/live`, `/health/ready`, and `/metrics` on a private port.
 
 | Status | Example codes |

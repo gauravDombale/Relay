@@ -14,6 +14,7 @@ import { isUuid } from '../lib/ids.ts';
 import { canOperate } from '../lib/roles.ts';
 import { Notice } from './notice.tsx';
 import { useRole } from './session.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { useLoaded } from './use-loaded.ts';
 
@@ -63,53 +64,51 @@ function Entries({ tenantId, cursor }: AuditLogProps) {
       {page === undefined && error === undefined && <p className="muted">Loading</p>}
       {page?.items.length === 0 && <p>No entries here.</p>}
       {page !== undefined && page.items.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Who</th>
-                <th>What</th>
-                <th>Subject</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.items.map((entry) => {
-                const { id, at, action, outcome, resourceType, resourceId, details } = entry;
-                const subject = resourcePath(resourceType, resourceId);
-                // Enough to tell two apart. The full ID is in the title and in the link.
-                const long = resourceId !== null && isUuid(resourceId);
-                const shown = long ? resourceId.slice(-8) : resourceId;
-                return (
-                  <tr key={id}>
-                    <td>
-                      <Time at={at} />
-                    </td>
-                    <td title={entry.actorId ?? undefined}>{describeActor(entry)}</td>
-                    <td title={action}>
-                      {describeAction(action)}
-                      {outcome !== 'ALLOWED' && <strong> · refused</strong>}
-                    </td>
-                    <td>
-                      {describeResource(resourceType)}{' '}
-                      <span className="code" title={resourceId ?? undefined}>
-                        {subject === undefined ? (
-                          shown
-                        ) : (
-                          <Link href={`/t/${tenantId}/${subject}`} prefetch={false}>
-                            {shown}
-                          </Link>
-                        )}
-                      </span>
-                    </td>
-                    <td className="details">{describeDetails(details)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <Table label="Audit log">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Who</th>
+              <th>What</th>
+              <th>Subject</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map((entry) => {
+              const { id, at, action, outcome, resourceType, resourceId, details } = entry;
+              const subject = resourcePath(resourceType, resourceId);
+              // Enough to tell two apart. The full ID is in the title and in the link.
+              const long = resourceId !== null && isUuid(resourceId);
+              const shown = long ? resourceId.slice(-8) : resourceId;
+              return (
+                <tr key={id}>
+                  <td>
+                    <Time at={at} />
+                  </td>
+                  <td title={entry.actorId ?? undefined}>{describeActor(entry)}</td>
+                  <td title={action}>
+                    {describeAction(action)}
+                    {outcome !== 'ALLOWED' && <strong> · refused</strong>}
+                  </td>
+                  <td>
+                    {describeResource(resourceType)}{' '}
+                    <span className="code" title={resourceId ?? undefined}>
+                      {subject === undefined ? (
+                        shown
+                      ) : (
+                        <Link href={`/t/${tenantId}/${subject}`} prefetch={false}>
+                          {shown}
+                        </Link>
+                      )}
+                    </span>
+                  </td>
+                  <td className="details">{describeDetails(details)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table>
       )}
       <nav className="pages" aria-label="Pages">
         {cursor !== undefined && <Link href={base}>Newest entries</Link>}

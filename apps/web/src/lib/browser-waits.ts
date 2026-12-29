@@ -1,4 +1,4 @@
-/** Ends early when the signal is aborted. */
+/** Ends early when the signal is aborted, or when the computer is online again. */
 export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) {
@@ -8,10 +8,12 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
     const finish = () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', finish);
+      window.removeEventListener('online', finish);
       resolve();
     };
     const timer = setTimeout(finish, ms);
     signal.addEventListener('abort', finish);
+    window.addEventListener('online', finish);
   });
 }
 

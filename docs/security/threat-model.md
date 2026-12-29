@@ -37,6 +37,7 @@ flowchart LR
 | Information disclosure | XSS through names, reasons, events or task output | Escaped rendering, a strict CSP with a new nonce per page, no raw HTML | Hostile text in a real browser. Task output is not shown yet | 5 |
 | Information disclosure | A new token's secret stays in the browser | Shown once, kept only in the memory of the page, never in its address or storage | Page and storage are searched after it was put away | 5 |
 | Information disclosure | Adding a member reveals who has an account | Members are added by user ID, which cannot be guessed; there is no search by name or address | Unknown ID in a real browser | 5 |
+| Spoofing | A link to the sign-in page leads to a copy of Relay afterwards | Only an address below `/t/` on the same website is accepted, read the way a browser reads it | Unit tests with made-up addresses, and a real browser | 5 |
 | Information disclosure | The console shows data its user may not see | It decides nothing: every read goes through the API with the user's session | Stranger and signed-out browser tests | 5 |
 | Denial of service | Tiny-chunk request bodies ([GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm)) | Fastify ≥ 5.12.9, nonzero `requestTimeout`, low `bodyLimit` | Slow-body test | 1, 6 |
 | Denial of service | One tenant floods the queue | Atomic quotas, limits per run and task type, fair claims, 429; 503 when the whole system is behind | Noisy-neighbour test | 2, 4 |

@@ -2,12 +2,15 @@ import { notFound } from 'next/navigation';
 import { RunsOverview } from '../../../../components/run-list.tsx';
 import { SignedIn } from '../../../../components/session.tsx';
 import { isUuid } from '../../../../lib/ids.ts';
+import { titleOf } from '../../../../lib/page-title.ts';
 import { readSearch } from '../../../../lib/run-search.ts';
 
 interface RunsPageProps {
   readonly params: Promise<{ tenantId: string }>;
   readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
+
+export const generateMetadata = ({ params }: RunsPageProps) => titleOf('Runs', params);
 
 export default async function RunsPage(props: RunsPageProps) {
   const { tenantId } = await props.params;

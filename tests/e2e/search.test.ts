@@ -65,7 +65,7 @@ describe('the search for runs in the console', () => {
     const workflow = await workflowOf(waiting[0]);
     await page.getByLabel('Workflow').selectOption(workflow);
     await button(page, 'Search').click();
-    await visible(page.getByText('No run matches.')).toBeVisible();
+    await visible(page.locator('main').getByText('No run matches.')).toBeVisible();
     await page.getByLabel('Status').selectOption('Not finished');
     await button(page, 'Search').click();
     await visible(rows(page)).toHaveCount(2);
@@ -79,7 +79,7 @@ describe('the search for runs in the console', () => {
 
     // The Back button also changes the form.
     await page.goBack();
-    await visible(page.getByText('No run matches.')).toBeVisible();
+    await visible(page.locator('main').getByText('No run matches.')).toBeVisible();
     await visible(page.getByLabel('Status')).toHaveValue('FAILED');
     await page.getByRole('link', { name: 'All runs' }).click();
     await visible(rows(page)).toHaveCount(3);

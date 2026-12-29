@@ -10,6 +10,7 @@ import { Graph } from './graph.tsx';
 import { Notice } from './notice.tsx';
 import { RunControls } from './run-controls.tsx';
 import { StatusLabel } from './status.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { AttemptTable, Timeline } from './timeline.tsx';
 import { useRun, useServerTime } from './use-run.ts';
@@ -161,28 +162,26 @@ function EventList(props: { readonly events: RunView['events']; readonly from: n
           Show {events.length - shown.length} earlier events
         </button>
       )}
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th className="number">No.</th>
-              <th className="number">After</th>
-              <th>What happened</th>
+      <Table label="Events">
+        <thead>
+          <tr>
+            <th className="number">No.</th>
+            <th className="number">After</th>
+            <th>What happened</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((event) => (
+            <tr key={event.seq}>
+              <td className="number muted">{event.seq}</td>
+              <td className="number" title={event.at}>
+                {duration(Date.parse(event.at) - from)}
+              </td>
+              <td>{describeEvent(event)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {shown.map((event) => (
-              <tr key={event.seq}>
-                <td className="number muted">{event.seq}</td>
-                <td className="number" title={event.at}>
-                  {duration(Date.parse(event.at) - from)}
-                </td>
-                <td>{describeEvent(event)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </Table>
     </section>
   );
 }

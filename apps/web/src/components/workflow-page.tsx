@@ -10,6 +10,7 @@ import { listVersions, loadVersion } from '../lib/workflows.ts';
 import { Graph } from './graph.tsx';
 import { Notice } from './notice.tsx';
 import { useRole } from './session.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { useLoaded } from './use-loaded.ts';
 
@@ -125,34 +126,32 @@ function Version({ shown }: { readonly shown: NonNullable<Loaded['shown']> }) {
       </section>
       <section aria-labelledby="tasks">
         <h2 id="tasks">Tasks</h2>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Task</th>
-                <th>Type</th>
-                <th>Runs after</th>
-                <th className="number">Time limit</th>
-                <th className="number">Attempts</th>
+        <Table label="Tasks of this version">
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Type</th>
+              <th>Runs after</th>
+              <th className="number">Time limit</th>
+              <th className="number">Attempts</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tasks.map(({ id, type, handlerVersion, dependsOn, timeoutMs, retry }) => (
+              <tr key={id}>
+                <td>{id}</td>
+                <td>
+                  {type} <span className="muted">v{handlerVersion}</span>
+                </td>
+                <td>{dependsOn.join(', ')}</td>
+                <td className="number">{typeof timeoutMs === 'number' && duration(timeoutMs)}</td>
+                <td className="number">
+                  {typeof retry['maxAttempts'] === 'number' && `up to ${retry['maxAttempts']}`}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {tasks.map(({ id, type, handlerVersion, dependsOn, timeoutMs, retry }) => (
-                <tr key={id}>
-                  <td>{id}</td>
-                  <td>
-                    {type} <span className="muted">v{handlerVersion}</span>
-                  </td>
-                  <td>{dependsOn.join(', ')}</td>
-                  <td className="number">{typeof timeoutMs === 'number' && duration(timeoutMs)}</td>
-                  <td className="number">
-                    {typeof retry['maxAttempts'] === 'number' && `up to ${retry['maxAttempts']}`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
         <details>
           <summary>Definition as JSON</summary>
           <pre className="scroll code">{writeJson(definition)}</pre>
@@ -185,38 +184,36 @@ function Versions(props: {
       <Notice error={error} stale={page !== undefined} />
       {page?.items.length === 0 && <p>No versions here.</p>}
       {page !== undefined && page.items.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Version</th>
-                <th>Published</th>
-                <th>Content hash</th>
+        <Table label="Versions">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Published</th>
+              <th>Content hash</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map(({ version, publishedAt, contentHash }) => (
+              <tr key={version}>
+                <td>
+                  {version === shown ? (
+                    <strong>v{version}, shown above</strong>
+                  ) : (
+                    <Link href={`${base}?version=${version}`} prefetch={false}>
+                      v{version}
+                    </Link>
+                  )}
+                </td>
+                <td>
+                  <Time at={publishedAt} />
+                </td>
+                <td className="code" title={contentHash}>
+                  {contentHash.slice(0, 12)}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {page.items.map(({ version, publishedAt, contentHash }) => (
-                <tr key={version}>
-                  <td>
-                    {version === shown ? (
-                      <strong>v{version}, shown above</strong>
-                    ) : (
-                      <Link href={`${base}?version=${version}`} prefetch={false}>
-                        v{version}
-                      </Link>
-                    )}
-                  </td>
-                  <td>
-                    <Time at={publishedAt} />
-                  </td>
-                  <td className="code" title={contentHash}>
-                    {contentHash.slice(0, 12)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
       <nav className="pages" aria-label="Pages of versions">
         {cursor !== undefined && <Link href={base}>Newest versions</Link>}

@@ -234,7 +234,7 @@ describe('the console', () => {
     const tenant = await engine.tenant();
     const { page } = await open();
     await page.goto(`${origin}/t/${tenant.id}/runs`);
-    await page.waitForURL(`${origin}/sign-in`);
+    await page.waitForURL(/\/sign-in\?next=/);
 
     await signIn(page, await viewerOf(tenant));
     await page.goto(`${origin}/t/${tenant.id}/runs`);
@@ -246,7 +246,7 @@ describe('the console', () => {
       [],
     );
     await page.goto(`${origin}/t/${tenant.id}/runs`);
-    await page.waitForURL(`${origin}/sign-in`);
+    await page.waitForURL(/\/sign-in\?next=/);
   });
 
   it('explains a sign-in that failed, in its own words', async () => {
@@ -313,13 +313,15 @@ describe('the console', () => {
     await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
     await visible(page.locator('dd [data-status="QUEUED"]')).toBeVisible();
     await ui.killApi();
-    await visible(page.getByText('may be out of date')).toBeVisible();
-    await visible(page.locator('dd [data-status="QUEUED"]')).toBeVisible();
-
-    await ui.restartApi();
+    try {
+      await visible(page.locator('.notice')).toContainText('may be out of date');
+      await visible(page.locator('dd [data-status="QUEUED"]')).toBeVisible();
+    } finally {
+      await ui.restartApi(); // Or every later test would fail as well.
+    }
     assert.equal((await engine.cancel(tenant, run)).status, 200);
     await expect(page.locator('dd [data-status="CANCELLED"]')).toBeVisible({ timeout: 20_000 });
-    assert.equal(await page.getByText('may be out of date').count(), 0);
+    await visible(page.locator('.notice')).toHaveCount(0);
   });
 
   it('lists what failed, warns about uncertain effects, and leads to the run', async () => {

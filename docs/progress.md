@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 to 5.4 and 5.6 are done, and 5.5 is in progress.
+**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, all slices are done. The gate waits for the owner.
 
 ## Phase 0 checklist
 
@@ -469,9 +469,52 @@ No migration and no new dependency.
 
 **Limits:** no search in inputs or errors. The workflow filter lists the newest 100; the page of an older workflow leads to its runs. A list of matches has no total. A worker that was killed looks alive for up to 30 s. The page does not say when a limit, not a missing worker, holds a task back; the limits page does.
 
+### Slice 5.5, 2026-12-29
+
+- **Keyboard and screen readers:** every page has its own title, a link past the menu, and named tables. After a link, the focus is on the content of the new page. Tables wider than the screen can be scrolled with the keyboard. The result of a search and a lost connection are read out once, not at every refresh.
+- **Eyes and fingers:** the edges of inputs and buttons now have a contrast of at least 3:1 (before: 1.7:1), and everything that can be pressed is at least 24 pixels high.
+- **Phones:** no page is wider than a screen of 320 pixels. Only tables and graphs scroll sideways.
+- **Errors:** the console tells apart being offline, a server that does not answer, too many requests, a wrong address, and a page that does not exist or is not allowed. It tries again as soon as the connection is back.
+- **Signing in** leads to the page that somebody wanted, with its search.
+- No migration, no new dependency, no change to the API.
+
+| Risk | What happens | Tested by |
+|---|---|---|
+| A link to the sign-in page leads to another website afterwards | Only pages of a workspace on the same website are accepted | Unit tests, also with random addresses, and a browser test |
+| A page changes later and gets worse again | A test opens each page in light colours, dark colours and at 320 pixels. It measures names, headings, contrast, sizes and width | Browser test on 20 views |
+| A screen reader is interrupted every few seconds | A message is only written when its words change | Browser test that records every message |
+| Something works only with a mouse | One test creates, publishes and starts a workflow with the keyboard alone, and checks that the focus is visible at every stop | Browser test |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 168 unit, 8 contract, 472 integration and 49 browser tests, none skipped |
+| Deliberate mistakes in the new code | 16 of 17 caught. The other one changed nothing, because the browser reads the address in the same way afterwards |
+
+**Decision:** the checks are our own and follow WCAG 2.2, level AA, in the points listed above. They are not a full audit, and Relay does not claim to conform. The usual tool, `axe-core`, would be a new dependency and needs the owner's approval.
+
+Three full browser runs failed before the last one passed, each because of a test and not the console. Two older tests found a message twice, because it now also exists for screen readers; one of them then left the API switched off, so 13 later tests failed too. The new keyboard test pressed Tab before the focus had moved to a new task. All three are fixed. The keyboard test then passed 13 times in a row, 12 of them three at a time.
+
+**Limits:** nobody has tried the console with a real screen reader yet. Tests use Chromium only. While a change is being saved, its button is disabled and loses the focus. The browser's Back button still leaves the editor without asking about unsaved changes.
+
+### Phase 5 gate, 2026-12-29
+
+| Gate requirement | Result |
+|---|---|
+| A user creates, publishes and executes a workflow | Pass, with the mouse and with the keyboard alone |
+| Monitors it live | Pass; events arrive through the stream, without asking |
+| Reconnects | Pass; after the API was gone, after the page was hidden, and after being offline. F20: 12 lost connections without a gap or a repeat |
+| Reruns and cancels | Pass; also when the first answer is lost |
+| Sees failures and attempts | Pass; a killed worker, a list of failed tasks, and every attempt as a bar and in a table |
+| A viewer cannot change anything | Pass; the API refuses by role, and the pages offer no buttons |
+| Another tenant is denied | Pass; on every page of the console, in the API and in the database |
+| Loading, errors, keyboard and mobile are checked | Pass; see slice 5.5 |
+| No pretend metrics | Every number on a page comes from the API |
+
+**Phase 5 gate: waits for the owner.**
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Slice 5.5: accessibility, mobile and error states. The owner approved the start on 2026-12-29.
-2. The Phase 5 gate.
+1. The Phase 5 gate: the owner approves it or asks for changes.
+2. Then Phase 6, hardening. It starts only with the owner's approval.

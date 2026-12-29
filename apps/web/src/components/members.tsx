@@ -9,6 +9,7 @@ import { ConfirmButton } from './dialog.tsx';
 import { Labelled } from './fields.tsx';
 import { Notice } from './notice.tsx';
 import { useSession } from './session.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { useAction, useGo } from './use-action.ts';
 import { useLoaded } from './use-loaded.ts';
@@ -61,28 +62,26 @@ export function Members({ tenantId }: { readonly tenantId: string }) {
       {members === undefined && error === undefined && <p className="muted">Loading</p>}
       {members !== undefined && (
         <>
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Person</th>
-                  <th>Role</th>
-                  <th>Member since</th>
-                  <th>Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => (
-                  <MemberRow
-                    key={member.userId}
-                    tenantId={tenantId}
-                    member={member}
-                    reload={reload}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table label="Members">
+            <thead>
+              <tr>
+                <th>Person</th>
+                <th>Role</th>
+                <th>Member since</th>
+                <th>Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((member) => (
+                <MemberRow
+                  key={member.userId}
+                  tenantId={tenantId}
+                  member={member}
+                  reload={reload}
+                />
+              ))}
+            </tbody>
+          </Table>
           <AddMember tenantId={tenantId} members={members} reload={reload} />
         </>
       )}

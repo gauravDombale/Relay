@@ -7,6 +7,7 @@ import { shownState, type RunView } from '../lib/run-view.ts';
 import { statusOf } from '../lib/status.ts';
 import { place, type Attempt, type Lane } from '../lib/timeline.ts';
 import { StatusLabel, ToneIcon } from './status.tsx';
+import { Table } from './table.tsx';
 
 interface TimelineProps {
   readonly lanes: readonly Lane[];
@@ -160,37 +161,35 @@ function AttemptBar(props: {
 /** Everything the bars show, in words and numbers. */
 export function AttemptTable({ lanes, from, to }: Omit<TimelineProps, 'tasks' | 'paused'>) {
   return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Task</th>
-            <th className="number">Attempt</th>
-            <th>Outcome</th>
-            <th className="number">Started after</th>
-            <th className="number">Took</th>
-            <th>Worker</th>
-            <th>Code</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lanes.flatMap((lane) =>
-            lane.attempts.map((attempt) => (
-              <tr key={`${lane.taskId}/${attempt.number}`}>
-                <td>{lane.nodeId}</td>
-                <td className="number">{attempt.number}</td>
-                <td>
-                  <StatusLabel name={attempt.outcome} />
-                </td>
-                <td className="number">{duration(attempt.start - from)}</td>
-                <td className="number">{duration((attempt.end ?? to) - attempt.start)}</td>
-                <td className="code">{attempt.workerId && shortId(attempt.workerId)}</td>
-                <td className="code">{attempt.code}</td>
-              </tr>
-            )),
-          )}
-        </tbody>
-      </table>
-    </div>
+    <Table label="Attempts">
+      <thead>
+        <tr>
+          <th>Task</th>
+          <th className="number">Attempt</th>
+          <th>Outcome</th>
+          <th className="number">Started after</th>
+          <th className="number">Took</th>
+          <th>Worker</th>
+          <th>Code</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lanes.flatMap((lane) =>
+          lane.attempts.map((attempt) => (
+            <tr key={`${lane.taskId}/${attempt.number}`}>
+              <td>{lane.nodeId}</td>
+              <td className="number">{attempt.number}</td>
+              <td>
+                <StatusLabel name={attempt.outcome} />
+              </td>
+              <td className="number">{duration(attempt.start - from)}</td>
+              <td className="number">{duration((attempt.end ?? to) - attempt.start)}</td>
+              <td className="code">{attempt.workerId && shortId(attempt.workerId)}</td>
+              <td className="code">{attempt.code}</td>
+            </tr>
+          )),
+        )}
+      </tbody>
+    </Table>
   );
 }

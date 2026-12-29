@@ -10,6 +10,7 @@ import { ConfirmButton } from './dialog.tsx';
 import { Labelled, NumberField } from './fields.tsx';
 import { Notice } from './notice.tsx';
 import { useRole } from './session.tsx';
+import { Table } from './table.tsx';
 import { useAction } from './use-action.ts';
 import { useLoaded } from './use-loaded.ts';
 import { usePolling } from './use-polling.ts';
@@ -69,28 +70,26 @@ function Usage({ limits }: { readonly limits: Limits }) {
   return (
     <section aria-labelledby="usage">
       <h2 id="usage">Now</h2>
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>What</th>
-              <th className="number">Used</th>
-              <th className="number">At most</th>
-              <th>When it is used up</th>
+      <Table label="Current use">
+        <thead>
+          <tr>
+            <th>What</th>
+            <th className="number">Used</th>
+            <th className="number">At most</th>
+            <th>When it is used up</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ name, used, limit, words, full }) => (
+            <tr key={name}>
+              <td>{name}</td>
+              <td className="number">{words(used)}</td>
+              <td className="number">{words(limit)}</td>
+              <td>{used >= limit ? <strong>{full} now</strong> : full}</td>
             </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ name, used, limit, words, full }) => (
-              <tr key={name}>
-                <td>{name}</td>
-                <td className="number">{words(used)}</td>
-                <td className="number">{words(limit)}</td>
-                <td>{used >= limit ? <strong>{full} now</strong> : full}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </Table>
     </section>
   );
 }
@@ -111,51 +110,49 @@ function TaskTypes(props: {
       </p>
       {limits.taskTypes.length === 0 && <p>No task type has its own limit.</p>}
       {limits.taskTypes.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Task type</th>
-                <th className="number">Running</th>
-                <th className="number">At most</th>
-                {mayChange && <th>Change</th>}
+        <Table label="Limits by task type">
+          <thead>
+            <tr>
+              <th>Task type</th>
+              <th className="number">Running</th>
+              <th className="number">At most</th>
+              {mayChange && <th>Change</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {limits.taskTypes.map(({ type, used, limit }) => (
+              <tr key={type}>
+                <td>{type}</td>
+                <td className="number">{used}</td>
+                <td className="number">{limit}</td>
+                {mayChange && (
+                  <td>
+                    <ConfirmButton
+                      label="Remove"
+                      name={`Remove the limit of ${type}`}
+                      title={`Remove the limit of ${type}?`}
+                      confirm="Remove the limit"
+                      unconfirmed={tryAgain}
+                      onSettled={reload}
+                      act={() =>
+                        send((options) =>
+                          withoutBody(
+                            api.DELETE(path, {
+                              ...options,
+                              params: { path: { tenantId, type } },
+                            }),
+                          ),
+                        )
+                      }
+                    >
+                      <p>Waiting tasks of this type may then start at once.</p>
+                    </ConfirmButton>
+                  </td>
+                )}
               </tr>
-            </thead>
-            <tbody>
-              {limits.taskTypes.map(({ type, used, limit }) => (
-                <tr key={type}>
-                  <td>{type}</td>
-                  <td className="number">{used}</td>
-                  <td className="number">{limit}</td>
-                  {mayChange && (
-                    <td>
-                      <ConfirmButton
-                        label="Remove"
-                        name={`Remove the limit of ${type}`}
-                        title={`Remove the limit of ${type}?`}
-                        confirm="Remove the limit"
-                        unconfirmed={tryAgain}
-                        onSettled={reload}
-                        act={() =>
-                          send((options) =>
-                            withoutBody(
-                              api.DELETE(path, {
-                                ...options,
-                                params: { path: { tenantId, type } },
-                              }),
-                            ),
-                          )
-                        }
-                      >
-                        <p>Waiting tasks of this type may then start at once.</p>
-                      </ConfirmButton>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
       {mayChange && <SetLimit tenantId={tenantId} reload={reload} />}
     </section>

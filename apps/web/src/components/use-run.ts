@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { isSignedOut, isTemporary } from '../api/client.ts';
 import { sleep, visible } from '../lib/browser-waits.ts';
@@ -9,10 +8,11 @@ import type { RunEvent } from '../lib/events.ts';
 import { follow } from '../lib/follow.ts';
 import { loadRun, updateRun, type RunView } from '../lib/run-view.ts';
 import type { Polled } from './use-polling.ts';
+import { useSignIn } from './use-sign-in.ts';
 
 /** Follows a run until it has finished. */
 export function useRun(tenantId: string, runId: string): Polled<RunView> {
-  const router = useRouter();
+  const signIn = useSignIn();
   const [state, setState] = useState<Polled<RunView>>({ data: undefined, error: undefined });
   useEffect(() => {
     const path = { tenantId, runId };
@@ -35,14 +35,14 @@ export function useRun(tenantId: string, runId: string): Polled<RunView> {
         setState({ data, error: undefined });
       },
       onError: (error) => {
-        if (isSignedOut(error)) router.replace('/sign-in');
+        if (isSignedOut(error)) signIn();
         else setState((current) => ({ data: current.data, error }));
       },
     });
     return () => {
       controller.abort();
     };
-  }, [tenantId, runId, router]);
+  }, [tenantId, runId, signIn]);
   return state;
 }
 

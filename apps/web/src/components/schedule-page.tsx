@@ -12,6 +12,7 @@ import { ConfirmButton } from './dialog.tsx';
 import { Notice } from './notice.tsx';
 import { NextTime } from './schedule-list.tsx';
 import { useRole } from './session.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { useAction, useGo } from './use-action.ts';
 import { usePolling } from './use-polling.ts';
@@ -178,41 +179,39 @@ function Firings(props: { readonly path: SchedulePath; readonly cursor: string |
       <Notice error={error} stale={page !== undefined} />
       {page?.items.length === 0 && <p>No time of this schedule has come yet.</p>}
       {page !== undefined && page.items.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>What happened</th>
-                <th>Run</th>
+        <Table label="Times of this schedule">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>What happened</th>
+              <th>Run</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map((firing) => (
+              <tr key={firing.scheduledAt}>
+                <td>
+                  <Time at={firing.scheduledAt} />
+                </td>
+                <td>
+                  {describeFiring(firing)}
+                  {firing.missedSince !== null && (
+                    <div className="muted">
+                      Stands for all times since <Time at={firing.missedSince} />
+                    </div>
+                  )}
+                </td>
+                <td>
+                  {firing.runId !== null && (
+                    <Link href={`/t/${tenantId}/runs/${firing.runId}`} prefetch={false}>
+                      {firing.runId.slice(-8)}
+                    </Link>
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {page.items.map((firing) => (
-                <tr key={firing.scheduledAt}>
-                  <td>
-                    <Time at={firing.scheduledAt} />
-                  </td>
-                  <td>
-                    {describeFiring(firing)}
-                    {firing.missedSince !== null && (
-                      <div className="muted">
-                        Stands for all times since <Time at={firing.missedSince} />
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    {firing.runId !== null && (
-                      <Link href={`/t/${tenantId}/runs/${firing.runId}`} prefetch={false}>
-                        {firing.runId.slice(-8)}
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
       <nav className="pages" aria-label="Pages of times">
         {cursor !== undefined && <Link href={base}>Latest times</Link>}

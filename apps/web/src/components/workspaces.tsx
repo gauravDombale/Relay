@@ -1,14 +1,27 @@
 'use client';
 
 import Link from 'next/link';
-import type { SubmitEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState, type SubmitEvent } from 'react';
 import { api } from '../api/client.ts';
+import { rememberedReturnPath, rememberReturnPath } from '../lib/return-path.ts';
 import { Copyable } from './copy.tsx';
 import { useSession } from './session.tsx';
 import { useAction, useGo } from './use-action.ts';
 import { useSend } from './use-send.ts';
 
+/** The first page after signing in. Leads on to the page that somebody wanted to see. */
 export function Workspaces() {
+  const router = useRouter();
+  const [next] = useState(rememberedReturnPath);
+  useEffect(() => {
+    rememberReturnPath(undefined);
+    if (next !== undefined) router.replace(next);
+  }, [next, router]);
+  return next === undefined ? <WorkspaceList /> : <p className="muted">Loading</p>;
+}
+
+function WorkspaceList() {
   const { tenants, user } = useSession();
   return (
     <>

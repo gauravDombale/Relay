@@ -7,6 +7,7 @@ import { Copyable } from './copy.tsx';
 import { ConfirmButton } from './dialog.tsx';
 import { Labelled, NumberField } from './fields.tsx';
 import { Notice } from './notice.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { useAction } from './use-action.ts';
 import { useLeaveGuard } from './use-leave-guard.ts';
@@ -45,66 +46,64 @@ export function Tokens({ tenantId }: { readonly tenantId: string }) {
       {data === undefined && error === undefined && <p className="muted">Loading</p>}
       {data?.tokens.length === 0 && <p>No API tokens here.</p>}
       {data !== undefined && data.tokens.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Token</th>
-                <th>May</th>
-                <th>Created</th>
-                <th>State</th>
-                <th>Change</th>
+        <Table label="API tokens">
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>May</th>
+              <th>Created</th>
+              <th>State</th>
+              <th>Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.tokens.map(({ id, name, scopes: held, createdAt, expiresAt, revokedAt }) => (
+              <tr key={id}>
+                <td>{name}</td>
+                <td>{held.map(wordsOf).join(', ')}</td>
+                <td>
+                  <Time at={createdAt} />
+                </td>
+                <td>
+                  {revokedAt !== null ? (
+                    <>
+                      Revoked <Time at={revokedAt} />
+                    </>
+                  ) : (
+                    <>
+                      {Date.parse(expiresAt) <= data.serverTime ? 'Expired' : 'Works until'}{' '}
+                      <Time at={expiresAt} />
+                    </>
+                  )}
+                </td>
+                <td>
+                  {revokedAt === null && (
+                    <ConfirmButton
+                      label="Revoke"
+                      name={`Revoke ${name}`}
+                      title={`Revoke ${name}?`}
+                      confirm="Revoke the token"
+                      unconfirmed="Relay did not confirm this. You can safely try again."
+                      onSettled={reload}
+                      act={() =>
+                        send((options) =>
+                          withoutBody(
+                            api.DELETE('/api/v1/tenants/{tenantId}/api-tokens/{tokenId}', {
+                              ...options,
+                              params: { path: { tenantId, tokenId: id } },
+                            }),
+                          ),
+                        )
+                      }
+                    >
+                      <p>Programs that use it lose access. This cannot be undone.</p>
+                    </ConfirmButton>
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {data.tokens.map(({ id, name, scopes: held, createdAt, expiresAt, revokedAt }) => (
-                <tr key={id}>
-                  <td>{name}</td>
-                  <td>{held.map(wordsOf).join(', ')}</td>
-                  <td>
-                    <Time at={createdAt} />
-                  </td>
-                  <td>
-                    {revokedAt !== null ? (
-                      <>
-                        Revoked <Time at={revokedAt} />
-                      </>
-                    ) : (
-                      <>
-                        {Date.parse(expiresAt) <= data.serverTime ? 'Expired' : 'Works until'}{' '}
-                        <Time at={expiresAt} />
-                      </>
-                    )}
-                  </td>
-                  <td>
-                    {revokedAt === null && (
-                      <ConfirmButton
-                        label="Revoke"
-                        name={`Revoke ${name}`}
-                        title={`Revoke ${name}?`}
-                        confirm="Revoke the token"
-                        unconfirmed="Relay did not confirm this. You can safely try again."
-                        onSettled={reload}
-                        act={() =>
-                          send((options) =>
-                            withoutBody(
-                              api.DELETE('/api/v1/tenants/{tenantId}/api-tokens/{tokenId}', {
-                                ...options,
-                                params: { path: { tenantId, tokenId: id } },
-                              }),
-                            ),
-                          )
-                        }
-                      >
-                        <p>Programs that use it lose access. This cannot be undone.</p>
-                      </ConfirmButton>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
       <CreateToken tenantId={tenantId} reload={reload} />
     </section>

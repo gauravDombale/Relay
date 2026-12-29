@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { createContext, use, useMemo, useState, type ReactNode } from 'react';
+import { createContext, use, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { answer, api } from '../api/client.ts';
 import type { paths } from '../api/schema.d.ts';
 import { canManage, canOperate } from '../lib/roles.ts';
@@ -42,11 +42,21 @@ const sections = [
 export const useRole = (tenantId: string): string | undefined =>
   useSession().tenants.find(({ id }) => id === tenantId)?.role;
 
+let previousPage: string | undefined;
+
 /** The frame of every page behind sign-in. Without a session, it leads to the sign-in page. */
 export function SignedIn({ children }: { readonly children: ReactNode }) {
   const { data: me, error, reload } = usePolling(loadMe, once, 2_000);
   const session = useMemo(() => me && { ...me, reload }, [me, reload]);
   const pathname = usePathname();
+  // A link that was followed is gone, and the focus with it. So the next page takes it, unless this
+  // is the first page: there, the browser begins at the top.
+  useEffect(() => {
+    if (previousPage !== undefined && previousPage !== pathname) {
+      document.getElementById('content')?.focus({ preventScroll: true });
+    }
+    previousPage = pathname;
+  }, [pathname]);
   const tenant = me?.tenants.find(({ id }) => pathname.startsWith(`/t/${id}/`));
   return (
     <>
@@ -75,7 +85,7 @@ export function SignedIn({ children }: { readonly children: ReactNode }) {
         {me && <span className="muted">{me.user?.displayName ?? me.user?.email}</span>}
         {me && <SignOut csrfToken={me.csrfToken} />}
       </header>
-      <main>
+      <main id="content" tabIndex={-1}>
         <Notice error={error} stale={false} />
         {session && <SessionContext value={session}>{children}</SessionContext>}
       </main>

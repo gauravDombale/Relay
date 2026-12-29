@@ -3,7 +3,7 @@
 import { useState, type SubmitEvent } from 'react';
 
 /** For local development. The API refuses it in production. */
-export function DevLogin() {
+export function DevLogin({ next }: { readonly next: string | undefined }) {
   const [problem, setProblem] = useState<string>();
   const signIn = async (name: string) => {
     setProblem(undefined);
@@ -15,7 +15,7 @@ export function DevLogin() {
         signal: AbortSignal.timeout(10_000),
       });
       if (!ok) throw new Error('The development login was refused');
-      window.location.assign('/');
+      window.location.assign(next ?? '/');
     } catch {
       setProblem('That did not work. Use lowercase letters, digits and hyphens.');
     }
