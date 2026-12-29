@@ -16,8 +16,9 @@ export const listWorkflows = async (
   tenantId: string,
   cursor: string | undefined,
   signal: AbortSignal,
+  limit = 25,
 ) => {
-  const query = { limit: '25', ...(cursor !== undefined && { cursor }) };
+  const query = { limit: String(limit), ...(cursor !== undefined && { cursor }) };
   const params = { path: { tenantId }, query };
   return (await answer(api.GET('/api/v1/tenants/{tenantId}/workflows', { params, signal }))).data;
 };
@@ -33,8 +34,9 @@ export const listVersions = async (
   path: WorkflowPath,
   cursor: string | undefined,
   signal: AbortSignal,
+  limit = 10,
 ) => {
-  const query = { limit: '10', ...(cursor !== undefined && { cursor }) };
+  const query = { limit: String(limit), ...(cursor !== undefined && { cursor }) };
   const params = { path, query };
   return (
     await answer(

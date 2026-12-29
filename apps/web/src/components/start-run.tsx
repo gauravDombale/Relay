@@ -1,19 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useCallback, useRef, useState } from 'react';
-import { api, ApiError, isTemporary, type Problem } from '../api/client.ts';
+import { useCallback, useState } from 'react';
+import { api } from '../api/client.ts';
 import type { JsonObject } from '../lib/json.ts';
 import { canWrite } from '../lib/roles.ts';
-import { fitsForm, readFields } from '../lib/schema-form.ts';
 import { loadVersion } from '../lib/workflows.ts';
-import { ObjectFields } from './fields.tsx';
+import { InputFields, useUnreadable } from './input-fields.tsx';
 import { Notice } from './notice.tsx';
 import { Problems } from './problems.tsx';
 import { useRole } from './session.tsx';
+import { useAction, useGo } from './use-action.ts';
+import { useKey } from './use-key.ts';
 import { useLoaded } from './use-loaded.ts';
-import { explain, useSend } from './use-send.ts';
+import { useSend } from './use-send.ts';
 
 interface StartRunProps {
   readonly tenantId: string;
@@ -49,58 +49,31 @@ export function StartRun({ tenantId, workflowId, version }: StartRunProps) {
   );
 }
 
-/** Works without HTTPS too, unlike `crypto.randomUUID`. */
-const newKey = (): string =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-
 function StartForm(props: {
   readonly tenantId: string;
   readonly shown: NonNullable<Loaded['shown']>;
 }) {
   const { tenantId, shown } = props;
   const { workflowId, version, definition } = shown;
-  const schema = definition['inputSchema'];
-  const fields = readFields(schema);
   const send = useSend();
-  const router = useRouter();
+  const { go, leaving } = useGo();
+  const { busy, message, problems, run } = useAction();
   const [input, setInput] = useState<JsonObject>({});
-  const [unreadable, setUnreadable] = useState<ReadonlyMap<string, string>>(new Map());
-  const [asJson, setAsJson] = useState(fields === undefined);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string>();
-  const [problems, setProblems] = useState<readonly Problem[]>([]);
-  // The same input keeps its key, so pressing Start again cannot start it a second time.
-  const last = useRef({ text: '', key: '' });
+  const [unreadable, onUnreadable] = useUnreadable();
+  const keyFor = useKey();
 
-  const start = async () => {
-    const body = { version, input: { ...input } };
-    const text = JSON.stringify(body);
-    if (last.current.text !== text) last.current = { text, key: newKey() };
-    const { key } = last.current;
-    setBusy(true);
-    setMessage(undefined);
-    setProblems([]);
-    try {
-      const run = await send((options) =>
+  const start = () =>
+    run(async () => {
+      const body = { version, input: { ...input } };
+      const started = await send((options) =>
         api.POST('/api/v1/tenants/{tenantId}/workflows/{workflowId}/runs', {
           ...options,
-          params: { path: { tenantId, workflowId }, header: { 'idempotency-key': key } },
+          params: { path: { tenantId, workflowId }, header: { 'idempotency-key': keyFor(body) } },
           body,
         }),
       );
-      router.push(`/t/${tenantId}/runs/${run.id}`);
-    } catch (error) {
-      setBusy(false);
-      if (error instanceof ApiError) setProblems(error.problems);
-      setMessage(
-        isTemporary(error)
-          ? 'Relay did not confirm the start. Press Start again: the same input cannot start twice.'
-          : explain(error),
-      );
-    }
-  };
+      go(`/t/${tenantId}/runs/${started.id}`);
+    }, 'Relay did not confirm the start. Press Start again: the same input cannot start twice.');
   return (
     <form
       onSubmit={(event) => {
@@ -108,39 +81,15 @@ function StartForm(props: {
         void start();
       }}
     >
-      {fields !== undefined && (
-        <p>
-          <button
-            type="button"
-            disabled={unreadable.size > 0 || (asJson && !fitsForm(fields, input))}
-            onClick={() => {
-              setAsJson(!asJson);
-            }}
-          >
-            {asJson ? 'Use the form' : 'Write the input as JSON'}
-          </button>
-        </p>
-      )}
-      <ObjectFields
-        schema={schema}
-        label="Input"
-        path="input"
+      <InputFields
+        schema={definition['inputSchema']}
         value={input}
-        asJson={asJson}
-        insist
         unreadable={unreadable}
-        onUnreadable={(path, text) => {
-          setUnreadable((current) => {
-            const next = new Map(current);
-            if (text === undefined) next.delete(path);
-            else next.set(path, text);
-            return next;
-          });
-        }}
+        onUnreadable={onUnreadable}
         onChange={setInput}
       />
       <p>
-        <button type="submit" className="primary" disabled={busy || unreadable.size > 0}>
+        <button type="submit" className="primary" disabled={busy || leaving || unreadable.size > 0}>
           Start
         </button>
       </p>

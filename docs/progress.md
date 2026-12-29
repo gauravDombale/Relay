@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 to 5.3 are done and 5.4 and 5.5 remain.
+**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 to 5.4 are done and 5.5 remains.
 
 ## Phase 0 checklist
 
@@ -411,8 +411,42 @@ One browser run stopped because the laptop went to sleep in the middle of it. It
 
 **Limits:** someone whose access ended may receive events for up to 60 s more, as ADR 0006 accepts. The lists of runs and failed tasks still ask every 5 s. The load of 100 streams on the database is not measured yet; that belongs to Phase 8.
 
+### Slice 5.4, 2026-12-29
+
+The console can now change everything that the API offers to people:
+
+- **Runs:** pause, resume, cancel with a reason, continue in a new run, or run everything again. If the effect of a task is unclear, the dialog lists the task, and an admin or owner must confirm that they checked it.
+- **Schedules:** a list, a page with what happened at each time, and a form that uses the input schema of the workflow.
+- **Access:** members and their roles, and API tokens. A token's secret is shown once.
+- **Limits:** current use, and limits by task type.
+- **Audit log:** in words, with names.
+- **Workspaces:** creating one, and the user ID that somebody needs to join another.
+
+No migration and no new dependency.
+
+**Found and fixed in the API:** [ADR 0005](adr/0005-tenancy-auth-rls.md) lets only admins and owners resolve an unclear effect, but since slice 4.5 editors and tokens with `run:write` could do it too. They now get 403. A program that acknowledged effects with a token must leave this to a person.
+
+**Added to the API:** the audit log also gives the name of whoever acted, if they are still a member.
+
+| Acceptance | Result |
+|---|---|
+| A lost answer does not make somebody rerun, schedule or grant something twice | Pass: a rerun keeps its key, also when its dialog was closed; a schedule recognizes its own change; a token whose secret was lost can be revoked |
+| Nobody overwrites the schedule of another without a choice | Pass |
+| Every page follows the role table, and shows nothing to a stranger | Pass; a unit test also compares the console's roles with the permissions of the API |
+| Destructive changes need a second step | Pass, with the browser's own dialog; Escape changes nothing and returns the focus |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 160 unit, 8 contract, 454 integration and 32 browser tests, none skipped |
+| Deliberate mistakes in the new code | 17 of 17 caught. Two were missed at first, because the browser tests looked too early or used only Escape; both tests are stronger now |
+
+**Limits:** creating a workspace has no protection against doing it twice after a lost answer; the page shows the list and says to look first. A schedule's form lists the newest 100 workflows; others start from their own page. Members have no invitations by email.
+
+**Conflict to decide:** the [specification](specification.md) also asks the console for a *run search* and the *status of workers*. No slice in the backlog contains them, and the API has neither. The limits page shows how much work waits, but not the workers. See the next action.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 5.4: run controls, schedules, members, tokens, the audit log and creating a workspace, all in the console.
+1. The owner decides whether run search and worker status become part of slice 5.5, a slice of their own, or a change to the specification.
+2. Slice 5.5: accessibility, mobile and error states. Then the Phase 5 gate.

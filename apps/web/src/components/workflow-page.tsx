@@ -5,7 +5,7 @@ import { useCallback, useMemo } from 'react';
 import { readTasks } from '../lib/definition.ts';
 import { duration } from '../lib/format.ts';
 import { writeJson } from '../lib/json.ts';
-import { canWrite } from '../lib/roles.ts';
+import { canOperate, canWrite } from '../lib/roles.ts';
 import { listVersions, loadVersion } from '../lib/workflows.ts';
 import { Graph } from './graph.tsx';
 import { Notice } from './notice.tsx';
@@ -30,7 +30,8 @@ export function WorkflowPage(props: WorkflowPageProps) {
     [tenantId, workflowId, version],
   );
   const { data, error } = useLoaded(load);
-  const mayWrite = canWrite(useRole(tenantId));
+  const role = useRole(tenantId);
+  const mayWrite = canWrite(role);
   const base = `/t/${tenantId}/workflows/${workflowId}`;
   const shown = data?.shown;
   return (
@@ -53,6 +54,14 @@ export function WorkflowPage(props: WorkflowPageProps) {
               <Link className="button" href={`${base}/edit`}>
                 Edit the draft
               </Link>
+              {shown && canOperate(role) && (
+                <Link
+                  className="button"
+                  href={`/t/${tenantId}/schedules/new?workflow=${workflowId}`}
+                >
+                  Schedule it
+                </Link>
+              )}
             </p>
           )}
           {shown ? <Version shown={shown} /> : <p>This workflow is not published yet.</p>}

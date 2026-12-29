@@ -17,6 +17,7 @@
     "@types/react-dom": "19.3.0"
   },
   "exports": {
+    "./audit": "./src/lib/audit.ts",
     "./definition": "./src/lib/definition.ts",
     "./events": "./src/lib/events.ts",
     "./follow": "./src/lib/follow.ts",
@@ -24,6 +25,8 @@
     "./graph": "./src/lib/graph.ts",
     "./json": "./src/lib/json.ts",
     "./poll": "./src/lib/poll.ts",
+    "./roles": "./src/lib/roles.ts",
+    "./schedule-values": "./src/lib/schedule-values.ts",
     "./schema-form": "./src/lib/schema-form.ts",
     "./settings": "./src/lib/settings.ts",
     "./timeline": "./src/lib/timeline.ts"

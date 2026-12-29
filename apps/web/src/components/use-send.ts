@@ -50,5 +50,6 @@ export function explain(error: unknown): string {
     return 'Someone else is signed in now. Copy your work, then reload this page.';
   }
   if (error.status === 403) return 'Your role does not allow this.';
+  if (error.code === 'LAST_OWNER') return 'A workspace must keep at least one owner.';
   return `${error.message}.`;
 }

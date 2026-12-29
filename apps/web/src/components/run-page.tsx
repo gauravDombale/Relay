@@ -8,6 +8,7 @@ import { shownState, type RunView } from '../lib/run-view.ts';
 import { buildLanes } from '../lib/timeline.ts';
 import { Graph } from './graph.tsx';
 import { Notice } from './notice.tsx';
+import { RunControls } from './run-controls.tsx';
 import { StatusLabel } from './status.tsx';
 import { Time } from './time.tsx';
 import { AttemptTable, Timeline } from './timeline.tsx';
@@ -58,6 +59,7 @@ function RunDetails(props: {
           Show this version of the workflow
         </Link>
       </p>
+      <RunControls tenantId={tenantId} runId={run.id} status={run.status} />
       <dl className="facts">
         <div>
           <dt>Status</dt>

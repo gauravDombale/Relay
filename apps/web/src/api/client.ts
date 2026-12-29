@@ -41,6 +41,21 @@ export async function answer<T>(
   return { data, serverTime: Number.isNaN(time) ? Date.now() : time };
 }
 
+/** For a change that is answered without a body, which would look like a lost answer otherwise. */
+export async function withoutBody(
+  request: Promise<{ error?: unknown; response: Response }>,
+): Promise<{ data?: true; error?: unknown; response: Response }> {
+  const { error, response } = await request;
+  return { error, response, ...(response.ok && { data: true }) };
+}
+
+/**
+ * True if a change may have been made although no success was reported: the answer was lost, or
+ * the server failed after it began.
+ */
+export const isUnconfirmed = (error: unknown): boolean =>
+  !(error instanceof ApiError) || error.status >= 500 || error.status === 408;
+
 export const isSignedOut = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 401;
 

@@ -228,6 +228,48 @@ legend {
 .panel h2 {
   margin-top: 1rem;
 }
+h3 {
+  margin: 0.75rem 0;
+  font-size: 1rem;
+}
+td .actions {
+  margin: 0;
+}
+.hint code,
+td time {
+  white-space: nowrap;
+}
+td .actions,
+td > button {
+  white-space: nowrap;
+}
+.details {
+  min-width: 14rem;
+  overflow-wrap: anywhere;
+}
+.copyable code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+dialog {
+  width: min(34rem, calc(100vw - 2rem));
+  padding: 0.25rem 1.25rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--axis);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+dialog h2 {
+  margin-top: 1rem;
+}
+dialog .actions {
+  justify-content: flex-end;
+  margin-top: 1.25rem;
+}
 .problems {
   margin: 1rem 0;
   padding: 0.7rem 1rem 0.7rem 2rem;

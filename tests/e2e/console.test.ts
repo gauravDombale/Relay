@@ -1,112 +1,28 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { chromium, expect, type Browser, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { createRecoveryQueue } from '@relay/persistence';
 import { field } from '../support/api.ts';
-import { TestEngine, waitFor, type TestNode, type TestTenant } from '../support/engine.ts';
-import {
-  environment,
-  freePort,
-  startConsole,
-  startProcess,
-  type RunningProcess,
-  type Service,
-} from '../support/processes.ts';
+import { TestConsole, visible } from '../support/console.ts';
+import { waitFor, type TestEngine, type TestNode, type TestTenant } from '../support/engine.ts';
+import { freePort, startConsole } from '../support/processes.ts';
 
-// A real browser, the built console, and the real API, scheduler and workers.
-
-const visible = expect.configure({ timeout: 10_000 });
-const screenshots = process.env['E2E_SCREENSHOTS'];
-
+let ui: TestConsole;
 let engine: TestEngine;
-let browser: Browser;
-let apiPort: number;
 let origin: string;
-let api: RunningProcess;
-let web: RunningProcess;
-let workers: RunningProcess[] = [];
 
 before(async () => {
-  engine = await TestEngine.start();
-  apiPort = await freePort();
-  const webPort = await freePort();
-  origin = `http://127.0.0.1:${webPort}`;
-  api = await launch('api');
-  web = startConsole(webPort, `http://127.0.0.1:${apiPort}`);
-  await waitFor('the console to start', () =>
-    fetch(`${origin}/health/live`).then(
-      ({ ok }) => ok || undefined,
-      () => undefined,
-    ),
-  );
-  browser = await chromium.launch();
+  ui = await TestConsole.start();
+  ({ engine, origin } = ui);
 });
-after(async () => {
-  await browser.close();
-  for (const { child } of [api, web]) child.kill('SIGKILL');
-  await Promise.all([api.exited, web.exited]);
-  await engine.stop();
-});
-afterEach(async () => {
-  for (const { child } of workers) child.kill('SIGKILL');
-  await Promise.all(workers.map(({ exited }) => exited));
-  workers = [];
-  for (const context of browser.contexts()) await context.close();
-});
+after(() => ui.stop());
+afterEach(() => ui.reset());
 
-async function launch(service: Service): Promise<RunningProcess> {
-  const port = service === 'api' ? apiPort : await freePort();
-  const started = startProcess(service, {
-    ...environment(engine.api.database, service, port),
-    WORKER_LEASE_MS: '3000',
-    WORKER_HEARTBEAT_MS: '1000',
-    SCHEDULER_SWEEP_MS: '200',
-    SCHEDULER_RECONCILE_MS: '500',
-    ...(service === 'api' && { PUBLIC_ORIGIN: origin, DEV_LOGIN: 'enabled' }),
-  });
-  await waitFor(`the ${service} to start`, () =>
-    Promise.resolve(started.output().includes('service started') || undefined),
-  );
-  return started;
-}
-async function launchWorker(service: 'worker' | 'scheduler'): Promise<RunningProcess> {
-  const started = await launch(service);
-  workers.push(started);
-  return started;
-}
-
-/** A new browser profile. Reports everything the content security policy blocked. */
-async function open(options: { colorScheme?: 'dark'; width?: number } = {}) {
-  const { width = 1280, colorScheme = 'light' } = options;
-  const context = await browser.newContext({ colorScheme, viewport: { width, height: 900 } });
-  const page = await context.newPage();
-  const problems: string[] = [];
-  page.on('console', (message) => {
-    if (/content security policy/i.test(message.text())) problems.push(message.text());
-  });
-  page.on('pageerror', (error) => problems.push(error.message));
-  return { page, problems };
-}
-
-async function signIn(page: Page, name: string): Promise<void> {
-  await page.goto(`${origin}/`);
-  await page.waitForURL(`${origin}/sign-in`);
-  await page.getByLabel('Name').fill(name);
-  await page.getByRole('button', { name: 'Sign in with this name' }).click();
-  await visible(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
-}
-
-async function viewerOf(tenant: TestTenant): Promise<string> {
-  const name = `v-${randomUUID().slice(0, 8)}`;
-  await engine.api.member(tenant.owner, tenant.id, name, 'viewer');
-  return name;
-}
-
-async function capture(page: Page, name: string): Promise<void> {
-  if (screenshots === undefined) return;
-  await page.screenshot({ path: `${screenshots}/${name}.png`, fullPage: true });
-}
+const open = (options?: Parameters<TestConsole['open']>[0]) => ui.open(options);
+const signIn = (page: Page, name: string) => ui.signIn(page, name);
+const viewerOf = (tenant: TestTenant) => ui.member(tenant, 'viewer');
+const capture = (page: Page, name: string) => ui.capture(page, name);
 
 const slow = { durationMs: 1_500 };
 const diamond: TestNode[] = [
@@ -132,8 +48,8 @@ describe('the console', () => {
     // Set in the page, and gone after a reload. The rest must arrive without one.
     await page.evaluate(() => Reflect.set(globalThis, 'sameDocument', true));
 
-    const started = await Promise.all([launchWorker('worker'), launchWorker('worker')]);
-    await launchWorker('scheduler');
+    const started = await Promise.all([ui.launch('worker'), ui.launch('worker')]);
+    await ui.launch('scheduler');
     const lane = await waitFor('a slow task to start', async () => {
       const task = await engine.api.database.admin(
         `SELECT node_id, lease_owner FROM relay.task_runs
@@ -294,6 +210,12 @@ describe('the console', () => {
     const [flow] = (flows.body as { items: { id: string }[] }).items;
     assert.ok(flow);
     const pages = ['', '/edit', '/start'].map((page) => `workflows/${flow.id}${page}`);
+    const times = { cron: '0 0 1 1 *', timeZone: 'UTC' };
+    const values = { name: 'private', workflowId: flow.id, ...times };
+    const made = await tenant.owner.call('POST', `/tenants/${tenant.id}/schedules`, values);
+    const schedule = `schedules/${field(made.body, 'id')}`;
+    pages.push('schedules', 'schedules/new', schedule, `${schedule}/edit`);
+    pages.push('limits', 'audit', 'access');
     for (const path of ['runs', `runs/${run}`, 'failed-tasks', 'workflows', ...pages]) {
       const answers: number[] = [];
       page.on('response', (response) => {
@@ -390,12 +312,11 @@ describe('the console', () => {
     await signIn(page, await viewerOf(tenant));
     await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
     await visible(page.locator('dd [data-status="QUEUED"]')).toBeVisible();
-    api.child.kill('SIGKILL');
-    await api.exited;
+    await ui.killApi();
     await visible(page.getByText('may be out of date')).toBeVisible();
     await visible(page.locator('dd [data-status="QUEUED"]')).toBeVisible();
 
-    api = await launch('api');
+    await ui.restartApi();
     assert.equal((await engine.cancel(tenant, run)).status, 200);
     await expect(page.locator('dd [data-status="CANCELLED"]')).toBeVisible({ timeout: 20_000 });
     assert.equal(await page.getByText('may be out of date').count(), 0);
@@ -536,7 +457,7 @@ describe('live events in the console', () => {
     const cookie = (await page.context().cookies())
       .map(({ name, value }) => `${name}=${value}`)
       .join('; ');
-    const url = `http://127.0.0.1:${apiPort}/api/v1/tenants/${tenant.id}/runs/${run}/events/stream`;
+    const url = `${ui.apiOrigin}/api/v1/tenants/${tenant.id}/runs/${run}/events/stream`;
     const others = new AbortController();
     const taken = await Promise.all(
       Array.from({ length: 5 }, () => fetch(url, { headers: { cookie }, signal: others.signal })),
@@ -586,11 +507,7 @@ describe('live events in the console', () => {
 describe('workflows in the console', () => {
   const nodes = (...ids: string[]) =>
     ids.map((id) => ({ id, type: 'demo.extract', handlerVersion: 1 }));
-  async function editorOf(tenant: TestTenant): Promise<string> {
-    const name = `e-${randomUUID().slice(0, 8)}`;
-    await engine.api.member(tenant.owner, tenant.id, name, 'editor');
-    return name;
-  }
+  const editorOf = (tenant: TestTenant) => ui.member(tenant, 'editor');
   /** Creates a workflow through the API and returns its address in the API and in the console. */
   async function workflowOf(tenant: TestTenant, definition: object, publish = true) {
     const base = `/tenants/${tenant.id}/workflows`;
@@ -677,7 +594,7 @@ describe('workflows in the console', () => {
     const box = (id: string) => page.locator(`[data-task="${id}"]`);
     await visible(box('download')).toContainText('Waiting for a worker');
     await visible(box('notify')).toContainText('Waiting for other tasks');
-    await launchWorker('worker');
+    await ui.launch('worker');
     for (const id of ['download', 'extract', 'classify', 'notify']) {
       await expect(box(id)).toContainText('Succeeded', { timeout: 20_000 });
     }
