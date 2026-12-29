@@ -279,6 +279,7 @@ export function compileWorkflow(
     'schemaVersion',
     'inputSchema',
     'runTimeoutMs',
+    'maxActiveTasks',
     'nodes',
   ]);
   if (ownValue(root, 'schemaVersion') !== 1) read.invalid('schemaVersion', 'must be 1');
@@ -287,6 +288,16 @@ export function compileWorkflow(
     max: limits.runMs.max,
     fallback: limits.runMs.default,
   });
+  // Left out when absent, so that workflows without it keep their content hash.
+  const active =
+    ownValue(root, 'maxActiveTasks') === undefined
+      ? {}
+      : {
+          maxActiveTasks: read.integer(root, 'maxActiveTasks', 'definition', {
+            min: 1,
+            max: limits.nodes,
+          }),
+        };
   const schema = ownValue(root, 'inputSchema');
   let inputSchema = anyObject;
   if (schema !== undefined && checkSchema(schema, 'inputSchema', problems)) {
@@ -308,7 +319,10 @@ export function compileWorkflow(
     checkInputs(parsed, ancestors.get(parsed.node.id) ?? new Set(), problems);
   }
   if (!problems.isEmpty()) return failed();
-  return { ok: true, value: { schemaVersion: 1, inputSchema, runTimeoutMs, nodes: compiled } };
+  return {
+    ok: true,
+    value: { schemaVersion: 1, inputSchema, runTimeoutMs, ...active, nodes: compiled },
+  };
 }
 
 /** Checks a run's input against the published schema. */

@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. R2 has started with slice 4.4.
+**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slice 5.1 is done and 5.2 to 5.5 remain.
 
 ## Phase 0 checklist
 
@@ -165,6 +165,12 @@ One integration run failed because the laptop went to sleep for 13 minutes durin
 | 4.1 Retry classification, backoff, exhaustion, skipping | Done; F11 and F12 are tested |
 | 4.2 Cancel | Done; F13 is tested |
 | 4.3 Demo provider and `REVIEW_REQUIRED` | Done; F14 and F15 are tested |
+| 4.4 Pause and resume | Done |
+| 4.5 Rerun, also from the failed tasks | Done |
+| 4.6 Concurrency limits, fairness, backpressure | Done |
+| 4.7 Schedules, clock changes, misfires, overlap | Done; F16 and F17 are tested |
+| 4.8 Run timeout | Done; F21 is tested |
+| 4.9 List of failed tasks | Done |
 
 ### Slice 4.1, 2026-12-27
 
@@ -201,9 +207,122 @@ Checks: 94 unit, 7 contract and 311 integration tests; all pass, none skipped.
 
 **Limits:** the provider is a stand-in on the same database server, so it proves the engine's behaviour, not that of a real provider. It remembers keys forever, while real ones forget them after some time. Its rows are not cleaned up until retention arrives in Phase 6. A person who reviews a charge has to look it up in the database; there is no screen or route for it.
 
+### Slice 4.4, 2026-12-27
+
+- `POST /runs/:id/pause` stops new claims in one transaction. Running attempts go on, and whatever they make ready stays hidden until `/resume`. Repeating either changes nothing. A run that is ending or has ended answers 409.
+- **"Pause prevents claims"** from the Phase 4 gate: both orders of pause against claim and completion are forced behind the tenant's lock. A further test pauses and resumes 16 runs while 4 workers claim, retry and complete. No task started during a pause, and every run finished.
+- The parity test now covers every run event; none is left as planned.
+- The console shows a pause, and no longer says that a paused task waits for a worker. Its buttons come in slice 5.4.
+- 6 of 6 deliberate mistakes were caught.
+
+Checks: 109 unit, 8 contract, 347 integration and 10 browser tests; all pass, none skipped. The migration ran on an existing local database, where pause and resume then worked.
+
+**Limits:** a pause does not stop running attempts, so a long one continues until it ends or times out. Paused time counts toward the run's deadline, which is not enforced until slice 4.8. A paused run also counts toward the tenant's limit of open runs.
+
+### Slice 4.5, 2026-12-27
+
+- `POST /runs/:id/rerun` repeats a run that has ended, as a new run with the same version and input. `FULL` runs everything again. `FROM_FAILED` keeps the outputs of the tasks that succeeded and runs the rest. The earlier run does not change. It needs an `Idempotency-Key`; 20 simultaneous requests create one run.
+- Tasks whose effect may have happened must be named in `acknowledge`, and the audit log records who named which. The API and the database both refuse a rerun without this.
+- **Wider than the specification,** which asks this only for `REVIEW_REQUIRED`: it also covers `IDEMPOTENT` tasks, because a new run has a new provider key, and tasks whose success was discarded by a cancel. All attempts count, not only the last. See the [design](low-level-design.md).
+- The console shows which run a rerun continues and which tasks it kept. The button comes in slice 5.4.
+- 8 of 8 deliberate mistakes were caught.
+- The previous version's API and worker pass 106 of their own integration tests on the new schema. The migration keeps existing runs, and one of them was then rerun.
+- Found and fixed: a task whose handler never started was stored as if its effect might have happened.
+
+Checks: 110 unit, 8 contract, 366 integration and 11 browser tests; all pass, none skipped.
+
+**Limits:** a rerun cannot change the version or input. Relay records that a person says they checked the provider; it cannot check this itself. `FULL` repeats the effects of tasks that succeeded without asking. Kept outputs are copied, so they use storage twice. The migration checks all existing rows while it holds a lock on the run and task tables; this has not been measured on large tables.
+
+### Slice 4.6, 2026-12-28
+
+- **Per run:** a workflow may set `maxActiveTasks`. **Per task type:** a tenant's owner may limit a type over all runs, with `PUT /limits/task-types/:type`. `GET /limits` shows limits and current use.
+- **"Noisy neighbor bounded"** from the Phase 4 gate: a tenant with 300 ready tasks delays each of 5 others by one round of turns at most. A tenant whose work is held back by a limit no longer stands in front of others.
+- **Storage:** each tenant may store 5 GiB. Above that, new runs and larger definitions get 409 `STORAGE_LIMIT_REACHED`. The result of accepted work is always stored.
+- **Whole system:** with 100,000 ready tasks, new runs get 503 until workers catch up.
+- The reconciler also reports tasks that are held back for no reason. The console says when a task waits for a place in its run.
+- 11 of 11 deliberate mistakes were caught. At first 2 were missed, because two tests were too easy; both are stricter now.
+- The previous version passes 137 of its own integration tests on the new schema. The migration counted the data that a database already held correctly.
+- Found and fixed: saving a smaller definition failed with 500.
+
+| Load check, 50 runs/s for 15 s, two runs each, alternating | Before | After |
+|---|---|---|
+| 1 tenant: tasks/s | 163, 173 | 190, 197 |
+| 1 tenant: refused with 503 | 9, 27 | 0, 0 |
+| 1 tenant: dispatch p95, ms | 5,993, 6,471 | 3,477, 2,785 |
+| 50 tenants: tasks/s | 249, 248 | 249, 247 |
+| 50 tenants: mean claim, ms | 2.4, 2.9 | 3.7, 2.5 |
+| Write-ahead log per heartbeat, bytes | 436 | 527 |
+
+These are slower than the [Phase 3 numbers](performance/phase-3-load.md) for both versions. The reason was not investigated, so only the comparison means something. An earlier single run of the new version was worse than these (154 tasks/s and 36 refused with 1 tenant), which shows how much one run varies.
+
+Checks: 111 unit, 8 contract, 385 integration and 12 browser tests; all pass, none skipped.
+
+**Limits:** Relay does not interrupt running tasks, so long tasks of one tenant can fill every worker if its limit is not below the total number of slots. The limit of the whole system is approximate, although the specification asks for atomic limits: an exact count would make every tenant wait for one row. The storage limit can be passed by a run and a definition stored at the same moment. A tenant that reaches it can only make drafts smaller until retention arrives in Phase 6. Tenant and system limits other than those per task type can only be changed in the database. The new indexes are built while the task table is locked.
+
+**Conflict found:** [product.md](product.md) says that admins manage limits, but [ADR 0005](adr/0005-tenancy-auth-rls.md) gives them to owners. The ADR ranks higher, so only owners can change them.
+
+### Slice 4.7, 2026-12-28
+
+- **Schedules** start runs at the times of a cron expression in a time zone. Admins and owners create, replace, enable, disable and delete them with `/schedules`; viewers can read them. `GET /schedules/:id/firings` shows what happened at each time, also why a run was not started.
+- **"2 schedulers one firing"** from the Phase 4 gate: four schedulers that all saw the same 20 due schedules started 20 runs (F16).
+- **Downtime (F17):** `FIRE_ONCE` starts one run for the latest missed time, `SKIP` starts none. **Overlap:** `SKIP` or `ALLOW`. **Limits:** up to 10 firings of a schedule wait for room; further ones are skipped, logged as errors and counted.
+- **Clock changes** are tested in Berlin, New York, Lord Howe Island (half an hour), Beirut (at midnight), Samoa (a missing day) and Newfoundland, and by comparing random expressions with a check of every minute.
+- **No new package.** The dependency plan named `cron-parser`, but it does not follow the approved rules for clock changes ([dependencies](dependencies.md)).
+- 20 of 20 deliberate mistakes were caught. At first 2 were missed: a slower scheduler with an older plan could have moved a schedule back, and a time zone that changes just after midnight was not tested. The code was right in both cases; the tests now prove it.
+- The previous version passes 115 of its own integration tests on the new schema.
+
+Checks: 122 unit, 8 contract, 416 integration and 12 browser tests; all pass, none skipped.
+
+**Limits:** a schedule starts up to about 2 s late, because the scheduler looks every 2 s. How many schedules can fire at the same minute was not measured. A schedule for every few minutes pauses while a local hour repeats in autumn; `UTC` avoids that. A scheduled run belongs to the system, so it goes on after its creator leaves the tenant. API tokens cannot manage schedules. The console cannot show or change them until slice 5.4. The list of firings grows until retention arrives in Phase 6. Inputs of schedules do not count toward the storage limit, but a tenant can have only 100 schedules.
+
+### Slice 4.8, 2026-12-28
+
+- **Run timeout:** the scheduler cancels every run that passes its deadline, with the reason `RUN_TIMEOUT` and an audit entry of the system. Workflows could already set `runTimeoutMs`, but nothing enforced it. The default is 24 hours.
+- It uses the cancel path, so nothing further starts, running tasks are asked to stop, and a rerun can continue the run.
+- F21 passes: four schedulers that all saw the same 15 overdue runs cancelled each once. If the last result comes first, the run succeeds; if the timeout comes first, the result is discarded. A lost worker's task is not tried again.
+- People can no longer write `RUN_TIMEOUT` as their own reason for a cancel. The console explains the reason in words.
+- 10 of 10 deliberate mistakes were caught.
+- The previous version passes 146 of its own integration tests on the new schema.
+
+Checks: 122 unit, 8 contract, 431 integration and 13 browser tests; all pass, none skipped.
+
+**When upgrading:** open runs that are already past their deadline are cancelled by the first sweeps, up to 100 for each pass of 2 s. This includes paused runs.
+
+**Limits:** a timeout comes up to about 2 s late, and a worker notices it at its next heartbeat, so after up to about 10 s more. Effects that already happened are not undone. The deadline of a run that has started cannot be extended.
+
+### Slice 4.9, 2026-12-28
+
+- `GET /failed-tasks` lists the tasks of all runs in a tenant that failed for good, the latest first, with the reason, the attempts and the run. Everyone who can see runs can see it. The console has a page for it, which warns when an effect may have happened.
+- A new index holds only failed tasks. With 300,000 tasks in one tenant, 6,000 of them failed, one page took 2.0 ms (median of 30) with it and 16.7 ms without.
+- 5 of 5 deliberate mistakes were caught.
+- The previous version passes 168 of its own integration tests on the new schema.
+
+Checks: 122 unit, 8 contract, 435 integration and 14 browser tests; all pass, none skipped.
+
+**Limits:** the list is a history, not a to-do list. A task stays in it after a successful rerun, and nobody can mark one as handled. It has no filters. A cancelled task whose effect may have happened is not in it; the rerun of its run still asks for a check.
+
+### Phase 4 gate, 2026-12-28
+
+| Gate requirement | Result |
+|---|---|
+| Two schedulers, one firing | Pass; four schedulers that all saw the same 20 due schedules started 20 runs (F16) |
+| Cancel against claim and finish has one clear order | Pass; both orders are forced, and 24 runs are cancelled while 4 workers work (F13) |
+| A retry survives a crash | Pass; the only scheduler gets `SIGKILL` and a new one releases each retry once (F11) |
+| A pause prevents claims | Pass; also while many workers claim |
+| Exhausted failures skip what depends on them | Pass; other branches go on (F12) |
+| A noisy neighbour is bounded | Pass; 300 ready tasks of one tenant delay each of 5 others by one turn at most. F18's dispatch target under load is a Phase 8 measurement |
+| A crash after the provider's effect, before the commit, is deduplicated | Pass with the demo provider, for `notify` (F14). An uncertain `charge` is never repeated (F15) |
+| The risk of non-idempotent tasks is documented | [README](../README.md) and [ADR 0003](adr/0003-leases-fencing-at-least-once.md) |
+
+CI passed on commit `51e6419`, from a clean checkout: checks, integration, browser tests, the full stack and the supply-chain scans. On the laptop, the browser tests passed before a last change to one spacing rule and one sentence; they could not be repeated there because it went to sleep with its lid closed.
+
+**Phase 4 gate: approved** by the owner on 2026-12-29.
+
+**Still open, by design:** a person who reviews an uncertain effect checks the provider without help from Relay. Schedules, controls and limits have no console pages until slice 5.4. Nothing is deleted yet; retention is Phase 6.
+
 ### Decision
 
-The specification asks for a "dead-task view" that no slice contained. It is now slice 4.9 in R2. Until then, failed tasks are visible in each run.
+The specification asks for a "dead-task view" that no slice contained. It is slice 4.9.
 
 ## Phase 5 progress
 
@@ -244,4 +363,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 4.4: pause and resume.
+Slice 5.2, the workflow editor, graph view, versions and start form.

@@ -6,8 +6,10 @@ import {
   type TenantStores,
 } from '@relay/application';
 import { translated } from './errors.ts';
+import { createLimitStore } from './limit-store.ts';
 import type { Pool } from './pool.ts';
-import { controlRun, createRunStore, startRun } from './run-store.ts';
+import { controlRun, createRunStore, rerun, startRun } from './run-store.ts';
+import { createScheduleStore } from './schedule-store.ts';
 import { isoTime } from './sql.ts';
 import { withTenant } from './tenant.ts';
 import type { TransactionClient } from './transaction.ts';
@@ -21,6 +23,8 @@ function createTenantStore(client: TransactionClient, tenantId: string): TenantS
   return {
     ...createWorkflowStore(client, tenantId),
     ...createRunStore(client, tenantId),
+    ...createLimitStore(client, tenantId),
+    ...createScheduleStore(client, tenantId),
     roleOf: async (userId) => {
       const result = await client.query<{ role: string }>(
         'SELECT role FROM relay.memberships WHERE tenant_id = $1 AND user_id = $2',
@@ -109,6 +113,7 @@ function createTenantStore(client: TransactionClient, tenantId: string): TenantS
 export function createTenantStores(pool: Pool): TenantStores {
   return {
     startRun: (command) => translated(startRun(pool, command)),
+    rerun: (command) => translated(rerun(pool, command)),
     controlRun: (command) => translated(controlRun(pool, command)),
     inTenant: (tenantId, work) =>
       translated(withTenant(pool, tenantId, (client) => work(createTenantStore(client, tenantId)))),

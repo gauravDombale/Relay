@@ -57,6 +57,20 @@ const acyclic = fc
   );
 
 describe('compiling a valid workflow', () => {
+  it('keeps a limit for the run, and leaves it out when there is none', () => {
+    const limited = compile(workflow([node('a')], { maxActiveTasks: 3 }));
+    assert.ok(limited.ok);
+    assert.equal(limited.value.maxActiveTasks, 3);
+    const free = compile(workflow([node('a')]));
+    assert.ok(free.ok);
+    assert.ok(!('maxActiveTasks' in free.value), 'otherwise its content hash would change');
+    for (const value of [0, 101, 1.5, '3', null]) {
+      assert.deepEqual(codes(workflow([node('a')], { maxActiveTasks: value })), [
+        'INVALID_DEFINITION',
+      ]);
+    }
+  });
+
   it('fills in defaults and records the effect class', () => {
     const result = compile(workflow([node('a')]));
     assert.ok(result.ok);

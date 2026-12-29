@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ApplicationError, type WorkQueue } from '@relay/application';
-import { createRecoveryQueue } from '@relay/persistence';
+import { createRecoveryQueue, createScheduleQueue } from '@relay/persistence';
 import { Scheduler } from '@relay/scheduler/scheduler';
 import { TaskError, type HandlerRegistry, type TaskHandler } from '@relay/task-sdk';
 import { createLogger } from '@relay/telemetry';
@@ -354,13 +354,14 @@ describe('failures', () => {
     ]);
     assert.equal(await finished(run), 'FAILED');
     const errors = await engine.api.database.admin(
-      `SELECT node_id, error ->> 'code' AS code, attempt_count FROM relay.task_runs
+      `SELECT node_id, error ->> 'code' AS code, attempt_count,
+         error -> 'effectNotPerformed' AS harmless FROM relay.task_runs
        WHERE run_id = $1 AND state = 'FAILED' ORDER BY node_id`,
       [run],
     );
     assert.deepEqual(errors.rows, [
-      { node_id: 'join', code: 'INPUT_TOO_LARGE', attempt_count: 1 },
-      { node_id: 'missing', code: 'INPUT_REF_MISSING', attempt_count: 1 },
+      { node_id: 'join', code: 'INPUT_TOO_LARGE', attempt_count: 1, harmless: true },
+      { node_id: 'missing', code: 'INPUT_REF_MISSING', attempt_count: 1, harmless: true },
     ]);
     assert.equal(called, 0);
   });
@@ -396,6 +397,7 @@ describe('retries', () => {
     };
     const scheduler = new Scheduler({
       queue: createRecoveryQueue(engine.schedulerPool),
+      schedules: createScheduleQueue(engine.schedulerPool),
       logger,
       sweepMs: 20,
       reconcileMs: 1_000,

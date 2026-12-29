@@ -56,6 +56,10 @@ R1 is for local use only. Nothing is exposed publicly before the Phase 6 gate.
 | Attempts, including the first | 5 | Publish |
 | Time per attempt | 15 min | Publish; database deadline |
 | Run duration | 24 h default, configurable per workflow up to 7 days | Scheduler |
+| Running tasks, open runs, ready tasks per tenant | 50, 1,000, 10,000 | Claim and start |
+| Running tasks per run and per task type | None; optional | Claim |
+| Stored data per tenant | 5 GiB | Start and saving a definition |
+| Ready tasks in the whole system | 100,000 | Start, approximately |
 | Completed run history | 30 days | Retention job |
 | Page size | 100 rows | API |
 

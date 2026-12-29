@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { ApplicationError, type DemoProvider } from '@relay/application';
-import { createDemoProvider, createRecoveryQueue, withTransaction } from '@relay/persistence';
+import {
+  createDemoProvider,
+  createRecoveryQueue,
+  createScheduleQueue,
+  withTransaction,
+} from '@relay/persistence';
 import { Scheduler } from '@relay/scheduler/scheduler';
 import { createRegistry } from '@relay/task-sdk';
 import { demoHandlers, providerHandlers } from '@relay/worker/handlers';
@@ -112,6 +117,7 @@ describe('a provider whose answer is lost', () => {
     });
     const scheduler = new Scheduler({
       queue: createRecoveryQueue(engine.schedulerPool),
+      schedules: createScheduleQueue(engine.schedulerPool),
       logger: quiet,
       sweepMs: 20,
       reconcileMs: 1_000,

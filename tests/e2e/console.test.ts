@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, type Browser, type Page } from '@playwright/test';
+import { createRecoveryQueue } from '@relay/persistence';
 import { field } from '../support/api.ts';
 import { TestEngine, waitFor, type TestNode, type TestTenant } from '../support/engine.ts';
 import {
@@ -191,6 +192,93 @@ describe('the console', () => {
     assert.equal(requests, 0);
   });
 
+  it('shows a pause, and that nothing waits for a worker meanwhile', async () => {
+    const tenant = await engine.tenant();
+    const [run] = await engine.runs(tenant, [{ id: 'only' }]);
+    assert.ok(run);
+    const { page } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    const lane = page.locator('[data-node="only"] .lane-name');
+    await visible(lane).toContainText('Waiting for a worker');
+    assert.equal((await engine.control(tenant, run, 'pause')).status, 200);
+    await visible(page.locator('dd [data-status="PAUSED"]')).toBeVisible();
+    await visible(lane).toContainText('Paused');
+    assert.equal((await engine.control(tenant, run, 'resume')).status, 200);
+    await visible(page.locator('dd [data-status="QUEUED"]')).toBeVisible();
+    await visible(lane).toContainText('Waiting for a worker');
+    await visible(page.getByText('Run resumed')).toBeVisible();
+  });
+
+  it('says when a task waits for a place in its run', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const nodes = [{ id: 'first' }, { id: 'second' }];
+    const [run] = await engine.runs(tenant, nodes, 1, {}, { maxActiveTasks: 1 });
+    assert.ok(run);
+    const { page } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    const lane = page.locator('[data-node="second"] .lane-name');
+    await visible(lane).toContainText('Waiting for a free place in this run');
+    const worker = randomUUID();
+    const [task] = await engine.claim(worker, 1);
+    assert.ok(task);
+    await engine.succeed(worker, task);
+    await visible(lane).toContainText('Waiting for a worker');
+  });
+
+  it('says when a run ended because of its time limit', async () => {
+    const tenant = await engine.tenant();
+    const [run] = await engine.runs(tenant, [{ id: 'a' }], 1, {}, { runTimeoutMs: 1_000 });
+    assert.ok(run);
+    const queue = createRecoveryQueue(engine.schedulerPool);
+    const { page } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${run}`);
+    await waitFor('the timeout', async () =>
+      (await queue.expireRun({ tenantId: tenant.id, runId: run })) ? true : undefined,
+    );
+    await visible(page.locator('main')).toContainText('The run passed its time limit');
+  });
+
+  it('shows what a rerun kept, and leads to the earlier run', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const [source] = await engine.runs(tenant, [
+      { id: 'kept' },
+      { id: 'broken', dependsOn: ['kept'] },
+    ]);
+    assert.ok(source);
+    const worker = randomUUID();
+    for (const end of ['succeed', 'fail'] as const) {
+      const [task] = await engine.claim(worker, 1);
+      assert.ok(task);
+      await engine[end](worker, task);
+    }
+    const path = `/tenants/${tenant.id}/runs/${source}/rerun`;
+    const key = { 'idempotency-key': randomUUID() };
+    const answer = await tenant.owner.call('POST', path, { mode: 'FROM_FAILED' }, key);
+    assert.equal(answer.status, 202, JSON.stringify(answer.body));
+    const { page, problems } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs/${field(answer.body, 'id')}`);
+    const lane = (node: string) => page.locator(`[data-node="${node}"]`);
+    await visible(lane('kept')).toContainText('Kept from the earlier run');
+    assert.equal(await lane('kept').locator('[data-outcome]').count(), 0);
+    await visible(lane('broken')).toContainText('Waiting for a worker');
+    await visible(page.getByText('to run what did not succeed')).toBeVisible();
+    await capture(page, 'rerun');
+    await page.getByRole('link', { name: source }).click();
+    await visible(page.locator('dd [data-status="FAILED"]')).toBeVisible();
+    await visible(lane('kept').locator('[data-outcome]')).toHaveAttribute(
+      'data-outcome',
+      'SUCCEEDED',
+    );
+    assert.equal(await page.getByText('Kept from the earlier run').count(), 0);
+    assert.deepEqual(problems, []);
+  });
+
   it('shows nothing of another tenant', async () => {
     const tenant = await engine.tenant();
     const [run] = await engine.runs(tenant, [{ id: 'private' }]);
@@ -307,6 +395,37 @@ describe('the console', () => {
     assert.equal((await engine.cancel(tenant, run)).status, 200);
     await expect(page.locator('dd [data-status="CANCELLED"]')).toBeVisible({ timeout: 20_000 });
     assert.equal(await page.getByText('may be out of date').count(), 0);
+  });
+
+  it('lists what failed, warns about uncertain effects, and leads to the run', async () => {
+    const tenant = await engine.tenant();
+    await engine.hideOldWork();
+    const [run] = await engine.runs(tenant, [{ id: 'plain' }, { id: 'pay', type: 'demo.charge' }]);
+    assert.ok(run);
+    const worker = randomUUID();
+    const message = '<img src=x onerror=alert(1)>';
+    for (const task of await engine.claim(worker)) {
+      if (task.nodeId === 'plain') {
+        const error = { code: 'PERMANENT', message } as const;
+        await engine.queue.complete(worker, task, { next: 'FAILED', error });
+      } else {
+        const error = { code: 'TRANSIENT', message: 'busy' } as const;
+        await engine.queue.complete(worker, task, { next: 'RETRY_WAIT', delayMs: 0, error });
+      }
+    }
+    const { page, problems } = await open();
+    await signIn(page, await viewerOf(tenant));
+    await page.goto(`${origin}/t/${tenant.id}/runs`);
+    await page.getByRole('link', { name: 'Failed tasks' }).click();
+    await visible(page.getByRole('heading', { name: 'Failed tasks' })).toBeVisible();
+    await visible(page.locator('tbody tr')).toHaveCount(2);
+    await visible(page.getByRole('row', { name: /^pay/ })).toContainText('may have happened');
+    const plain = page.getByRole('row', { name: /^plain/ });
+    await visible(plain).toContainText(message);
+    await capture(page, 'failed-light');
+    await plain.getByRole('link', { name: 'Test' }).click();
+    await page.waitForURL(`${origin}/t/${tenant.id}/runs/${run}`);
+    assert.deepEqual(problems, []);
   });
 
   it('leads through more runs than fit on one page', async () => {

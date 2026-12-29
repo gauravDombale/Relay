@@ -82,6 +82,37 @@ export const MemberList = Type.Object({ items: Type.Array(Member) }, strict);
 export const MemberParams = Type.Object({ tenantId: Uuid, userId: Uuid }, strict);
 export const PutMember = Type.Object({ role: Role }, strict);
 
+const Usage = { limit: Type.Integer(), used: Type.Integer() };
+export const TenantLimits = Type.Object(
+  {
+    activeTasks: Type.Object(Usage, strict),
+    openRuns: Type.Object(Usage, strict),
+    readyTasks: Type.Object(Usage, strict),
+    storedBytes: Type.Object(Usage, {
+      ...strict,
+      description: 'Definitions, inputs and outputs, and an estimate for the history of each task',
+    }),
+    taskTypes: Type.Array(Type.Object({ type: Type.String(), ...Usage }, strict), {
+      description: 'Only the types that have a limit',
+    }),
+  },
+  strict,
+);
+export const TaskTypeParams = Type.Object(
+  { tenantId: Uuid, type: Type.String({ pattern: '^[a-z][a-z0-9_.-]{0,99}$' }) },
+  strict,
+);
+export const PutTaskTypeLimit = Type.Object(
+  {
+    maxActive: Type.Integer({
+      minimum: 1,
+      maximum: 10_000,
+      description: 'Tasks of this type that may run at the same time, over all runs',
+    }),
+  },
+  strict,
+);
+
 const tokenFields = {
   id: Uuid,
   name: Type.String(),
@@ -123,9 +154,7 @@ const Definition = Type.Record(Type.String(), Type.Unknown(), {
   description: 'A workflow definition. See docs/low-level-design.md, section 1',
 });
 export const IfMatch = Type.Object({
-  'if-match': Type.Optional(
-    Type.String({ description: 'Required. The ETag of the draft that you last read' }),
-  ),
+  'if-match': Type.Optional(Type.String({ description: 'Required. The ETag that you last read' })),
 });
 
 export const WorkflowParams = Type.Object({ tenantId: Uuid, workflowId: Uuid }, strict);
@@ -227,6 +256,27 @@ export const CancelRun = Type.Object(
   },
   strict,
 );
+export const Rerun = Type.Object(
+  {
+    mode: Type.Union([Type.Literal('FULL'), Type.Literal('FROM_FAILED')], {
+      description:
+        'FROM_FAILED keeps the outputs of tasks that succeeded and runs the others. FULL runs ' +
+        'every task again, so effects outside Relay happen again',
+    }),
+    acknowledge: Type.Optional(
+      Type.Array(Type.String({ pattern: '^[a-z][a-z0-9_-]{0,62}$' }), {
+        maxItems: 100,
+        uniqueItems: true,
+        description:
+          'Node IDs of tasks that did not succeed but whose effect may have happened. Name them ' +
+          'only after checking with the provider. Recorded in the audit log',
+      }),
+    ),
+  },
+  strict,
+);
+/** Pausing and resuming take no options. A field here would be a mistake, so it is refused. */
+export const NoOptions = Type.Object({}, strict);
 export const ControlledRun = Type.Object({ id: Uuid, status: RunStatus }, strict);
 const runFields = {
   id: Uuid,
@@ -238,11 +288,20 @@ const runFields = {
   succeeded: Type.Integer(),
   failed: Type.Integer(),
   unfinished: Type.Integer(),
-  cancelReason: Nullable(Type.String()),
+  cancelReason: Nullable(
+    Type.String({ description: 'RUN_TIMEOUT if the run passed its deadline' }),
+  ),
   createdAt: Timestamp,
-  deadlineAt: Timestamp,
+  deadlineAt: Type.Unsafe<string>({
+    ...Timestamp,
+    description: 'UTC time at which Relay cancels the run if it is still open',
+  }),
   startedAt: Nullable(Timestamp),
   finishedAt: Nullable(Timestamp),
+  rerunOf: Nullable(
+    Type.Unsafe<string>({ ...Uuid, description: 'The earlier run that this one repeats' }),
+  ),
+  rerunMode: Nullable(Type.String({ description: 'FULL or FROM_FAILED' })),
 };
 export const Run = Type.Object(
   { ...runFields, input: Type.Record(Type.String(), Type.Unknown()) },
@@ -269,6 +328,12 @@ const taskFields = {
   retryAt: Nullable(Type.String({ description: 'When the next attempt is due' })),
   error: Nullable(StoredError),
   finishedAt: Nullable(Timestamp),
+  imported: Type.Boolean({
+    description: 'True if the output was taken from the earlier run, without an attempt',
+  }),
+  held: Type.Boolean({
+    description: 'Ready, but waiting for a pause to end or for the maxActiveTasks of its run',
+  }),
 };
 export const TaskParams = Type.Object({ tenantId: Uuid, taskId: Uuid }, strict);
 export const Task = Type.Object(
@@ -276,6 +341,30 @@ export const Task = Type.Object(
   strict,
 );
 export const TaskList = Type.Object({ items: Type.Array(Type.Object(taskFields, strict)) }, strict);
+export const FailedTaskPage = page(
+  Type.Object(
+    {
+      id: Uuid,
+      runId: Uuid,
+      workflowId: Uuid,
+      workflowName: Type.String(),
+      version: Type.Integer(),
+      nodeId: Type.String(),
+      handlerType: Type.String(),
+      effectClass: taskFields.effectClass,
+      attempts: Type.Integer(),
+      maxAttempts: Type.Integer(),
+      error: Type.Object(StoredError.properties, {
+        ...strict,
+        description:
+          'REVIEW_REQUIRED means that the effect may have happened. Check it with the provider ' +
+          'before running the task again',
+      }),
+      failedAt: Timestamp,
+    },
+    strict,
+  ),
+);
 const TaskAttempt = Type.Object(
   {
     attempt: Type.Integer(),
@@ -323,4 +412,84 @@ export const EventPage = Type.Object(
     hasMore: Type.Boolean(),
   },
   strict,
+);
+
+const ScheduleInput = Type.Record(Type.String(), Type.Unknown());
+const Misfire = Type.Union([Type.Literal('FIRE_ONCE'), Type.Literal('SKIP')], {
+  description:
+    'What to do about times that passed while no scheduler was running. FIRE_ONCE starts one ' +
+    'run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE',
+});
+const Overlap = Type.Union([Type.Literal('SKIP'), Type.Literal('ALLOW')], {
+  description:
+    'What to do when the previous run of the schedule has not ended. SKIP starts no run for ' +
+    'this time. ALLOW starts another. Defaults to SKIP',
+});
+export const ScheduleParams = Type.Object({ tenantId: Uuid, scheduleId: Uuid }, strict);
+export const PutSchedule = Type.Object(
+  {
+    name: Name,
+    workflowId: Uuid,
+    version: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 999_999_999,
+        description: 'Defaults to the latest now. Publishing another does not change the schedule',
+      }),
+    ),
+    cron: Type.String({
+      minLength: 9,
+      maxLength: 200,
+      description:
+        'Minute, hour, day of the month, month and day of the week, for example 30 9 * * mon-fri',
+    }),
+    timeZone: Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        'IANA name, for example Europe/Berlin. A local time that the clocks skip runs at the ' +
+        'first moment after it. One that happens twice runs the first time only',
+    }),
+    input: Type.Optional(ScheduleInput),
+    misfire: Type.Optional(Misfire),
+    overlap: Type.Optional(Overlap),
+  },
+  strict,
+);
+const scheduleFields = {
+  id: Uuid,
+  name: Type.String(),
+  workflowId: Uuid,
+  workflowName: Type.String(),
+  version: Type.Integer(),
+  cron: Type.String(),
+  timeZone: Type.String(),
+  misfire: Misfire,
+  overlap: Overlap,
+  enabled: Type.Boolean(),
+  nextFireAt: Nullable(Timestamp),
+  waiting: Type.Integer({ description: 'Firings that wait because a limit refuses their run' }),
+  lastRunId: Nullable(Uuid),
+  revision: Type.Integer({ description: 'Changes with every edit. Also sent as the ETag' }),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+};
+export const Schedule = Type.Object({ ...scheduleFields, input: ScheduleInput }, strict);
+export const SchedulePage = page(Type.Object(scheduleFields, strict));
+export const FiringPage = page(
+  Type.Object(
+    {
+      scheduledAt: Timestamp,
+      status: Type.String({ description: 'PENDING, STARTED or SKIPPED' }),
+      reason: Nullable(
+        Type.String({ description: 'Why it was skipped: MISSED, OVERLAP, BACKLOG_FULL, DISABLED' }),
+      ),
+      runId: Nullable(Uuid),
+      missedSince: Nullable(
+        Type.String({ description: 'The first time that was missed before this one' }),
+      ),
+      createdAt: Timestamp,
+    },
+    strict,
+  ),
 );

@@ -26,7 +26,9 @@ Status: **Approved 2026-12-27.** Items marked **added** were agreed on 2026-12-2
 
 **Hash:** SHA-256 of the RFC 8785 canonical JSON. The snapshot also stores each handler's effect class.
 
-`runTimeoutMs` is **added**. On expiry the scheduler cancels the run with the reason `RUN_TIMEOUT`, reusing the cancel path instead of adding a state. Paused time counts.
+`runTimeoutMs` is **added**: 1 second to 7 days, 24 hours by default. It counts from the moment the run is accepted, including time in the queue and time while paused. On expiry the scheduler cancels the run with the reason `RUN_TIMEOUT`, reusing the cancel path instead of adding a state. A person cannot give that reason, so it always means a timeout. Each run keeps the deadline it started with. A rerun gets the full time again.
+
+`maxActiveTasks` is **added**: 1 to 100, optional. It limits how many tasks of one run run at the same time. Without it, only the tenant's limits apply.
 
 ## 2. State machines
 
@@ -115,8 +117,11 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 
 | Table | Important columns |
 |---|---|
-| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks; max_stored_bytes is added with slice 4.6, which enforces it |
-| `tenant_runtime` | active_tasks, open_runs, ready_tasks, last_claimed_at; CHECK all counters ≥ 0 |
+| `tenant_limits` | max_active_tasks, max_open_runs, max_ready_tasks, max_stored_bytes, max_schedules |
+| `task_type_limits` | handler_type, max_active; primary key (tenant, handler_type). No row means no limit |
+| `tenant_storage` | definition_bytes: drafts and versions, counted by a trigger |
+| `system_limits` | One row for the whole system: max_ready_tasks |
+| `tenant_runtime` | active_tasks, open_runs, ready_tasks, run_bytes, last_claimed_at; CHECK all counters ≥ 0 |
 | `user_sessions` | id_hash, user_id, expires_at, revoked_at |
 | `workflow_versions` | workflow_id, version_no, definition, content_hash; unique (tenant, workflow, version_no); updates rejected by trigger |
 | `workflow_runs` | version_id, status, input, total, succeeded, failed, unfinished, active, ready, next_event_seq, deadline_at, started_at, finished_at, cancel_reason, trace_context |
@@ -125,25 +130,28 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 | `task_attempts` | task_id, attempt_no, fence, worker_id, started_at, finished_at, outcome, error; unique (tenant, task, attempt_no) |
 | `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
 | `idempotency_keys` | actor, operation, key, request_hash, run_id, expires_at (24 hours); unique (tenant, actor, operation, key) |
-| `schedule_firings` | schedule_id, scheduled_at, status, run_id; unique (tenant, schedule, scheduled_at) |
+| `schedule_firings` | key (tenant, schedule_id, scheduled_at); status, reason, run_id, missed_since |
 | `worker_instances` | Not built yet. id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
 
 CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
 
-`claimable` is false while the run is paused. This lets the ready index skip paused work without a join. Pause and resume update at most 100 task rows.
+`claimable` is false while the run is paused, or while the run's own limit holds the task back. This lets the ready index skip such work without a join. Pause and resume update at most 100 task rows.
 
 ### Indexes
 
 | Index | Serves |
 |---|---|
-| `task_runs (tenant_id, available_at, id) WHERE state='READY' AND claimable` | Claim |
+| `task_runs (tenant_id, handler_type, handler_version, available_at, id) WHERE state='READY' AND claimable` | Claim |
+| `task_runs (tenant_id, handler_type) WHERE state='RUNNING'` | Limits per task type |
 | `task_runs (available_at) WHERE state='RETRY_WAIT'` | Retry promotion |
 | `task_runs (lease_expires_at) WHERE state='RUNNING'` | Expired-lease sweep |
 | `tenant_runtime (last_claimed_at) WHERE ready_tasks > 0` | Fair tenant choice |
 | `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
 | `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
-| `workflow_schedules (next_fire_at) WHERE enabled` | Due schedules |
+| `task_runs (tenant_id, finished_at DESC, id DESC) WHERE state='FAILED'` | Failed tasks of a tenant |
+| `workflow_schedules (next_fire_at) WHERE next_fire_at IS NOT NULL` | Due schedules |
+| `workflow_schedules (backlog_retry_at) WHERE backlog_retry_at IS NOT NULL` | Schedules with a waiting firing |
 
 Heartbeats change `lease_expires_at`, which is indexed, so they cannot use heap-only updates. This is acceptable because short tasks finish before their first heartbeat. Measured in Phase 3: 0.34 ms and 436 bytes of write-ahead log per heartbeat ([load check](performance/phase-3-load.md)).
 
@@ -155,26 +163,45 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 
 | Function | Called by | Locks |
 |---|---|---|
-| `start_run` | api | idempotency key, tenant, new rows |
+| `start_run` and `rerun_run`, which both call `create_run` | api | idempotency key, tenant, new rows. A rerun also reads the earlier run without a lock, because an ended run never changes |
 | `claim_tasks` | worker | one tenant, runs by id, tasks by id |
 | `heartbeat_task` | worker | one task only |
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
-| `control_run`, which calls `cancel_run` | api | tenant, run, tasks by id (pause and resume follow in slice 4.4; rerun uses `start_run`) |
-| `settle_expired`, `promote_retries`, later `expire_runs` | scheduler | one tenant: tenant, runs by id, tasks by id |
-| `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
-| `fire_schedule` | scheduler | schedule, tenant, new rows |
+| `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
+| `settle_expired`, `promote_retries`, `expire_run`, which calls `cancel_run` | scheduler | one tenant: tenant, runs by id, tasks by id |
+| `overdue_runs`, `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
+| `fire_schedule`, `retry_firing` | scheduler | schedule, tenant, new rows |
+| `due_schedules`, `schedules_with_backlog` | scheduler | none; read only |
 
 Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms, `statement_timeout` 5 s, `idle_in_transaction_session_timeout` 5 s. Candidates are read without locks, then locked in order and **rechecked**. Expiry checks use `clock_timestamp()` after the locks are held.
 
 ### `claim_tasks(worker, handlers, slots)`
 
-1. Read up to 8 tenants with ready work and spare quota, least recently claimed first.
+1. Read up to 8 tenants that have a task this worker may start now, least recently claimed first. A tenant whose work is held back by a limit is left out, so it cannot stand in front of others.
 2. Lock the first available `tenant_runtime` row with `SKIP LOCKED`. If all are busy, wait briefly on the first.
 3. Allowed = min(free slots, 10, tenant quota left).
-4. Read the oldest compatible ready tasks. Lock their runs by ID, then the tasks by ID. Recheck both.
+4. Read the oldest ready tasks of each type the worker supports, at most as many as step 3 allows and as the type's limit leaves free. So the cost does not grow with the queue of another type. Lock their runs by ID, then the tasks by ID. Recheck both.
 5. For each task: state `RUNNING`, attempt + 1, fence + 1, owner, lease, deadline. Insert the attempt and `TASK_STARTED`.
 6. Move the run from `QUEUED` to `RUNNING` if needed. Update counters and `last_claimed_at`.
+
+### Limits and backpressure
+
+| Limit | Default | Enforced | When reached |
+|---|---|---|---|
+| Running tasks per tenant | 50 | Claim, exact | Tasks wait |
+| Running tasks per run, `maxActiveTasks` | None | Admission, exact | Tasks wait |
+| Running tasks per tenant and task type | None | Claim, exact | Tasks wait |
+| Open runs and ready tasks per tenant | 1,000 and 10,000 | Start and rerun, exact | 429 `QUOTA_EXCEEDED` |
+| Stored bytes per tenant | 5 GiB | Start, rerun, and saving or publishing a definition | 409 `STORAGE_LIMIT_REACHED` |
+| Ready tasks in the whole system | 100,000 | Start and rerun, approximate | 503 `TEMPORARILY_UNAVAILABLE` |
+
+- **Per run:** running and admitted tasks together never exceed the limit. `admit_tasks` lets the oldest waiting task through whenever an attempt ends, a retry becomes ready or a run resumes. The others stay out of the ready index, so a claim never reads past them. The reconciler reports `TASKS_HELD_BACK` if a task waits for no reason.
+- A run gives its places in order. If no worker supports the task that is next, or its type is at its limit, it still keeps its place.
+- **Per task type:** counted under the tenant's lock, over all runs and versions. Lowering a limit stops nothing that runs.
+- **Between tenants:** they take turns, one claim each and at most 10 tasks per claim. Relay does not interrupt running tasks, so a new tenant can wait for a slot if long tasks fill every worker. The tenant's limit should therefore stay below the total number of slots.
+- **Stored bytes** are definitions, inputs and outputs as text, plus 4 KiB for the history of each task. The result of accepted work is never refused, so a tenant can end above its limit. A definition may always become smaller. The total for definitions is a separate row, because saving one takes several round trips and must not hold the tenant's lock. A run and a definition stored at the same moment can therefore pass the limit together.
+- **The whole system** is counted without a lock. An exact count would need one row that every transition of every tenant locks. Starts at the same moment can pass the limit together, by at most the ready tasks of those runs.
 
 ### `heartbeat_task` and `load_task_input`
 
@@ -198,13 +225,23 @@ When a worker shuts down, it stops claiming and lets tasks finish for 80% of the
 
 ### `control_run(tenant, actor, roles, request, run, control, reason)`
 
-It has the API's own rights: it checks the caller's access again, applies the control and writes the audit entry. The change itself is in `cancel_run`, which has the engine's rights and therefore refuses any tenant except the one the transaction is limited to.
+It has the API's own rights: it checks the caller's access again, applies the control and writes the audit entry. The change itself is in `cancel_run` or `pause_run`. They have the engine's rights and therefore refuse any tenant except the one the transaction is limited to.
+
+**Cancel**
 
 1. Lock tenant, then run. If it is already `CANCELLING` or `CANCELLED`, return the status and change nothing. If it ended in another way, answer 409 `INVALID_TRANSITION`.
 2. Lock the `BLOCKED`, `READY` and `RETRY_WAIT` tasks by ID and make them `CANCELLED`.
 3. Append the events and update the counters. If nothing is running, the run is `CANCELLED` at once. Otherwise `complete_task` or `settle_expired` ends it with the last attempt.
 
 A handler that stops because of the cancel is stored with the code `CANCELLED`. If its effect cannot be repeated and may have happened, the code is `REVIEW_REQUIRED`.
+
+**Pause and resume**
+
+1. Lock tenant, then run. A run that is ending or has ended answers 409. If there is nothing to change, return the status.
+2. Pause makes the `READY` tasks not claimable. Resume makes them claimable again, with their old place in the queue.
+3. Append `RUN_PAUSED` or `RUN_RESUMED`. A resumed run becomes `RUNNING`, or `QUEUED` if it never started.
+
+Running attempts are not told about a pause. They finish, retry or expire as usual, and whatever that makes ready stays hidden until the run is resumed. If the last task ends during a pause, the run ends.
 
 ### Retry policy
 
@@ -218,9 +255,15 @@ A handler that stops because of the cancel is stored with the code `CANCELLED`. 
 
 ### Rerun (R2)
 
-- `FULL` starts again from the beginning.
+A rerun is a new run with the version and input of a run that has ended. It stores `rerun_of` and `rerun_mode`. To use another version or input, start a run in the normal way.
+
+- `FULL` starts again from the beginning. Every effect happens again, also those of tasks that succeeded.
 - `FROM_FAILED` (**added**) creates a new run that imports succeeded outputs from the old one and executes only the rest. Without this, a full rerun repeats side effects under new provider keys.
+- An imported task is `SUCCEEDED` from the start, with `imported` set, no attempt, and one `TASK_IMPORTED` event. If every task succeeded, `FROM_FAILED` answers 409.
 - Any `REVIEW_REQUIRED` node must be listed explicitly in the request, confirming that an operator checked the provider. This is audited.
+- **Added:** the same holds for every other task whose effect may have happened: not `PURE`, not succeeded, and with at least one attempt that did not report `effectNotPerformed`. An `IDEMPOTENT` task needs this too, because the new run has a new provider key, so the provider cannot recognize the repetition. The rule is one SQL function, `uncertain_tasks`. A missing name answers 409 `ACKNOWLEDGEMENT_REQUIRED` and lists the tasks; an unneeded one answers 422.
+- A worker reports `effectNotPerformed` itself when the handler never started, for example because its input was missing.
+- There is no foreign key to the earlier run, so retention can remove it first.
 
 ## 5. Sequences
 
@@ -327,17 +370,27 @@ The sweep and retry promotion each run every 2 s, backoff after a lost lease is 
 
 The sweep also enforces attempt timeouts. A lease never extends past the attempt deadline, so a timed-out attempt always has an expired lease. It is recorded as `TIMEOUT` when the lease ran up to the deadline and `LEASE_EXPIRED` otherwise. Both values are stored, so a late sweep gives the same answer.
 
-The sweep has two steps. The scheduler reads a list of expired leases without locks, at most 100 and at most 20 per tenant. `domain` decides between retry, failure and review. Then one call per task checks the fence and the lease again under the locks and applies the decision. If a tenant is locked, the pass skips the rest of its tasks and continues with other tenants.
+A sweep first cancels runs that have passed their deadline, then recovers expired leases, then releases due retries. In this order, a task of an overdue run is never tried again. A failure in one part does not stop the others. Overdue runs are listed without locks, at most 100 and at most 20 per tenant; `expire_run` checks each again under the tenant's lock.
+
+Recovering a lease has two steps. The scheduler reads a list of expired leases without locks, at most 100 and at most 20 per tenant. `domain` decides between retry, failure and review. Then one call per task checks the fence and the lease again under the locks and applies the decision. If a tenant is locked, the pass skips the rest of its tasks and continues with other tenants.
 
 A worker sends its next heartbeat after the normal interval or half of the remaining lease, whichever is shorter. So a slow claim or two failed heartbeats in a row do not lose a healthy task.
 
-## 6. Schedules (R2)
+## 6. Schedules
 
-- Each firing locks the schedule row with `SKIP LOCKED`. It inserts the firing, starts the run and advances `next_fire_at` in one transaction. The unique constraint prevents duplicates even if a lock is lost.
-- **Misfire** after downtime: `FIRE_ONCE` (default) runs the latest missed time once; `SKIP` runs none.
-- **DST:** times are evaluated in the schedule's IANA zone. A skipped local time fires at the next valid instant. A repeated local time fires once, at its first occurrence.
-- **Overlap (added):** `SKIP` (default) records a skipped firing if the previous run is still open; `ALLOW` starts another.
-- **Quota exceeded:** the firing is stored as `PENDING` and retried, up to 10 per schedule. Beyond that, the firing is recorded as skipped and an alert is raised.
+A schedule pins one workflow version, and has a cron expression, a time zone, an input and two policies. A schedule without a `next_fire_at` is disabled. Built in slice 4.7.
+
+**Firing.** The scheduler reads due schedules without locks. `domain` calculates which time to run and the next one, because PostgreSQL cannot read cron expressions. It uses the database's clock, which comes with the list. Then one call to `fire_schedule` locks the schedule row with `SKIP LOCKED` and checks that `revision` and `next_fire_at` are still what the scheduler saw. It inserts the firing, starts the run and advances `next_fire_at` in one transaction. The key `(tenant, schedule, scheduled_at)` prevents duplicates even if a check is wrong.
+
+- **Same path as other runs:** the run is created by `create_run`, so limits, counters, events and audit apply. The actor is `system`, which the function accepts only from the engine role. The schedule therefore goes on when its creator leaves the tenant.
+- **Misfire** after downtime: `FIRE_ONCE` (default) runs the latest missed time once; `SKIP` runs none. A time counts as missed when it is more than 60 s late. The firing keeps the first missed time in `missed_since`.
+- **DST:** times are evaluated in the schedule's IANA zone. A skipped local time fires at the next valid instant. A repeated local time fires once, at its first occurrence. So a schedule for every 30 minutes pauses for one hour when the clocks go back; use `UTC` to avoid that.
+- **Overlap (added):** `SKIP` (default) records a skipped firing if the previous run is still open; `ALLOW` starts another. A rerun of the previous run is not considered.
+- **A limit refuses the run:** the firing is stored as `PENDING` and retried every 10 s, the oldest first, up to 10 per schedule. A new time waits behind those that wait. Beyond 10, the firing is recorded as skipped with `BACKLOG_FULL`, logged as an error and counted in `relay_scheduler_firings_total`.
+- **Edits** take the same row lock. An edit keeps a time that is already due, unless it changes the expression or the zone. Enabling continues from now. Disabling gives up the firings that wait.
+- **Limits:** 100 schedules for each tenant (`tenant_limits.max_schedules`). Names are unique in a tenant, so repeating a request cannot add a second schedule.
+
+**Cron expressions** have five fields with lists, ranges, steps and English names. As in Unix, if both day fields are restricted, one match is enough. `@daily`, seconds, `L`, `W`, `#` and `?` are refused. The parser is our own, about 200 lines on Node's built-in `Temporal` ([dependencies](dependencies.md)).
 
 ## 7. API
 
@@ -352,11 +405,16 @@ Base path: `/api/v1/tenants/:tenantId`
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
 | GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
 | GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |
+| GET `/failed-tasks` | viewer | **Added:** tasks of all runs that failed for good, the latest first, with cursor pages. A rerun does not remove a task from it | R2 |
 | GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
 | POST `/runs/:id/cancel` | editor | Idempotent; optional `reason`; answers 200 with the status | R1 |
-| POST `/runs/:id/pause`, `/resume`, `/rerun` | editor | `rerun` needs `Idempotency-Key` | R2 |
+| POST `/runs/:id/pause`, `/resume` | editor | Idempotent; no options; answers 200 with the status | R2 |
+| POST `/runs/:id/rerun` | editor | Needs `Idempotency-Key` | R2 |
 | GET `/runs/:id/events/stream` | viewer | SSE | R2 |
-| `/schedules` CRUD, enable, disable | admin | | R2 |
+| GET `/limits` | viewer | **Added:** limits and current use | R2 |
+| PUT, DELETE `/limits/task-types/:type` | owner | **Added:** audited | R2 |
+| `/schedules` CRUD, enable, disable | admin; reading: viewer | `If-Match` to replace | R2 |
+| `GET /schedules/:id/firings` | viewer | | R2 |
 | `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
 | GET `/audit-events` | admin | | R1 |
 
@@ -371,7 +429,7 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 | 400, 422 | `INVALID_REQUEST`, `GRAPH_CYCLE`, `UNKNOWN_HANDLER` |
 | 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
 | 404 | `NOT_FOUND`, also used for another tenant's resources |
-| 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
+| 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `ACKNOWLEDGEMENT_REQUIRED`, `STORAGE_LIMIT_REACHED`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
 | 429, 503 | `QUOTA_EXCEEDED` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
 
 ## 8. Reconciliation

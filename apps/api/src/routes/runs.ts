@@ -1,8 +1,19 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { FastifyInstance } from 'fastify';
-import { readPage, type RunService } from '@relay/application';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { readPage, type RunService, type StartedRun } from '@relay/application';
 import * as contract from '@relay/contracts';
-import { contextOf, problemResponses } from './shared.ts';
+import { allowNoBody, contextOf, problemResponses } from './shared.ts';
+
+const sendStarted = (
+  reply: FastifyReply,
+  tenantId: string,
+  { replayed, ...run }: StartedRun,
+): FastifyReply =>
+  reply
+    .code(202)
+    .header('location', `/api/v1/tenants/${tenantId}/runs/${run.id}`)
+    .header('idempotency-replayed', String(replayed))
+    .send(run);
 
 export function registerRunRoutes(root: FastifyInstance, runs: RunService): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
@@ -21,17 +32,39 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
     },
     async (request, reply) => {
       const { params, body } = request;
-      const { replayed, ...run } = await runs.start(contextOf(request, params), {
+      const run = await runs.start(contextOf(request, params), {
         workflowId: params.workflowId,
         version: body.version,
         input: body.input ?? {},
         idempotencyKey: request.headers['idempotency-key'],
       });
-      return reply
-        .code(202)
-        .header('location', `/api/v1/tenants/${params.tenantId}/runs/${run.id}`)
-        .header('idempotency-replayed', String(replayed))
-        .send(run);
+      return sendStarted(reply, params.tenantId, run);
+    },
+  );
+
+  app.post(
+    '/tenants/:tenantId/runs/:runId/rerun',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary:
+          'Run an ended run again, as a new run with the same version and input. Answers 409 ' +
+          'ACKNOWLEDGEMENT_REQUIRED if an effect may have happened and nobody has checked it',
+        params: contract.RunParams,
+        headers: contract.IdempotencyKey,
+        body: contract.Rerun,
+        response: { 202: contract.StartedRun, ...problemResponses },
+      },
+    },
+    async (request, reply) => {
+      const { params, body } = request;
+      const run = await runs.rerun(contextOf(request, params), {
+        runId: params.runId,
+        mode: body.mode,
+        acknowledged: body.acknowledge ?? [],
+        idempotencyKey: request.headers['idempotency-key'],
+      });
+      return sendStarted(reply, params.tenantId, run);
     },
   );
 
@@ -47,17 +80,44 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
         body: contract.CancelRun,
         response: { 200: contract.ControlledRun, ...problemResponses },
       },
-      // The reason is optional, so the whole body is too.
-      preValidation: (request, _reply, done) => {
-        const body: unknown = request.body;
-        if (body === undefined || body === null) request.body = {};
-        done();
-      },
+      preValidation: allowNoBody,
     },
     async (request) => {
       const { params, body } = request;
       return runs.cancel(contextOf(request, params), params.runId, body.reason);
     },
+  );
+
+  app.post(
+    '/tenants/:tenantId/runs/:runId/pause',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary:
+          'Pause a run. No further task starts. Running tasks may finish, and if they are the ' +
+          'last ones, the run ends. Repeating a pause changes nothing',
+        params: contract.RunParams,
+        body: contract.NoOptions,
+        response: { 200: contract.ControlledRun, ...problemResponses },
+      },
+      preValidation: allowNoBody,
+    },
+    async (request) => runs.pause(contextOf(request, request.params), request.params.runId),
+  );
+
+  app.post(
+    '/tenants/:tenantId/runs/:runId/resume',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary: 'Resume a paused run. Resuming a run that is not paused changes nothing',
+        params: contract.RunParams,
+        body: contract.NoOptions,
+        response: { 200: contract.ControlledRun, ...problemResponses },
+      },
+      preValidation: allowNoBody,
+    },
+    async (request) => runs.resume(contextOf(request, request.params), request.params.runId),
   );
 
   app.get(
@@ -127,6 +187,26 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
       });
       const items = page.items.map((event) => ({ ...event, payload: { ...event.payload } }));
       return { ...page, items };
+    },
+  );
+
+  app.get(
+    '/tenants/:tenantId/failed-tasks',
+    {
+      schema: {
+        tags: ['Runs'],
+        summary:
+          'List the tasks of all runs that failed for good, the latest first. Skipped and ' +
+          'cancelled tasks are not included. A task stays in the list after a rerun',
+        params: contract.TenantParams,
+        querystring: contract.PageQuery,
+        response: { 200: contract.FailedTaskPage, ...problemResponses },
+      },
+    },
+    async (request) => {
+      const page = readPage(request.query);
+      const found = await runs.failedTasks(contextOf(request, request.params), page);
+      return { ...found, items: [...found.items] };
     },
   );
 

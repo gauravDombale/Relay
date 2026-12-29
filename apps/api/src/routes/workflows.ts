@@ -1,31 +1,8 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { readPage, type Draft, type WorkflowService } from '@relay/application';
 import * as contract from '@relay/contracts';
-import { sendProblem } from '../problems.ts';
-import { contextOf, problemResponses } from './shared.ts';
-
-const etag = (revision: number): string => `"${revision}"`;
-
-/** Reads the revision from If-Match, or answers with the reason it cannot be used. */
-function expectedRevision(header: string | undefined, reply: FastifyReply): number | undefined {
-  if (header === undefined) {
-    sendProblem(reply, {
-      status: 428,
-      code: 'PRECONDITION_REQUIRED',
-      title: 'Send the ETag of the draft in the If-Match header',
-    });
-    return undefined;
-  }
-  const revision = /^"([1-9][0-9]{0,8})"$/.exec(header)?.[1];
-  if (revision !== undefined) return Number(revision);
-  sendProblem(reply, {
-    status: 400,
-    code: 'INVALID_REQUEST',
-    title: 'If-Match must be one ETag returned by this API',
-  });
-  return undefined;
-}
+import { contextOf, etag, expectedRevision, problemResponses } from './shared.ts';
 
 export function registerWorkflowRoutes(root: FastifyInstance, workflows: WorkflowService): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();

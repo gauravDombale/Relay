@@ -4,13 +4,25 @@ import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, Completion } from '@relay/application';
 import { decideControl, runStates } from '@relay/domain';
-import { createRecoveryQueue, withTenant, withTransaction } from '@relay/persistence';
+import {
+  createRecoveryQueue,
+  createScheduleQueue,
+  withTenant,
+  withTransaction,
+} from '@relay/persistence';
 import { Scheduler } from '@relay/scheduler/scheduler';
 import type { TaskHandler } from '@relay/task-sdk';
 import { Worker } from '@relay/worker/worker';
 import { demoHandlers } from '@relay/worker/handlers';
 import { assertProblem, field, type Answer } from '../support/api.ts';
-import { quiet, TestEngine, waitFor, type TestNode, type TestTenant } from '../support/engine.ts';
+import {
+  quiet,
+  TestEngine,
+  waitFor,
+  type Queued,
+  type TestNode,
+  type TestTenant,
+} from '../support/engine.ts';
 
 const worker = randomUUID();
 let engine: TestEngine;
@@ -120,8 +132,7 @@ describe('cancelling', () => {
 
   it('works while a run is paused', async () => {
     const run = await start([{ id: 'a' }]);
-    await admin("UPDATE relay.workflow_runs SET status = 'PAUSED' WHERE id = $1", [run]);
-    await admin('UPDATE relay.task_runs SET claimable = false WHERE run_id = $1', [run]);
+    assert.equal((await engine.control(tenant, run, 'pause')).status, 200);
     assertCancelled(await cancel(run), run, 'CANCELLED');
   });
 
@@ -132,6 +143,7 @@ describe('cancelling', () => {
     await delay(120);
     await new Scheduler({
       queue: recovery(),
+      schedules: createScheduleQueue(engine.schedulerPool),
       logger: quiet,
       sweepMs: 50,
       reconcileMs: 50,
@@ -216,28 +228,8 @@ describe('cancelling', () => {
 });
 
 describe('a cancel that races (F13)', () => {
-  /** Queues the calls behind the tenant's lock in the given order, then lets them run. */
-  async function inOrder<A, B>(
-    first: [query: string, call: () => Promise<A>],
-    second: [query: string, call: () => Promise<B>],
-  ): Promise<[A, B]> {
-    const waiting = async (query: string) =>
-      (
-        await admin(
-          `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE $1`,
-          [`%relay.${query}%`],
-        )
-      )[0];
-    const calls = await withTenant(engine.api.pool, tenant.id, async (client) => {
-      await client.query('SELECT 1 FROM relay.tenant_runtime FOR UPDATE');
-      const a = first[1]();
-      await waitFor(`${first[0]} to wait`, () => waiting(first[0]), 400);
-      const b = second[1]();
-      await waitFor(`${second[0]} to wait`, () => waiting(second[0]), 400);
-      return { a, b }; // Wrapped, so that the lock is released before they are awaited.
-    });
-    return Promise.all([calls.a, calls.b]);
-  }
+  const inOrder: <A, B>(first: Queued<A>, second: Queued<B>) => Promise<[A, B]> = (first, second) =>
+    engine.inOrder(tenant, first, second);
 
   it('before a claim leaves nothing to claim', async () => {
     const run = await start([{ id: 'a' }]);

@@ -4,9 +4,12 @@ export { auditEntry, authorized, type Operation, type RequestContext } from './g
 export * from './identity.ts';
 export type * from './ports.ts';
 export { handlerCatalog } from './handler-catalog.ts';
+export { LimitService } from './limit-service.ts';
 export { readPage, toPage, type Page, type PageRequest, type Position } from './pagination.ts';
 export { RunService, type StartRun } from './run-service.ts';
+export { ScheduleService, type ScheduleRequest } from './schedule-service.ts';
 export { hashJson, WorkflowService } from './workflow-service.ts';
 export type * from './demo-provider.ts';
 export type * from './recovery-queue.ts';
+export type * from './schedule-queue.ts';
 export type * from './work-queue.ts';

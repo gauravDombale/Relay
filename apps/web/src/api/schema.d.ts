@@ -1168,7 +1168,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Required. The ETag of the draft that you last read */
+                    /** @description Required. The ETag that you last read */
                     "if-match"?: string;
                 };
                 path: {
@@ -1357,7 +1357,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Required. The ETag of the draft that you last read */
+                    /** @description Required. The ETag that you last read */
                     "if-match"?: string;
                 };
                 path: {
@@ -1781,6 +1781,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/runs/{runId}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run an ended run again, as a new run with the same version and input. Answers 409 ACKNOWLEDGEMENT_REQUIRED if an effect may have happened and nobody has checked it */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Chosen by the client, for example a UUID. Remembered for 24 hours */
+                    "idempotency-key": string;
+                };
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description FROM_FAILED keeps the outputs of tasks that succeeded and runs the others. FULL runs every task again, so effects outside Relay happen again */
+                        mode: "FULL" | "FROM_FAILED";
+                        /** @description Node IDs of tasks that did not succeed but whose effect may have happened. Name them only after checking with the provider. Recorded in the audit log */
+                        acknowledge?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            /** @description Lowercase UUID */
+                            workflowId: string;
+                            version: number;
+                            /** @description QUEUED, RUNNING, PAUSED, CANCELLING, SUCCEEDED, FAILED or CANCELLED */
+                            status: string;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            createdAt: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/runs/{runId}/cancel": {
         parameters: {
             query?: never;
@@ -1809,6 +1916,194 @@ export interface paths {
                         /** @description Shown to everyone who can see the run */
                         reason?: string;
                     };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            /** @description QUEUED, RUNNING, PAUSED, CANCELLING, SUCCEEDED, FAILED or CANCELLED */
+                            status: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/runs/{runId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause a run. No further task starts. Running tasks may finish, and if they are the last ones, the run ends. Repeating a pause changes nothing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            /** @description QUEUED, RUNNING, PAUSED, CANCELLING, SUCCEEDED, FAILED or CANCELLED */
+                            status: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/runs/{runId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume a paused run. Resuming a run that is not paused changes nothing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
                 };
             };
             responses: {
@@ -1924,10 +2219,12 @@ export interface paths {
                             cancelReason: string | null;
                             /** @description UTC time in ISO 8601 with microseconds */
                             createdAt: string;
-                            /** @description UTC time in ISO 8601 with microseconds */
+                            /** @description UTC time at which Relay cancels the run if it is still open */
                             deadlineAt: string;
                             startedAt: string | null;
                             finishedAt: string | null;
+                            rerunOf: string | null;
+                            rerunMode: string | null;
                             input: {
                                 [key: string]: unknown;
                             };
@@ -2037,10 +2334,12 @@ export interface paths {
                                 cancelReason: string | null;
                                 /** @description UTC time in ISO 8601 with microseconds */
                                 createdAt: string;
-                                /** @description UTC time in ISO 8601 with microseconds */
+                                /** @description UTC time at which Relay cancels the run if it is still open */
                                 deadlineAt: string;
                                 startedAt: string | null;
                                 finishedAt: string | null;
+                                rerunOf: string | null;
+                                rerunMode: string | null;
                             }[];
                             nextCursor: string | null;
                         };
@@ -2151,6 +2450,10 @@ export interface paths {
                                     message: string;
                                 } | null;
                                 finishedAt: string | null;
+                                /** @description True if the output was taken from the earlier run, without an attempt */
+                                imported: boolean;
+                                /** @description Ready, but waiting for a pause to end or for the maxActiveTasks of its run */
+                                held: boolean;
                             }[];
                         };
                     };
@@ -2314,6 +2617,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/failed-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the tasks of all runs that failed for good, the latest first. Skipped and cancelled tasks are not included. A task stays in the list after a rerun */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1 to 100 */
+                    limit?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                /** @description Lowercase UUID */
+                                id: string;
+                                /** @description Lowercase UUID */
+                                runId: string;
+                                /** @description Lowercase UUID */
+                                workflowId: string;
+                                workflowName: string;
+                                version: number;
+                                nodeId: string;
+                                handlerType: string;
+                                /** @description PURE, IDEMPOTENT or NON_IDEMPOTENT */
+                                effectClass: string;
+                                attempts: number;
+                                maxAttempts: number;
+                                /** @description REVIEW_REQUIRED means that the effect may have happened. Check it with the provider before running the task again */
+                                error: {
+                                    /** @description Stable and safe to branch on */
+                                    code: string;
+                                    message: string;
+                                };
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                failedAt: string;
+                            }[];
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/tasks/{taskId}": {
         parameters: {
             query?: never;
@@ -2364,6 +2780,10 @@ export interface paths {
                                 message: string;
                             } | null;
                             finishedAt: string | null;
+                            /** @description True if the output was taken from the earlier run, without an attempt */
+                            imported: boolean;
+                            /** @description Ready, but waiting for a pause to end or for the maxActiveTasks of its run */
+                            held: boolean;
                             output: {
                                 [key: string]: unknown;
                             } | null;
@@ -2467,6 +2887,1136 @@ export interface paths {
                                     message: string;
                                 } | null;
                             }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the tenant may use, and what it uses now */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            activeTasks: {
+                                limit: number;
+                                used: number;
+                            };
+                            openRuns: {
+                                limit: number;
+                                used: number;
+                            };
+                            readyTasks: {
+                                limit: number;
+                                used: number;
+                            };
+                            /** @description Definitions, inputs and outputs, and an estimate for the history of each task */
+                            storedBytes: {
+                                limit: number;
+                                used: number;
+                            };
+                            /** @description Only the types that have a limit */
+                            taskTypes: {
+                                type: string;
+                                limit: number;
+                                used: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/limits/task-types/{type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Limit how many tasks of one type run at the same time */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    type: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Tasks of this type that may run at the same time, over all runs */
+                        maxActive: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Remove the limit of one task type */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    type: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List schedules, newest first */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1 to 100 */
+                    limit?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                /** @description Lowercase UUID */
+                                id: string;
+                                name: string;
+                                /** @description Lowercase UUID */
+                                workflowId: string;
+                                workflowName: string;
+                                version: number;
+                                cron: string;
+                                timeZone: string;
+                                /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                                misfire: "FIRE_ONCE" | "SKIP";
+                                /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                                overlap: "SKIP" | "ALLOW";
+                                enabled: boolean;
+                                nextFireAt: string | null;
+                                /** @description Firings that wait because a limit refuses their run */
+                                waiting: number;
+                                lastRunId: string | null;
+                                /** @description Changes with every edit. Also sent as the ETag */
+                                revision: number;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                createdAt: string;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                updatedAt: string;
+                            }[];
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create a schedule. It is enabled at once */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        /** @description Lowercase UUID */
+                        workflowId: string;
+                        /** @description Defaults to the latest now. Publishing another does not change the schedule */
+                        version?: number;
+                        /** @description Minute, hour, day of the month, month and day of the week, for example 30 9 * * mon-fri */
+                        cron: string;
+                        /** @description IANA name, for example Europe/Berlin. A local time that the clocks skip runs at the first moment after it. One that happens twice runs the first time only */
+                        timeZone: string;
+                        input?: {
+                            [key: string]: unknown;
+                        };
+                        /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                        misfire?: "FIRE_ONCE" | "SKIP";
+                        /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                        overlap?: "SKIP" | "ALLOW";
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            name: string;
+                            /** @description Lowercase UUID */
+                            workflowId: string;
+                            workflowName: string;
+                            version: number;
+                            cron: string;
+                            timeZone: string;
+                            /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                            misfire: "FIRE_ONCE" | "SKIP";
+                            /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                            overlap: "SKIP" | "ALLOW";
+                            enabled: boolean;
+                            nextFireAt: string | null;
+                            /** @description Firings that wait because a limit refuses their run */
+                            waiting: number;
+                            lastRunId: string | null;
+                            /** @description Changes with every edit. Also sent as the ETag */
+                            revision: number;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            createdAt: string;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            updatedAt: string;
+                            input: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a schedule */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    scheduleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            name: string;
+                            /** @description Lowercase UUID */
+                            workflowId: string;
+                            workflowName: string;
+                            version: number;
+                            cron: string;
+                            timeZone: string;
+                            /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                            misfire: "FIRE_ONCE" | "SKIP";
+                            /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                            overlap: "SKIP" | "ALLOW";
+                            enabled: boolean;
+                            nextFireAt: string | null;
+                            /** @description Firings that wait because a limit refuses their run */
+                            waiting: number;
+                            lastRunId: string | null;
+                            /** @description Changes with every edit. Also sent as the ETag */
+                            revision: number;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            createdAt: string;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            updatedAt: string;
+                            input: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        /** Replace a schedule. Answers 412 if someone else changed it first */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required. The ETag that you last read */
+                    "if-match"?: string;
+                };
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    scheduleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        /** @description Lowercase UUID */
+                        workflowId: string;
+                        /** @description Defaults to the latest now. Publishing another does not change the schedule */
+                        version?: number;
+                        /** @description Minute, hour, day of the month, month and day of the week, for example 30 9 * * mon-fri */
+                        cron: string;
+                        /** @description IANA name, for example Europe/Berlin. A local time that the clocks skip runs at the first moment after it. One that happens twice runs the first time only */
+                        timeZone: string;
+                        input?: {
+                            [key: string]: unknown;
+                        };
+                        /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                        misfire?: "FIRE_ONCE" | "SKIP";
+                        /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                        overlap?: "SKIP" | "ALLOW";
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            name: string;
+                            /** @description Lowercase UUID */
+                            workflowId: string;
+                            workflowName: string;
+                            version: number;
+                            cron: string;
+                            timeZone: string;
+                            /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                            misfire: "FIRE_ONCE" | "SKIP";
+                            /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                            overlap: "SKIP" | "ALLOW";
+                            enabled: boolean;
+                            nextFireAt: string | null;
+                            /** @description Firings that wait because a limit refuses their run */
+                            waiting: number;
+                            lastRunId: string | null;
+                            /** @description Changes with every edit. Also sent as the ETag */
+                            revision: number;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            createdAt: string;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            updatedAt: string;
+                            input: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Delete a schedule and the list of its firings. Its runs stay */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    scheduleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable a schedule. Times that passed meanwhile are not run */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    scheduleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            name: string;
+                            /** @description Lowercase UUID */
+                            workflowId: string;
+                            workflowName: string;
+                            version: number;
+                            cron: string;
+                            timeZone: string;
+                            /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                            misfire: "FIRE_ONCE" | "SKIP";
+                            /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                            overlap: "SKIP" | "ALLOW";
+                            enabled: boolean;
+                            nextFireAt: string | null;
+                            /** @description Firings that wait because a limit refuses their run */
+                            waiting: number;
+                            lastRunId: string | null;
+                            /** @description Changes with every edit. Also sent as the ETag */
+                            revision: number;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            createdAt: string;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            updatedAt: string;
+                            input: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable a schedule. Runs that have started go on */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    scheduleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Lowercase UUID */
+                            id: string;
+                            name: string;
+                            /** @description Lowercase UUID */
+                            workflowId: string;
+                            workflowName: string;
+                            version: number;
+                            cron: string;
+                            timeZone: string;
+                            /** @description What to do about times that passed while no scheduler was running. FIRE_ONCE starts one run, for the latest of them. SKIP starts none. Defaults to FIRE_ONCE */
+                            misfire: "FIRE_ONCE" | "SKIP";
+                            /** @description What to do when the previous run of the schedule has not ended. SKIP starts no run for this time. ALLOW starts another. Defaults to SKIP */
+                            overlap: "SKIP" | "ALLOW";
+                            enabled: boolean;
+                            nextFireAt: string | null;
+                            /** @description Firings that wait because a limit refuses their run */
+                            waiting: number;
+                            lastRunId: string | null;
+                            /** @description Changes with every edit. Also sent as the ETag */
+                            revision: number;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            createdAt: string;
+                            /** @description UTC time in ISO 8601 with microseconds */
+                            updatedAt: string;
+                            input: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/schedules/{scheduleId}/firings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What happened at each time of a schedule, the latest first */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1 to 100 */
+                    limit?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    scheduleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                scheduledAt: string;
+                                /** @description PENDING, STARTED or SKIPPED */
+                                status: string;
+                                reason: string | null;
+                                runId: string | null;
+                                missedSince: string | null;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                createdAt: string;
+                            }[];
+                            nextCursor: string | null;
                         };
                     };
                 };

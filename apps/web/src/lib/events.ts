@@ -46,6 +46,8 @@ export const shortId = (id: string): string => id.slice(0, 8);
 const runEvents: Readonly<Record<string, string>> = {
   RUN_CREATED: 'Run accepted',
   RUN_STARTED: 'Run started',
+  RUN_PAUSED: 'Run paused. Running tasks may finish',
+  RUN_RESUMED: 'Run resumed',
   RUN_CANCELLING: 'Cancel requested',
   RUN_SUCCEEDED: 'Run succeeded',
   RUN_FAILED: 'Run failed',
@@ -64,9 +66,19 @@ function ending(event: TaskEvent): string {
 /** One plain sentence. An event this version does not know keeps its own name. */
 export function describeEvent(event: RunEvent): string {
   const task = taskEvent(event);
-  if (task === undefined) return runEvents[event.type] ?? event.type;
+  if (task === undefined) {
+    if (event.type === 'RUN_CREATED' && event.payload['mode'] === 'FULL') {
+      return 'Run accepted, to repeat an earlier run from the start';
+    }
+    if (event.type === 'RUN_CREATED' && event.payload['mode'] === 'FROM_FAILED') {
+      return 'Run accepted, to run what did not succeed in an earlier run';
+    }
+    return runEvents[event.type] ?? event.type;
+  }
   const { nodeId } = task;
   switch (event.type) {
+    case 'TASK_IMPORTED':
+      return `${nodeId}: already succeeded in the earlier run, so its output is used again`;
     case 'TASK_READY':
       return `${nodeId}: ready to run`;
     case 'TASK_STARTED': {

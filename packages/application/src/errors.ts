@@ -4,13 +4,16 @@ export type ApplicationErrorCode =
   | 'NOT_FOUND'
   | 'FORBIDDEN'
   | 'LAST_OWNER'
+  | 'NAME_TAKEN'
   | 'QUOTA_EXCEEDED'
+  | 'STORAGE_LIMIT_REACHED'
   | 'REVISION_MISMATCH'
   | 'INVALID_DEFINITION'
   | 'INVALID_INPUT'
   | 'NOT_PUBLISHED'
   | 'IDEMPOTENCY_MISMATCH'
   | 'INVALID_TRANSITION'
+  | 'ACKNOWLEDGEMENT_REQUIRED'
   | 'TEMPORARILY_UNAVAILABLE';
 
 /** An expected failure with a stable public code. Messages are safe to show to clients. */

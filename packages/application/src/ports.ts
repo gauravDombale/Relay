@@ -1,4 +1,11 @@
-import type { CompiledWorkflow, JsonObject, RunControl } from '@relay/domain';
+import type {
+  CompiledWorkflow,
+  JsonObject,
+  MisfirePolicy,
+  OverlapPolicy,
+  RerunMode,
+  RunControl,
+} from '@relay/domain';
 import type { Identity, Role, TokenScope } from './identity.ts';
 import type { PageRequest } from './pagination.ts';
 
@@ -145,6 +152,9 @@ export interface Run {
   readonly deadlineAt: string;
   readonly startedAt: string | null;
   readonly finishedAt: string | null;
+  /** The earlier run that this one repeats. It may have been removed since. */
+  readonly rerunOf: string | null;
+  readonly rerunMode: RerunMode | null;
 }
 
 /** A run without its input, which can be large. */
@@ -170,10 +180,30 @@ export interface TaskSummary {
   readonly retryAt: string | null;
   readonly error: StoredError | null;
   readonly finishedAt: string | null;
+  /** The output was taken from the earlier run, so this run has no attempt. */
+  readonly imported: boolean;
+  /** Ready, but it may not start yet: the run is paused, or as many tasks run as it allows. */
+  readonly held: boolean;
 }
 
 export interface Task extends TaskSummary {
   readonly output: JsonObject | null;
+}
+
+/** A task that failed for good, with what a person needs to find and judge it. */
+export interface FailedTask {
+  readonly id: string;
+  readonly runId: string;
+  readonly workflowId: string;
+  readonly workflowName: string;
+  readonly version: number;
+  readonly nodeId: string;
+  readonly handlerType: string;
+  readonly effectClass: string;
+  readonly attempts: number;
+  readonly maxAttempts: number;
+  readonly error: StoredError;
+  readonly failedAt: string;
 }
 
 export interface TaskAttempt {
@@ -207,6 +237,16 @@ export interface StartRunCommand {
   readonly input: JsonObject;
 }
 
+export interface RerunCommand extends Omit<StartRunCommand, 'versionId' | 'input'> {
+  readonly sourceRunId: string;
+  readonly mode: RerunMode;
+  /** Tasks whose effect may have happened, and which somebody has checked. */
+  readonly acknowledged: readonly string[];
+}
+
+/** Requests that create a run. Each has its own idempotency keys. */
+export type CreateOperation = 'run.start' | 'run.rerun';
+
 export interface ControlRunCommand {
   readonly tenantId: string;
   readonly actor: Identity;
@@ -214,8 +254,7 @@ export interface ControlRunCommand {
   readonly allowedRoles: readonly Role[];
   readonly requestId: string;
   readonly runId: string;
-  /** Pause and resume follow in slice 4.4. */
-  readonly control: Extract<RunControl, 'cancel'>;
+  readonly control: RunControl;
   readonly reason: string | undefined;
 }
 
@@ -229,20 +268,109 @@ export interface RunStore {
   hasRun(id: string): Promise<boolean>;
   /** All tasks of a run, in the order of its definition. A run has at most 100. */
   listTasks(runId: string): Promise<readonly TaskSummary[]>;
+  /** Failed tasks of all runs, the latest first. */
+  listFailedTasks(page: PageRequest): Promise<readonly FailedTask[]>;
   hasTask(id: string): Promise<boolean>;
   findTask(id: string): Promise<Task | undefined>;
   listAttempts(taskId: string): Promise<readonly TaskAttempt[]>;
   /** Events after the given one, oldest first. */
   listEvents(runId: string, after: string, limit: number): Promise<readonly RunEvent[]>;
   findRun(id: string): Promise<Run | undefined>;
+  /** Node IDs of tasks in an ended run whose effect may have happened without Relay knowing. */
+  listUncertainTasks(runId: string): Promise<readonly string[]>;
   findIdempotentRun(
+    operation: CreateOperation,
     actorId: string,
     key: string,
   ): Promise<{ readonly requestHash: Buffer; readonly run: StartedRun } | undefined>;
 }
 
+export interface Usage {
+  readonly limit: number;
+  readonly used: number;
+}
+
+export interface TenantLimits {
+  readonly activeTasks: Usage;
+  readonly openRuns: Usage;
+  /** Ready tasks, also those that wait for the limit of their run. */
+  readonly readyTasks: Usage;
+  /** Definitions, inputs and outputs, and an estimate for the history of each task. */
+  readonly storedBytes: Usage;
+  /** Only the types that have a limit. */
+  readonly taskTypes: readonly (Usage & { readonly type: string })[];
+}
+
+export interface LimitStore {
+  findLimits(): Promise<TenantLimits>;
+  putTaskTypeLimit(type: string, maxActive: number): Promise<void>;
+  removeTaskTypeLimit(type: string): Promise<boolean>;
+}
+
+export interface ScheduleValues {
+  readonly name: string;
+  readonly versionId: string;
+  readonly cron: string;
+  readonly timeZone: string;
+  readonly input: JsonObject;
+  readonly misfire: MisfirePolicy;
+  readonly overlap: OverlapPolicy;
+}
+
+/** A schedule without its input, which can be large. */
+export interface ScheduleSummary extends Omit<ScheduleValues, 'versionId' | 'input'> {
+  readonly id: string;
+  readonly workflowId: string;
+  readonly workflowName: string;
+  readonly version: number;
+  readonly enabled: boolean;
+  /** Null while the schedule is disabled. */
+  readonly nextFireAt: string | null;
+  /** Firings that wait because a limit refuses their run. */
+  readonly waiting: number;
+  readonly lastRunId: string | null;
+  /** Changes with every edit, but not with a firing. */
+  readonly revision: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface Schedule extends ScheduleSummary {
+  readonly input: JsonObject;
+}
+
+export interface ScheduleFiring {
+  readonly scheduledAt: string;
+  readonly status: 'PENDING' | 'STARTED' | 'SKIPPED';
+  /** Why no run started. Null unless skipped. */
+  readonly reason: 'MISSED' | 'OVERLAP' | 'BACKLOG_FULL' | 'DISABLED' | null;
+  readonly runId: string | null;
+  /** The first time that was missed before this one. Null if none was. */
+  readonly missedSince: string | null;
+  readonly createdAt: string;
+}
+
+/** Times are milliseconds since 1970. */
+export interface ScheduleStore {
+  listSchedules(page: PageRequest): Promise<readonly ScheduleSummary[]>;
+  findSchedule(id: string): Promise<Schedule | undefined>;
+  lockSchedule(id: string): Promise<Schedule | undefined>;
+  /** By the database's clock. */
+  currentTime(): Promise<number>;
+  /** Keeps the answer true until the transaction ends. */
+  hasRoomForSchedule(): Promise<boolean>;
+  createSchedule(values: ScheduleValues, nextFireAt: number): Promise<string>;
+  replaceSchedule(id: string, values: ScheduleValues): Promise<void>;
+  setNextFiring(id: string, nextFireAt: number): Promise<void>;
+  enableSchedule(id: string, nextFireAt: number): Promise<void>;
+  /** Also gives up the firings that wait. */
+  disableSchedule(id: string): Promise<void>;
+  deleteSchedule(id: string): Promise<boolean>;
+  listFirings(id: string, page: PageRequest): Promise<readonly ScheduleFiring[]>;
+}
+
 /** Data access inside one transaction, limited to one tenant. */
-export interface TenantStore extends WorkflowStore, RunStore {
+export interface TenantStore extends WorkflowStore, RunStore, LimitStore, ScheduleStore {
   roleOf(userId: string): Promise<Role | undefined>;
   audit(entry: AuditEntry): Promise<void>;
 
@@ -267,6 +395,8 @@ export interface TenantStores {
   inTenant<T>(tenantId: string, work: (store: TenantStore) => Promise<T>): Promise<T>;
   /** Commits the run and its whole graph, or nothing. */
   startRun(command: StartRunCommand): Promise<StartedRun>;
+  /** As `startRun`, from an earlier run that has ended. */
+  rerun(command: RerunCommand): Promise<StartedRun>;
   /** Commits the whole change, or nothing. Repeating it returns the current status. */
   controlRun(command: ControlRunCommand): Promise<ControlledRun>;
 }

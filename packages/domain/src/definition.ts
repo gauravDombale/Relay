@@ -46,6 +46,8 @@ export interface CompiledWorkflow {
   readonly schemaVersion: 1;
   readonly inputSchema: ValueSchema;
   readonly runTimeoutMs: number;
+  /** Tasks of one run that may run at the same time. Absent if only the tenant's limits apply. */
+  readonly maxActiveTasks?: number;
   readonly nodes: readonly CompiledNode[];
 }
 

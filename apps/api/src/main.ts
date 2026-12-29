@@ -1,4 +1,11 @@
-import { AccessService, handlerCatalog, RunService, WorkflowService } from '@relay/application';
+import {
+  AccessService,
+  handlerCatalog,
+  LimitService,
+  RunService,
+  ScheduleService,
+  WorkflowService,
+} from '@relay/application';
 import { ConfigError, loadApiConfig } from '@relay/config';
 import {
   createIdentityStore,
@@ -41,6 +48,8 @@ try {
           access: new AccessService(stores),
           workflows: new WorkflowService(stores, handlerCatalog),
           runs: new RunService(stores),
+          limits: new LimitService(stores),
+          schedules: new ScheduleService(stores),
           publicOrigin: config.publicOrigin,
           signIn: config.oidc && createOidcSignIn(config.oidc, config.publicOrigin),
           ...(devLogin && { devLogin: devLogin.registerDevLogin }),

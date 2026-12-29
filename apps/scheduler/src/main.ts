@@ -1,5 +1,11 @@
 import { ConfigError, loadSchedulerConfig } from '@relay/config';
-import { createPool, createRecoveryQueue, isDatabaseReady, observePool } from '@relay/persistence';
+import {
+  createPool,
+  createRecoveryQueue,
+  createScheduleQueue,
+  isDatabaseReady,
+  observePool,
+} from '@relay/persistence';
 import {
   createLogger,
   createReadiness,
@@ -28,6 +34,7 @@ try {
         logger,
         metrics,
         queue: createRecoveryQueue(pool),
+        schedules: createScheduleQueue(pool),
       });
       scheduler.start();
       return {
