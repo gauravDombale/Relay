@@ -11,7 +11,7 @@ import {
 } from '@relay/domain';
 import { ApplicationError, notFound } from './errors.ts';
 import { authorized, type Operation, type RequestContext } from './guard.ts';
-import { rolesWith } from './identity.ts';
+import { rolesWith, type Permission } from './identity.ts';
 import { toPage, type Page, type PageRequest } from './pagination.ts';
 import type {
   ControlledRun,
@@ -19,6 +19,7 @@ import type {
   CreateOperation,
   Run,
   RunEvent,
+  RunFilter,
   RunSummary,
   StartedRun,
   Task,
@@ -167,8 +168,10 @@ export class RunService {
     const { runId, mode, idempotencyKey: key } = request;
     const acknowledged = [...request.acknowledged].sort();
     const requestHash = hashJson({ runId, mode, acknowledged });
+    // Naming a task is a statement by a person who may resolve unclear outcomes (ADR 0005).
+    const permission: Permission = acknowledged.length > 0 ? 'effect:acknowledge' : 'run:write';
     const operation: Operation = {
-      permission: 'run:write',
+      permission,
       action: 'run.rerun',
       resourceType: 'run',
       resourceId: runId,
@@ -193,7 +196,7 @@ export class RunService {
     return this.#stores.rerun({
       tenantId: context.tenantId,
       actor: context.identity,
-      allowedRoles: rolesWith('run:write'),
+      allowedRoles: rolesWith(permission),
       requestId: context.requestId,
       idempotencyKey: key,
       requestHash,
@@ -260,9 +263,16 @@ export class RunService {
     });
   }
 
-  list(context: RequestContext, page: PageRequest): Promise<Page<RunSummary>> {
+  list(
+    context: RequestContext,
+    page: PageRequest,
+    filter: RunFilter = {},
+  ): Promise<Page<RunSummary>> {
     return authorized(this.#stores, context, read('run.list', 'run'), async (store) =>
-      toPage(await store.listRuns(page), page, ({ createdAt, id }) => ({ at: createdAt, id })),
+      toPage(await store.listRuns(page, filter), page, ({ createdAt, id }) => ({
+        at: createdAt,
+        id,
+      })),
     );
   }
 
@@ -294,6 +304,13 @@ export class RunService {
     return authorized(this.#stores, context, operation, async (store) => {
       if (!(await store.hasTask(taskId))) throw notFound('The task');
       return store.listAttempts(taskId);
+    });
+  }
+
+  /** Succeeds only if the caller may read this run. */
+  assertReadable(context: RequestContext, runId: string): Promise<void> {
+    return authorized(this.#stores, context, read('run.events', 'run', runId), async (store) => {
+      if (!(await store.hasRun(runId))) throw notFound('The run');
     });
   }
 

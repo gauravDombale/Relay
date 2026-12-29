@@ -86,7 +86,7 @@ Package boundaries are enforced by lint rules and TypeScript project references 
 2. **Start:** authorize → validate input → one `start_run` call writes the run, tasks, edges and first event → `202`.
 3. **Execute:** worker claims a batch → commits → resolves inputs → runs the handler → one `complete_task` call records the outcome and readies the children.
 4. **Recover:** scheduler finds expired leases → records a failed attempt → retries, fails, or marks for review.
-5. **Observe:** the API reads `run_events` by sequence number and streams them.
+5. **Observe:** the API reads `run_events` by sequence number and streams them, with one reader per watched run ([live events](low-level-design.md#live-events)).
 
 ## Deployment
 

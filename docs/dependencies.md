@@ -57,7 +57,7 @@ All have rolling support unless noted. Source: npm registry.
 | Auth | `openid-client` 6.9.1, `jose` 6.3.1 |
 | Engine | `canonicalize` 5.1.0. **Dropped in slice 4.7:** `cron-parser`, see below |
 | Telemetry | `pino` 10.4.0, `@prometheus-io/client` 0.16.1, `@opentelemetry/api` 1.10.0, `@opentelemetry/sdk-node` 0.303.0, `@opentelemetry/exporter-trace-otlp-http` 0.303.0 |
-| Web | `next` 16.5.3 (LTS to 2027-10-22; start upgrade by 2027-07-24), `react` and `react-dom` 19.3.1, `@xyflow/react` 13.1.0, `openapi-fetch` 0.17.0 |
+| Web | `next` 16.5.3 (LTS to 2027-10-22; start upgrade by 2027-07-24), `react` and `react-dom` 19.3.1, `openapi-fetch` 0.17.0. **Not needed in slice 5.2:** `@xyflow/react`, see below |
 | Development | `openapi-typescript` 7.13.0, `eslint` 10.17.0, `typescript-eslint` 8.77.0, `prettier` 3.10.3, `fast-check` 5.0.1, `testcontainers` and `@testcontainers/postgresql` 12.2.4, `@playwright/test` 1.66.1, `@types/node` 26.6.12, `@types/pg` 8.23.1, **added in slice 5.1:** `@types/react` 19.3.4 and `@types/react-dom` 19.3.0 |
 
 **Check performed:** this set resolved together with strict peer checking and the override below: 443 lockfile entries, `npm audit` reported 0 known vulnerabilities. Only the metadata was resolved. Building and running on Node 26 is a Phase 1 check.
@@ -69,6 +69,7 @@ All have rolling support unless noted. Source: npm registry.
 | TypeScript 7.1.2 is current, but `typescript-eslint` accepts only `<6.1.0` | Use 6.0.3 |
 | `openapi-typescript` declares TypeScript `^5.x` | Use an npm override. Generation and strict type checking of a small sample API passed on 6.0.3, and again with the real API in Phase 2 |
 | `cron-parser` 5.12.0 does not follow the approved clock-change rules. It moves a skipped 02:30 to 03:30, and runs a local time twice if the clocks repeat it. It also needs `luxon` (4.5 MB) | Not installed. Our own parser in `domain` uses Node's `Temporal`. Both gave the same times for 3,000 random simple expressions away from clock changes |
+| `@xyflow/react` was in the plan "if needed". The console shows a graph and changes it through a form, so it needs a layout but no canvas for dragging | Not installed. About 200 lines of our own place the tasks, with tests that no two overlap. Drawing connections with the mouse would be a reason to look at it again |
 | `prom-client` is deprecated | Use its named replacement, `@prometheus-io/client`. It is pre-1.0, so keep it behind the `telemetry` package |
 | Pre-1.0 packages: OpenTelemetry SDK, `openapi-fetch`, `@prometheus-io/client` | Exact pins; expect breaking changes in minor releases |
 | The original specification named Compose v2; 5.8.1 is installed | v5 agreed on 2026-12-27. Docker documents [both as supported](https://docs.docker.com/compose/intro/history/), using the same Compose Specification |

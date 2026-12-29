@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 import { answer, api } from '../api/client.ts';
 import type { paths } from '../api/schema.d.ts';
 import { Notice } from './notice.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { usePolling } from './use-polling.ts';
 
@@ -30,9 +31,6 @@ export function FailedTasks(props: {
   return (
     <>
       <h1>Failed tasks</h1>
-      <nav className="pages" aria-label="Workspace">
-        <Link href={`/t/${tenantId}/runs`}>All runs</Link>
-      </nav>
       <p className="muted">
         Tasks that Relay will not try again. A task stays in this list after a rerun.
       </p>
@@ -40,54 +38,51 @@ export function FailedTasks(props: {
       {page === undefined && error === undefined && <p className="muted">Loading</p>}
       {page?.items.length === 0 && <p>No failed tasks here.</p>}
       {page !== undefined && page.items.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Task</th>
-                <th>Run</th>
-                <th>Reason</th>
-                <th className="number">Attempts</th>
-                <th>Failed</th>
+        <Table label="Failed tasks">
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Run</th>
+              <th>Reason</th>
+              <th className="number">Attempts</th>
+              <th>Failed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map((task) => (
+              <tr key={task.id}>
+                <td>
+                  {task.nodeId} <span className="muted">{task.handlerType}</span>
+                </td>
+                <td>
+                  <Link href={`/t/${tenantId}/runs/${task.runId}`} prefetch={false}>
+                    {task.workflowName}
+                  </Link>{' '}
+                  <span className="muted">
+                    v{task.version} · {task.runId.slice(-8)}
+                  </span>
+                </td>
+                <td>
+                  {task.error.code === 'REVIEW_REQUIRED' ? (
+                    <>
+                      <strong>Its effect may have happened.</strong> Check before running it again.
+                    </>
+                  ) : (
+                    <>
+                      <span className="code">{task.error.code}</span> {task.error.message}
+                    </>
+                  )}
+                </td>
+                <td className="number">
+                  {task.attempts} of {task.maxAttempts}
+                </td>
+                <td>
+                  <Time at={task.failedAt} />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {page.items.map((task) => (
-                <tr key={task.id}>
-                  <td>
-                    {task.nodeId} <span className="muted">{task.handlerType}</span>
-                  </td>
-                  <td>
-                    <Link href={`/t/${tenantId}/runs/${task.runId}`} prefetch={false}>
-                      {task.workflowName}
-                    </Link>{' '}
-                    <span className="muted">
-                      v{task.version} · {task.runId.slice(-8)}
-                    </span>
-                  </td>
-                  <td>
-                    {task.error.code === 'REVIEW_REQUIRED' ? (
-                      <>
-                        <strong>Its effect may have happened.</strong> Check before running it
-                        again.
-                      </>
-                    ) : (
-                      <>
-                        <span className="code">{task.error.code}</span> {task.error.message}
-                      </>
-                    )}
-                  </td>
-                  <td className="number">
-                    {task.attempts} of {task.maxAttempts}
-                  </td>
-                  <td>
-                    <Time at={task.failedAt} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
       <nav className="pages" aria-label="Pages">
         {cursor !== undefined && <Link href={`/t/${tenantId}/failed-tasks`}>Latest failures</Link>}

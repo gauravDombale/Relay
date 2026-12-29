@@ -27,3 +27,27 @@ export function tickLabel(ms: number): string {
     return `${Math.floor(minutes)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
   return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
 }
+
+const units = ['bytes', 'kB', 'MB', 'GB', 'TB'];
+
+/** 512 bytes, 1.5 kB, 20 MB. */
+export function bytes(count: number): string {
+  let value = count;
+  let unit = 0;
+  while (value >= 999.5 && unit < units.length - 1) {
+    value /= 1_000;
+    unit += 1;
+  }
+  const digits = unit === 0 || value >= 99.95 ? 0 : 1;
+  return `${Number(value.toFixed(digits))} ${units[unit] ?? ''}`;
+}
+
+/** A moment on the clocks of a time zone, or undefined if this browser does not know the zone. */
+export function timeIn(at: string, timeZone: string, language?: string): string | undefined {
+  try {
+    const style = { dateStyle: 'medium', timeStyle: 'short' } as const;
+    return new Date(at).toLocaleString(language, { ...style, timeZone });
+  } catch {
+    return undefined;
+  }
+}

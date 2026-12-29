@@ -1,9 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { isSignedOut, isTemporary } from '../api/client.ts';
+import { sleep, visible } from '../lib/browser-waits.ts';
 import { poll } from '../lib/poll.ts';
+import { useSignIn } from './use-sign-in.ts';
 
 export interface Polled<T> {
   readonly data: T | undefined;
@@ -11,34 +12,9 @@ export interface Polled<T> {
   readonly error: unknown;
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const finish = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, ms);
-    signal.addEventListener('abort', finish);
-  });
-}
-
-function visible(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const check = () => {
-      if (document.hidden && !signal.aborted) return;
-      document.removeEventListener('visibilitychange', check);
-      signal.removeEventListener('abort', check);
-      resolve();
-    };
-    document.addEventListener('visibilitychange', check);
-    signal.addEventListener('abort', check);
-    check();
-  });
+export interface Reloadable<T> extends Polled<T> {
+  /** Asks again now. What is on the page stays until the answer is here. */
+  readonly reload: () => void;
 }
 
 /**
@@ -49,9 +25,10 @@ export function usePolling<T>(
   load: (previous: T | undefined, signal: AbortSignal) => Promise<T>,
   isFinal: (data: T) => boolean,
   intervalMs: number,
-): Polled<T> {
-  const router = useRouter();
+): Reloadable<T> {
+  const signIn = useSignIn();
   const [state, setState] = useState<Polled<T>>({ data: undefined, error: undefined });
+  const [round, setRound] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     void poll<T>({
@@ -66,13 +43,17 @@ export function usePolling<T>(
         setState({ data, error: undefined });
       },
       onError: (error) => {
-        if (isSignedOut(error)) router.replace('/sign-in');
+        if (isSignedOut(error)) signIn();
         else setState((current) => ({ data: current.data, error }));
       },
     });
     return () => {
       controller.abort();
     };
-  }, [load, isFinal, intervalMs, router]);
-  return state;
+    // A new round also ends the request on its way, so an older answer cannot replace a newer one.
+  }, [load, isFinal, intervalMs, signIn, round]);
+  const reload = useCallback(() => {
+    setRound((current) => current + 1);
+  }, []);
+  return { ...state, reload };
 }

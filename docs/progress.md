@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slice 5.1 is done and 5.2 to 5.5 remain.
+**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 is being planned.
 
 ## Phase 0 checklist
 
@@ -359,8 +359,176 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 
 **R1: approved** by the owner on 2026-12-27, including the added type packages and [ADR 0010](adr/0010-console-as-same-origin-proxy.md)'s design.
 
+### Slice 5.2, 2026-12-29
+
+- **Workflows** has its own list, where an editor can create one. Its page shows the graph, the tasks and the settings of a published version, and every earlier version.
+- **The editor** changes a draft through a form, with the graph next to it, or as JSON. It works on the JSON itself, so fields that it does not know stay. A draft that a form could not show in full opens as JSON only.
+- **Check** and **Publish** save first. Each problem names its task and leads to it.
+- **The start form** is made from the workflow's input schema. Without one, the input is written as JSON.
+- **The run page** also shows the graph, with the live state of each task.
+- The API got two read-only routes for this: the versions of a workflow, and the task types that a definition may use. No migration was needed.
+
+| Risk | What happens | Tested by |
+|---|---|---|
+| Two people edit one draft | The second save is refused. The page keeps both and asks which one stays | Browser test with two editors |
+| The answer to a save is lost | Saving again recognizes the earlier save, so there is no false conflict | Browser test that drops the answer |
+| The answer to a start is lost | The same input keeps its idempotency key, so pressing Start again leads to the same run | Browser test that drops the answer |
+| Text that is not valid JSON yet | It stays with its task and blocks saving, but is not lost when another task is opened | Browser test |
+| Another tenant, or a viewer | The API refuses. The pages show nothing of the workflow, or no buttons | API and browser tests |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | 142, 8, 439 and 21; all pass, none skipped |
+| Deliberate mistakes in the new code | 14 of 15 caught. The other one changed nothing, because the condition it removed was never needed; that condition is gone now |
+
+**Decision:** `@xyflow/react` was approved "if needed" and is not needed, so there is no new dependency ([dependencies](dependencies.md)). Connections are chosen from a list, which also works with a keyboard.
+
+**Limits:** the browser's back button leaves the editor without asking about unsaved changes; links, reloading and closing the tab do ask. A task's input is written as JSON. There is no comparison of two versions, and a workflow cannot be renamed or deleted, because the API has no route for it. A full accessibility review is slice 5.5.
+
+One browser run stopped because the laptop went to sleep in the middle of it. It passed when repeated.
+
+### Slice 5.3, 2026-12-29
+
+- **The API** can stream the events of a run. A client says which event it saw last, and gets everything after it, then each new event within about a second.
+- **The run page** listens to this stream instead of asking every 2 s. While a run is quiet, the page sends no request at all. Its clock counts on by itself.
+- **Without a stream**, for example because someone has too many open, the page asks every 2 s as before. A hidden page closes its stream and catches up when it is shown again.
+- No migration and no new dependency. The design is in [live events](low-level-design.md#live-events).
+
+| Acceptance | Result |
+|---|---|
+| F20: after a lost connection, a client continues without a gap or a repeat | Pass; 12 connections lost while a run was working, and every event arrived once, in order |
+| A client that takes nothing does not slow down the others | Pass; another client got all 4,001 events of about 4 kB, and the slow one was dropped |
+| A stream ends when the access ends | Pass; for a removed member, an ended session and a revoked token |
+| Limits hold when many connect at once, and places are given back | Pass; also when a client leaves before the answer |
+| The console's server does not hold events back ([ADR 0010](adr/0010-console-as-same-origin-proxy.md)) | Pass; in a real browser. Leaving the page also ends the stream at the API |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 150 unit, 8 contract, 452 integration and 25 browser tests, none skipped |
+| Deliberate mistakes in the new code | 17 of 17 caught. One was missed at first: reading on for a client that takes nothing. The test now also checks the memory held for that client |
+
+**Decision:** ADR 0006 allows 256 buffered events per client. Relay keeps no queue of its own: a client that is behind is read for later, from PostgreSQL. So the limit holds, and catching up needs no separate path.
+
+**Limits:** someone whose access ended may receive events for up to 60 s more, as ADR 0006 accepts. The lists of runs and failed tasks still ask every 5 s. The load of 100 streams on the database is not measured yet; that belongs to Phase 8.
+
+### Slice 5.4, 2026-12-29
+
+The console can now change everything that the API offers to people:
+
+- **Runs:** pause, resume, cancel with a reason, continue in a new run, or run everything again. If the effect of a task is unclear, the dialog lists the task, and an admin or owner must confirm that they checked it.
+- **Schedules:** a list, a page with what happened at each time, and a form that uses the input schema of the workflow.
+- **Access:** members and their roles, and API tokens. A token's secret is shown once.
+- **Limits:** current use, and limits by task type.
+- **Audit log:** in words, with names.
+- **Workspaces:** creating one, and the user ID that somebody needs to join another.
+
+No migration and no new dependency.
+
+**Found and fixed in the API:** [ADR 0005](adr/0005-tenancy-auth-rls.md) lets only admins and owners resolve an unclear effect, but since slice 4.5 editors and tokens with `run:write` could do it too. They now get 403. A program that acknowledged effects with a token must leave this to a person.
+
+**Added to the API:** the audit log also gives the name of whoever acted, if they are still a member.
+
+| Acceptance | Result |
+|---|---|
+| A lost answer does not make somebody rerun, schedule or grant something twice | Pass: a rerun keeps its key, also when its dialog was closed; a schedule recognizes its own change; a token whose secret was lost can be revoked |
+| Nobody overwrites the schedule of another without a choice | Pass |
+| Every page follows the role table, and shows nothing to a stranger | Pass; a unit test also compares the console's roles with the permissions of the API |
+| Destructive changes need a second step | Pass, with the browser's own dialog; Escape changes nothing and returns the focus |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 160 unit, 8 contract, 454 integration and 32 browser tests, none skipped |
+| Deliberate mistakes in the new code | 17 of 17 caught. Two were missed at first, because the browser tests looked too early or used only Escape; both tests are stronger now |
+
+**Limits:** creating a workspace has no protection against doing it twice after a lost answer; the page shows the list and says to look first. A schedule's form lists the newest 100 workflows; others start from their own page. Members have no invitations by email.
+
+**Conflict found:** the [specification](specification.md) also asks the console for a *run search* and the *status of workers*, which no slice contained. The owner decided on 2026-12-29 to add slice 5.6 for them.
+
+### Slice 5.6, 2026-12-29
+
+- **Run search:** the list of runs can be limited to a status, a workflow and a range of days. The search is in the address of the page, so it can be shared, and the Back button works. A run can also be opened by its ID.
+- **Workers:** a new page shows which task types of this workspace wait or run, how many workers can run each, and every worker of the last hour with its state. It answers "why does my task not start?".
+- Migration 0018 adds two indexes, a table and a function. No new dependency. The design is in [run search](low-level-design.md#run-search) and [worker status](low-level-design.md#worker-status).
+
+| Risk | What happens | Tested by |
+|---|---|---|
+| A search over a long history is slow | Two indexes. 1.6 to 2.5 ms for every search tried on 200,012 runs | Measurement, see the design |
+| Reports disturb the work | The work never waits for one. If they fail or hang, tasks still run | Integration tests with failing and with hanging reports |
+| A worker is killed and still looks alive | It is shown as silent after 30 s, and never as running again unless it reports | Integration and browser tests |
+| A workspace learns about the load of another | Only its own tasks are counted | Integration test |
+| The table grows with every start | Each start removes up to 100 rows older than a day | Integration test |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 163 unit, 8 contract, 472 integration and 36 browser tests, none skipped |
+| Deliberate mistakes in the new code | 21 of 22 caught. The other one removed the tenant from one condition, and row-level security still filtered the same rows |
+
+**Found and fixed:** the readiness check still asked for migration 0017, so an API could have called itself ready on a database without the new table. An existing test caught it. The form for a search also cleared a day while its year was being typed. In one full integration run, Docker needed more than 30 s to start one test database, so the tests in that file did not run; the full run after it passed.
+
+**Upgrade:** the migration creates the indexes in the normal way, which blocks writes to `workflow_runs` while they are built. That is fine now; for a large production table, Phase 7 must decide how to build them. The previous application version works on the new schema: 453 of its 454 integration tests pass on it, and the other one only expects 0017 to be the newest migration.
+
+**Limits:** no search in inputs or errors. The workflow filter lists the newest 100; the page of an older workflow leads to its runs. A list of matches has no total. A worker that was killed looks alive for up to 30 s. The page does not say when a limit, not a missing worker, holds a task back; the limits page does.
+
+### Slice 5.5, 2026-12-29
+
+- **Keyboard and screen readers:** every page has its own title, a link past the menu, and named tables. After a link, the focus is on the content of the new page. Tables wider than the screen can be scrolled with the keyboard. The result of a search and a lost connection are read out once, not at every refresh.
+- **Eyes and fingers:** the edges of inputs and buttons now have a contrast of at least 3:1 (before: 1.7:1), and everything that can be pressed is at least 24 pixels high.
+- **Phones:** no page is wider than a screen of 320 pixels. Only tables and graphs scroll sideways.
+- **Errors:** the console tells apart being offline, a server that does not answer, too many requests, a wrong address, and a page that does not exist or is not allowed. It tries again as soon as the connection is back.
+- **Signing in** leads to the page that somebody wanted, with its search.
+- No migration, no new dependency, no change to the API.
+
+| Risk | What happens | Tested by |
+|---|---|---|
+| A link to the sign-in page leads to another website afterwards | Only pages of a workspace on the same website are accepted | Unit tests, also with random addresses, and a browser test |
+| A page changes later and gets worse again | A test opens each page in light colours, dark colours and at 320 pixels. It measures names, headings, contrast, sizes and width | Browser test on 20 views |
+| A screen reader is interrupted every few seconds | A message is only written when its words change | Browser test that records every message |
+| Something works only with a mouse | One test creates, publishes and starts a workflow with the keyboard alone, and checks that the focus is visible at every stop | Browser test |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 168 unit, 8 contract, 472 integration and 49 browser tests, none skipped |
+| Deliberate mistakes in the new code | 16 of 17 caught. The other one changed nothing, because the browser reads the address in the same way afterwards |
+
+**Decision:** the checks are our own and follow WCAG 2.2, level AA, in the points listed above. They are not a full audit, and Relay does not claim to conform. The usual tool, `axe-core`, would be a new dependency and needs the owner's approval.
+
+Three full browser runs failed before the last one passed, each because of a test and not the console. Two older tests found a message twice, because it now also exists for screen readers; one of them then left the API switched off, so 13 later tests failed too. The new keyboard test pressed Tab before the focus had moved to a new task. All three are fixed. The keyboard test then passed 13 times in a row, 12 of them three at a time.
+
+**Limits:** nobody has tried the console with a real screen reader yet. Tests use Chromium only. While a change is being saved, its button is disabled and loses the focus. The browser's Back button still leaves the editor without asking about unsaved changes.
+
+### Phase 5 gate, 2026-12-29
+
+| Gate requirement | Result |
+|---|---|
+| A user creates, publishes and executes a workflow | Pass, with the mouse and with the keyboard alone |
+| Monitors it live | Pass; events arrive through the stream, without asking |
+| Reconnects | Pass; after the API was gone, after the page was hidden, and after being offline. F20: 12 lost connections without a gap or a repeat |
+| Reruns and cancels | Pass; also when the first answer is lost |
+| Sees failures and attempts | Pass; a killed worker, a list of failed tasks, and every attempt as a bar and in a table |
+| A viewer cannot change anything | Pass; the API refuses by role, and the pages offer no buttons |
+| Another tenant is denied | Pass; on every page of the console, in the API and in the database |
+| Loading, errors, keyboard and mobile are checked | Pass; see slice 5.5 |
+| No pretend metrics | Every number on a page comes from the API |
+
+CI passed on commit `9549a43`, from a clean checkout: checks, integration, browser tests, the full stack and the supply-chain scans.
+
+Two older checks were repeated before the decision, because the code they cover had changed:
+
+- **Sign-in through a real Keycloak:** pass, with `npm run test:sign-in`. A one-off check in a real browser also opened a page while signed out, signed in at Keycloak, and landed on that page.
+- **Load check:** pass; no run was lost or repeated, and every counter agrees. With 1 tenant, the first run reached only 138 tasks/s. To find out why, three versions ran in turns at 50 runs/s for 15 s:
+
+| 1 tenant, tasks/s | First run | Second run |
+|---|---|---|
+| Slice 5.5 (`9549a43`) | 208 | 251 |
+| Slice 5.4 (`ba2a971`), before run search and worker reports | 240 | 152 |
+| Phase 4 (`ef32215`) | 222 | 237 |
+
+One version varies more than the versions differ, so there is no sign of a slowdown. Two runs each are too few to exclude a small one. With 50 tenants, the current version did 248 tasks/s.
+
+**Phase 5 gate: approved** by the owner on 2026-12-29.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-Slice 5.2, the workflow editor, graph view, versions and start form.
+1. Split Phase 6 into slices in the [backlog](backlog.md), then build the first one. The owner approved the start on 2026-12-29.

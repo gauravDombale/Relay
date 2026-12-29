@@ -1,27 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { describeEvent } from '../lib/events.ts';
 import { duration } from '../lib/format.ts';
-import { loadRun, type RunView } from '../lib/run-view.ts';
+import { shownState, type RunView } from '../lib/run-view.ts';
 import { buildLanes } from '../lib/timeline.ts';
+import { Graph } from './graph.tsx';
 import { Notice } from './notice.tsx';
+import { RunControls } from './run-controls.tsx';
 import { StatusLabel } from './status.tsx';
+import { Table } from './table.tsx';
 import { Time } from './time.tsx';
 import { AttemptTable, Timeline } from './timeline.tsx';
-import { usePolling } from './use-polling.ts';
-
-const isFinal = (view: RunView) => view.isFinal;
+import { useRun, useServerTime } from './use-run.ts';
 
 export function RunPage(props: { readonly tenantId: string; readonly runId: string }) {
   const { tenantId, runId } = props;
-  const load = useCallback(
-    (previous: RunView | undefined, signal: AbortSignal) =>
-      loadRun(tenantId, runId, previous?.events ?? [], signal),
-    [tenantId, runId],
-  );
-  const { data: view, error } = usePolling(load, isFinal, 2_000);
+  const { data: view, error } = useRun(tenantId, runId);
   return (
     <>
       <p>
@@ -30,18 +26,27 @@ export function RunPage(props: { readonly tenantId: string; readonly runId: stri
       {view === undefined && <h1>Run</h1>}
       <Notice error={error} stale={view !== undefined} />
       {view === undefined && error === undefined && <p className="muted">Loading</p>}
-      {view !== undefined && <RunDetails tenantId={tenantId} view={view} />}
+      {view !== undefined && (
+        <RunDetails tenantId={tenantId} view={view} current={error === undefined} />
+      )}
     </>
   );
 }
 
-function RunDetails(props: { readonly tenantId: string; readonly view: RunView }) {
-  const { tenantId, view } = props;
+function RunDetails(props: {
+  readonly tenantId: string;
+  readonly view: RunView;
+  /** False while Relay does not answer. Then the clock stands still, like everything else. */
+  readonly current: boolean;
+}) {
+  const { tenantId, view, current } = props;
   const { run, tasks, events } = view;
   const lanes = useMemo(() => buildLanes(tasks, events), [tasks, events]);
+  const now = useServerTime(view.serverTime, current && view.run.finishedAt === null);
+  const byNode = new Map(tasks.map((task) => [task.nodeId, task]));
   const from = Date.parse(run.createdAt);
   const latest = Date.parse(events.at(-1)?.at ?? run.createdAt);
-  const to = run.finishedAt === null ? Math.max(latest, view.serverTime) : latest;
+  const to = run.finishedAt === null ? Math.max(latest, now) : latest;
   const lost = lanes.some(({ attempts }) =>
     attempts.some(({ outcome }) => outcome === 'LEASE_EXPIRED'),
   );
@@ -50,6 +55,12 @@ function RunDetails(props: { readonly tenantId: string; readonly view: RunView }
       <h1>
         {run.workflowName} <span className="muted">v{run.version}</span>
       </h1>
+      <p>
+        <Link href={`/t/${tenantId}/workflows/${run.workflowId}?version=${run.version}`}>
+          Show this version of the workflow
+        </Link>
+      </p>
+      <RunControls tenantId={tenantId} runId={run.id} status={run.status} />
       <dl className="facts">
         <div>
           <dt>Status</dt>
@@ -96,6 +107,17 @@ function RunDetails(props: { readonly tenantId: string; readonly view: RunView }
           </div>
         )}
       </dl>
+      <section aria-labelledby="graph">
+        <h2 id="graph">Graph</h2>
+        <Graph tasks={view.graph}>
+          {({ id }) => (
+            <>
+              <strong title={id}>{id}</strong>
+              <StatusLabel name={shownState(byNode.get(id), run.status === 'PAUSED')} />
+            </>
+          )}
+        </Graph>
+      </section>
       <section aria-labelledby="timeline">
         <h2 id="timeline">Timeline</h2>
         <Timeline
@@ -140,28 +162,26 @@ function EventList(props: { readonly events: RunView['events']; readonly from: n
           Show {events.length - shown.length} earlier events
         </button>
       )}
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th className="number">No.</th>
-              <th className="number">After</th>
-              <th>What happened</th>
+      <Table label="Events">
+        <thead>
+          <tr>
+            <th className="number">No.</th>
+            <th className="number">After</th>
+            <th>What happened</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((event) => (
+            <tr key={event.seq}>
+              <td className="number muted">{event.seq}</td>
+              <td className="number" title={event.at}>
+                {duration(Date.parse(event.at) - from)}
+              </td>
+              <td>{describeEvent(event)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {shown.map((event) => (
-              <tr key={event.seq}>
-                <td className="number muted">{event.seq}</td>
-                <td className="number" title={event.at}>
-                  {duration(Date.parse(event.at) - from)}
-                </td>
-                <td>{describeEvent(event)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </Table>
     </section>
   );
 }

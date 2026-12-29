@@ -3,13 +3,17 @@ import type { FastifyInstance } from 'fastify';
 import { registerDevLogin } from '@relay/api/dev-login';
 import { createOidcSignIn } from '@relay/api/oidc';
 import { buildServer } from '@relay/api/server';
+import type { StreamTimes } from '@relay/api/stream';
 import {
   AccessService,
   handlerCatalog,
   LimitService,
+  WorkerStatusService,
   RunService,
+  RunStreams,
   ScheduleService,
   WorkflowService,
+  type StreamLimits,
 } from '@relay/application';
 import { Secret } from '@relay/config';
 import {
@@ -56,22 +60,38 @@ export function assertProblem(answer: Answer, status: number, code: string): voi
   assert.equal(field(answer.body, 'code'), code);
 }
 
+export interface TestApiOptions {
+  readonly streamLimits?: Partial<StreamLimits>;
+  readonly streamTimes?: Partial<StreamTimes>;
+}
+
 /** The real API on a real database. Requests skip the network but nothing else. */
 export class TestApi {
   static readonly origin = 'http://relay.test';
   readonly database: TestDatabase;
   readonly pool: Pool;
   readonly app: FastifyInstance;
+  readonly streams: RunStreams;
   readonly #lines: string[];
 
-  private constructor(database: TestDatabase, pool: Pool, app: FastifyInstance, lines: string[]) {
+  private constructor(
+    database: TestDatabase,
+    pool: Pool,
+    app: FastifyInstance,
+    streams: RunStreams,
+    lines: string[],
+  ) {
+    this.streams = streams;
     this.database = database;
     this.pool = pool;
     this.app = app;
     this.#lines = lines;
   }
 
-  static async start(provider?: TestIdentityProvider): Promise<TestApi> {
+  static async start(
+    provider?: TestIdentityProvider,
+    options: TestApiOptions = {},
+  ): Promise<TestApi> {
     const lines: string[] = [];
     const destination = { write: (line: string) => void lines.push(line) };
     const logger = createLogger({ service: 'test', level: 'info', destination });
@@ -84,6 +104,13 @@ export class TestApi {
     }
     const pool = createPool(database.config('api', { poolMax: 10 }), 'relay-test', logger);
     const stores = createTenantStores(pool);
+    const streams = new RunStreams(
+      stores,
+      (error) => {
+        logger.warn({ err: error }, 'event streams ended');
+      },
+      options.streamLimits,
+    );
     const app = await buildServer({
       logger,
       probe: () => Promise.resolve({ ready: true, checks: {} }),
@@ -93,7 +120,10 @@ export class TestApi {
         workflows: new WorkflowService(stores, handlerCatalog),
         runs: new RunService(stores),
         limits: new LimitService(stores),
+        workers: new WorkerStatusService(stores),
         schedules: new ScheduleService(stores),
+        streams,
+        streamTimes: options.streamTimes ?? {},
         publicOrigin: TestApi.origin,
         signIn:
           provider &&
@@ -108,7 +138,7 @@ export class TestApi {
         devLogin: registerDevLogin,
       },
     });
-    return new TestApi(database, pool, app, lines);
+    return new TestApi(database, pool, app, streams, lines);
   }
 
   async stop(): Promise<void> {

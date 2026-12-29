@@ -6,6 +6,8 @@
   --ink-2: #666666;
   --hairline: #e7e7e7;
   --axis: #c2c2c2;
+  /* The edge of what can be used, at least 3:1 against what is around it. */
+  --edge: #858585;
   --accent: #2370cd;
   --active: #257de0;
   --good: #0aac23;
@@ -21,6 +23,7 @@
     --ink-2: #9c9c9c;
     --hairline: #303030;
     --axis: #474747;
+    --edge: #7d7d7d;
     --accent: #6aabf1;
     --active: #338ced;
     --neutral: #7d7d7d;
@@ -62,6 +65,19 @@ main.narrow {
   max-width: 26rem;
   padding-top: 4rem;
 }
+.skip {
+  position: absolute;
+  z-index: 2;
+  padding: 0.6rem 1.25rem;
+  background: var(--surface);
+}
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
+/* It only holds the focus after a link. Nothing happens there when a key is pressed. */
+main:focus {
+  outline: none;
+}
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -88,20 +104,37 @@ main.narrow {
   color: var(--ink-2);
   font-weight: 400;
 }
-.code {
+.code,
+code {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 0.87em;
 }
 
 button,
 .button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
+  min-height: 2.35rem;
   padding: 0.35rem 0.8rem;
-  border: 1px solid var(--axis);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--surface);
+}
+[type='checkbox'],
+[type='radio'] {
+  min-height: 0;
+}
+/* Large enough to hit with a finger. */
+label:has([type='checkbox'], [type='radio']) {
+  display: inline-block;
+  min-height: 24px;
+}
+::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
 }
 button,
 .button {
@@ -109,14 +142,273 @@ button,
   text-decoration: none;
   cursor: pointer;
 }
-form {
+button:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+.primary:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+.dev-login {
   display: grid;
   gap: 0.5rem;
   margin-top: 2.5rem;
   border-top: 1px solid var(--hairline);
 }
-form p {
+.dev-login p {
   margin: 0;
+}
+
+.top nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+.top [aria-current='page'] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.workspace {
+  overflow-wrap: anywhere;
+}
+
+.row,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+}
+.row p {
+  margin: 0;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.field {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.fields + .field {
+  margin-top: 1rem;
+}
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+}
+.field textarea {
+  resize: vertical;
+}
+.hint {
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
+}
+/* In words too, so the colour is not needed to understand it. */
+.wrong,
+.problems strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+[aria-invalid='true'] {
+  border-color: var(--critical);
+}
+fieldset {
+  min-width: 0;
+  margin: 1.25rem 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+}
+legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
+}
+.searches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2.5rem;
+}
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.search .field {
+  width: 11rem;
+}
+/* On the line of the inputs, which are below their labels. */
+.search .actions {
+  margin: 1.75rem 0 0;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+.choices input {
+  margin-right: 0.4rem;
+}
+.panel {
+  margin-top: 1rem;
+  padding: 0 1.25rem 0.5rem;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+}
+.panel h2 {
+  margin-top: 1rem;
+}
+h3 {
+  margin: 0.75rem 0;
+  font-size: 1rem;
+}
+td .actions {
+  margin: 0;
+}
+/* On a line of its own rather than broken, unless it is longer than a line. */
+.hint code {
+  display: inline-block;
+  max-width: 100%;
+}
+td time {
+  white-space: nowrap;
+}
+td .actions,
+td > button {
+  white-space: nowrap;
+}
+.details {
+  min-width: 14rem;
+  overflow-wrap: anywhere;
+}
+.copyable code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+dialog {
+  width: min(34rem, calc(100vw - 2rem));
+  padding: 0.25rem 1.25rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--axis);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+dialog h2 {
+  margin-top: 1rem;
+}
+dialog .actions {
+  justify-content: flex-end;
+  margin-top: 1.25rem;
+}
+.problems {
+  margin: 1rem 0;
+  padding: 0.7rem 1rem 0.7rem 2rem;
+  background: var(--surface);
+  border: 1px solid var(--critical);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+pre {
+  margin: 0;
+  padding: 1rem;
+}
+
+.graph {
+  position: relative;
+}
+.graph svg {
+  display: block;
+}
+.graph ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.arrow {
+  fill: none;
+  stroke: var(--neutral);
+  stroke-width: 1.5;
+}
+.backwards {
+  stroke: var(--critical);
+  stroke-dasharray: 5 4;
+}
+#arrow path {
+  fill: var(--neutral);
+}
+.graph-task {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 0.7rem;
+  line-height: 1.3;
+  background: var(--page);
+  border: 1px solid var(--axis);
+  border-radius: 8px;
+}
+.graph-task > button {
+  min-height: 0;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  line-height: 1.3;
+  text-align: left;
+}
+.graph-task > button[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.graph-task strong,
+.graph-task .muted,
+.graph-task .status {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-task .muted,
+.graph-task .status {
+  color: var(--ink-2);
+  font-size: 0.82em;
+}
+.only-read {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .notice {
@@ -186,6 +478,7 @@ details {
   margin-top: 1rem;
 }
 summary {
+  padding: 0.15rem 0;
   cursor: pointer;
   margin-bottom: 0.5rem;
 }
@@ -329,6 +622,7 @@ summary {
   min-width: 4px;
 }
 .attempt-target {
+  min-height: 0;
   display: flex;
   align-items: center;
   width: 100%;

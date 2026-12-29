@@ -1468,6 +1468,197 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/workflows/{workflowId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the published versions, newest first */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1 to 100 */
+                    limit?: string;
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    workflowId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                version: number;
+                                contentHash: string;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                publishedAt: string;
+                            }[];
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/task-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the task types that a definition may use */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                type: string;
+                                version: number;
+                                /** @description PURE, IDEMPOTENT or NON_IDEMPOTENT */
+                                effectClass: string;
+                                /** @description What `config` of such a task may contain. See ADR 0009 */
+                                configSchema: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/workflows/{workflowId}/versions/{version}": {
         parameters: {
             query?: never;
@@ -1606,6 +1797,7 @@ export interface paths {
                                 at: string;
                                 actorKind: string;
                                 actorId: string | null;
+                                actorName: string | null;
                                 action: string;
                                 resourceType: string;
                                 resourceId: string | null;
@@ -1811,7 +2003,7 @@ export interface paths {
                     "application/json": {
                         /** @description FROM_FAILED keeps the outputs of tasks that succeeded and runs the others. FULL runs every task again, so effects outside Relay happen again */
                         mode: "FULL" | "FROM_FAILED";
-                        /** @description Node IDs of tasks that did not succeed but whose effect may have happened. Name them only after checking with the provider. Recorded in the audit log */
+                        /** @description Node IDs of tasks that did not succeed but whose effect may have happened. Name them only after checking with the provider. Only admins and owners may do this. Recorded in the audit log */
                         acknowledge?: string[];
                     };
                 };
@@ -2292,13 +2484,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List runs, newest first */
+        /** List or search runs, newest first */
         get: {
             parameters: {
                 query?: {
                     /** @description 1 to 100 */
                     limit?: string;
                     cursor?: string;
+                    /** @description OPEN means every run that has not ended */
+                    status?: "OPEN" | "QUEUED" | "RUNNING" | "PAUSED" | "CANCELLING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+                    /** @description Lowercase UUID */
+                    workflowId?: string;
+                    /** @description UTC time in ISO 8601. Runs from this moment on */
+                    createdFrom?: string;
+                    /** @description UTC time in ISO 8601. Runs before this moment */
+                    createdBefore?: string;
                 };
                 header?: never;
                 path: {
@@ -2944,6 +3144,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/runs/{runId}/events/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the events of a run as server-sent events
+         * @description Sends the events after `Last-Event-ID`, or after `after`, and then each new one within about a second. `end` means that the run has finished. `resync` means that events are no longer stored, so read the run again. `heartbeat` only shows that the stream lives.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The last event already seen */
+                    after?: string;
+                };
+                header?: {
+                    /** @description The last event already seen */
+                    "last-event-id"?: string;
+                };
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                    /** @description Lowercase UUID */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Each message is one event, as in the list of events */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/limits": {
         parameters: {
             query?: never;
@@ -3201,6 +3495,120 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the workers of the last hour, and the task types of this tenant that run or wait */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description At most 100, running ones first */
+                            workers: {
+                                /** @description Lowercase UUID */
+                                id: string;
+                                /** @description RUNNING, STOPPING, STOPPED, or SILENT if it has not reported for 30 seconds */
+                                state: string;
+                                /** @description Tasks that it may run at the same time */
+                                slots: number;
+                                /** @description Tasks of this tenant that it runs now. Workers serve all tenants */
+                                running: number;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                startedAt: string;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                lastSeenAt: string;
+                                taskTypes: {
+                                    type: string;
+                                    version: number;
+                                }[];
+                            }[];
+                            /** @description Only the types that this tenant uses now */
+                            taskTypes: {
+                                type: string;
+                                version: number;
+                                /** @description Ready tasks that a worker may take now */
+                                waiting: number;
+                                running: number;
+                                waitingSince: string | null;
+                                /** @description Running workers that support this type. With 0, its tasks cannot start */
+                                workers: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;

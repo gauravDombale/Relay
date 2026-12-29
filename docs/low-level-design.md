@@ -131,7 +131,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 | `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
 | `idempotency_keys` | actor, operation, key, request_hash, run_id, expires_at (24 hours); unique (tenant, actor, operation, key) |
 | `schedule_firings` | key (tenant, schedule_id, scheduled_at); status, reason, run_id, missed_since |
-| `worker_instances` | Not built yet. id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
+| `worker_instances` | id, state, slots, handler types and versions, started_at, last_seen_at. For people only, never used for correctness. No tenant, because workers serve all of them ([worker status](#worker-status)) |
 
 CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
 
@@ -148,6 +148,7 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `tenant_runtime (last_claimed_at) WHERE ready_tasks > 0` | Fair tenant choice |
 | `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
 | `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
+| `workflow_runs (tenant_id, status, created_at DESC, id DESC)` and the same with `workflow_id` | Run search |
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
 | `task_runs (tenant_id, finished_at DESC, id DESC) WHERE state='FAILED'` | Failed tasks of a tenant |
 | `workflow_schedules (next_fire_at) WHERE next_fire_at IS NOT NULL` | Due schedules |
@@ -166,6 +167,7 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `start_run` and `rerun_run`, which both call `create_run` | api | idempotency key, tenant, new rows. A rerun also reads the earlier run without a lock, because an ended run never changes |
 | `claim_tasks` | worker | one tenant, runs by id, tasks by id |
 | `heartbeat_task` | worker | one task only |
+| `report_worker` | worker | its own row in `worker_instances`; a new worker also removes up to 100 rows older than a day |
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
 | `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
@@ -260,7 +262,7 @@ A rerun is a new run with the version and input of a run that has ended. It stor
 - `FULL` starts again from the beginning. Every effect happens again, also those of tasks that succeeded.
 - `FROM_FAILED` (**added**) creates a new run that imports succeeded outputs from the old one and executes only the rest. Without this, a full rerun repeats side effects under new provider keys.
 - An imported task is `SUCCEEDED` from the start, with `imported` set, no attempt, and one `TASK_IMPORTED` event. If every task succeeded, `FROM_FAILED` answers 409.
-- Any `REVIEW_REQUIRED` node must be listed explicitly in the request, confirming that an operator checked the provider. This is audited.
+- Any `REVIEW_REQUIRED` node must be listed explicitly in the request, confirming that an operator checked the provider. This is audited. Only an admin or owner may do it ([ADR 0005](adr/0005-tenancy-auth-rls.md)). An editor or a token with `run:write` learns which tasks need a check, but gets 403 for naming them.
 - **Added:** the same holds for every other task whose effect may have happened: not `PURE`, not succeeded, and with at least one attempt that did not report `effectNotPerformed`. An `IDEMPOTENT` task needs this too, because the new run has a new provider key, so the provider cannot recognize the repetition. The rule is one SQL function, `uncertain_tasks`. A missing name answers 409 `ACKNOWLEDGEMENT_REQUIRED` and lists the tasks; an unneeded one answers 422.
 - A worker reports `effectNotPerformed` itself when the handler never started, for example because its input was missing.
 - There is no foreign key to the earlier run, so retention can remove it first.
@@ -401,26 +403,43 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET, POST `/workflows`, GET `/workflows/:id` | viewer, editor | Cursor pages | R1 |
 | GET, PATCH `/workflows/:id/draft` | viewer, editor | `If-Match` required; 412 if stale | R1 |
 | POST `/workflows/:id/validate`, `/publish` | editor | 422 with node errors; publish needs `If-Match` and answers 200 if nothing changed | R1 |
+| GET `/workflows/:id/versions` | viewer | Cursor pages, newest first, without definitions | R2 |
 | GET `/workflows/:id/versions/:version` | viewer | | R1 |
+| GET `/task-types` | viewer | What a definition may use, with the schema of each `config` | R2 |
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
-| GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
+| GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages. **Added in R2:** `/runs` can be [searched](#run-search) | R1 |
 | GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |
 | GET `/failed-tasks` | viewer | **Added:** tasks of all runs that failed for good, the latest first, with cursor pages. A rerun does not remove a task from it | R2 |
 | GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
 | POST `/runs/:id/cancel` | editor | Idempotent; optional `reason`; answers 200 with the status | R1 |
 | POST `/runs/:id/pause`, `/resume` | editor | Idempotent; no options; answers 200 with the status | R2 |
-| POST `/runs/:id/rerun` | editor | Needs `Idempotency-Key` | R2 |
-| GET `/runs/:id/events/stream` | viewer | SSE | R2 |
+| POST `/runs/:id/rerun` | editor; with `acknowledge`: admin | Needs `Idempotency-Key` | R2 |
+| GET `/runs/:id/events/stream` | viewer | Server-sent events, see [live events](#live-events) | R2 |
+| GET `/workers` | viewer | **Added:** [worker status](#worker-status) | R2 |
 | GET `/limits` | viewer | **Added:** limits and current use | R2 |
 | PUT, DELETE `/limits/task-types/:type` | owner | **Added:** audited | R2 |
 | `/schedules` CRUD, enable, disable | admin; reading: viewer | `If-Match` to replace | R2 |
 | `GET /schedules/:id/firings` | viewer | | R2 |
 | `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
-| GET `/audit-events` | admin | | R1 |
+| GET `/audit-events` | admin | With the name of a current member or a token; anyone else has only an ID | R1 |
+
+### Run search
+
+`GET /runs` takes `status`, `workflowId`, `createdFrom` (included) and `createdBefore` (not included), in any combination, with the same cursor pages as without them. `status=OPEN` means every run that has not ended. Times are in UTC; the console turns the calendar days of the reader into such times. There is no search in inputs, outputs or errors.
+
+Measured on 200,012 runs of one tenant, on the development computer with all data in memory: every search answered in 1.6 to 2.5 ms (median of 25). Without the two indexes, searches for something rare took 8.5 to 10.6 ms, and that grows with the history. The indexes cost about 2 kB of write-ahead log per run of one task (roughly 20% more) and 30 MB for these runs. A difference in the time for 300 runs was not visible.
+
+### Worker status
+
+Each worker calls `report_worker` when it starts, every 10 s, when it stops taking tasks and when it has ended. One report at a time, outside the work: a task never waits for a report, and a report that fails is only logged. A worker without a report for 30 s is shown as `SILENT`. It was killed, or it cannot reach the database; its leases decide what happens to its tasks, not this.
+
+`GET /workers` returns the workers of the last hour, at most 100, and the task types that run or wait in this tenant now, with the number of running workers that support each. With 0, those tasks cannot start. Workers are shared, so a tenant sees how many there are, but only its own tasks on them. During a rolling upgrade, workers of a version before migration 0018 are not listed.
 
 The exact request and response shapes are in [api/openapi.json](api/openapi.json), generated from the routes.
 
 When a browser asks for a page and signing in fails, `/auth/login` and `/auth/callback` lead to the console's `/sign-in?problem=<code>`. Other clients get Problem Details.
+
+Without a session, the console leads to `/sign-in?next=<page>`. The tab remembers that page until someone has signed in, so the API needs no parameter for it and always returns to the first page.
 
 Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`, `/auth/logout`, `/health/live`, `/health/ready`, and `/metrics` on a private port.
 
@@ -430,7 +449,27 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 | 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
 | 404 | `NOT_FOUND`, also used for another tenant's resources |
 | 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `ACKNOWLEDGEMENT_REQUIRED`, `STORAGE_LIMIT_REACHED`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
-| 429, 503 | `QUOTA_EXCEEDED` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+| 429, 503 | `QUOTA_EXCEEDED` and `TOO_MANY_STREAMS` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+
+### Live events
+
+`GET /runs/:id/events/stream` sends the events after `Last-Event-ID`, or after the `after` parameter, and then new ones as they are committed.
+
+| Message | Meaning |
+|---|---|
+| no name, with an `id` | One event, the same as in the list of events. The `id` is its number |
+| `end` | The run has finished, and everything was sent |
+| `resync` | Events are missing or were never written. Read the run again |
+| `heartbeat` | Every 15 s, so that a dead connection is noticed |
+
+- **PostgreSQL is the only buffer.** Each client has a position. One reader per watched run reads every second, from the position of the client that is furthest behind. Catching up and following live are therefore the same, and nothing can get lost between them.
+- **Missing events are noticed**, because the numbers of a run have no gaps.
+- **A slow client** has at most one batch of 256 events on its way, next to two buffers of 16 kB. Until it takes them, nothing more is read for it, and the others are not affected. After 30 s without taking anything, it is disconnected.
+- **Limits:** 5 streams per person or token and 100 per replica; 3 reads at the same time, so that normal requests always find a database connection.
+- **Access** is checked at the start and every 60 s, including the session or token itself.
+- **When anything fails**, the stream ends without `end`. The client reads again and learns the reason.
+
+The run page reads the run once, then listens. News makes it read the run and its tasks again; it never works out a state from events. After any loss it reads first and then listens again, and without a stream it asks every 2 s. A hidden page closes its stream.
 
 ## 8. Reconciliation
 

@@ -55,13 +55,28 @@ export function createRunStore(client: TransactionClient, tenantId: string): Run
       );
       return result.rows[0];
     },
-    listRuns: async ({ limit, after }) => {
+    listRuns: async ({ limit, after }, filter) => {
       const result = await client.query<RunSummary>(
         `SELECT ${runColumns} FROM ${runTables}
          WHERE r.tenant_id = $1
            AND ($2::timestamptz IS NULL OR (r.created_at, r.id) < ($2::timestamptz, $3::uuid))
+           -- Planned for these very values, so what is not asked for costs nothing.
+           AND ($5::text IS NULL OR
+             CASE WHEN $5 = 'OPEN' THEN r.finished_at IS NULL ELSE r.status = $5 END)
+           AND ($6::uuid IS NULL OR r.workflow_id = $6)
+           AND ($7::timestamptz IS NULL OR r.created_at >= $7)
+           AND ($8::timestamptz IS NULL OR r.created_at < $8)
          ORDER BY r.created_at DESC, r.id DESC LIMIT $4`,
-        [tenantId, after?.at ?? null, after?.id ?? null, limit + 1],
+        [
+          tenantId,
+          after?.at ?? null,
+          after?.id ?? null,
+          limit + 1,
+          filter.status ?? null,
+          filter.workflowId ?? null,
+          filter.createdFrom ?? null,
+          filter.createdBefore ?? null,
+        ],
       );
       return result.rows;
     },
@@ -111,6 +126,15 @@ export function createRunStore(client: TransactionClient, tenantId: string): Run
         [tenantId, taskId],
       );
       return result.rows;
+    },
+    findProgress: async (id) => {
+      const result = await client.query<{ lastSeq: string; finished: boolean }>(
+        `SELECT (next_event_seq - 1)::text AS "lastSeq",
+           status IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AS finished
+         FROM relay.workflow_runs WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, id],
+      );
+      return result.rows[0];
     },
     listEvents: async (runId, after, limit) => {
       const result = await client.query<RunEvent>(

@@ -13,6 +13,7 @@ import {
 } from '@relay/domain';
 import { ApplicationError, notFound } from './errors.ts';
 import { auditEntry, authorized, type Operation, type RequestContext } from './guard.ts';
+import { taskTypes } from './handler-catalog.ts';
 import type { Permission } from './identity.ts';
 import { toPage, type Page, type PageRequest } from './pagination.ts';
 import type {
@@ -20,6 +21,7 @@ import type {
   Draft,
   TenantStore,
   TenantStores,
+  VersionSummary,
   Workflow,
   WorkflowVersion,
 } from './ports.ts';
@@ -164,6 +166,37 @@ export class WorkflowService {
       if (found === undefined) throw notFound('The workflow version');
       return found;
     });
+  }
+
+  /** The cursor is the last version seen. Versions count up, so they order the list by themselves. */
+  listVersions(
+    context: RequestContext,
+    id: string,
+    { limit, cursor }: { readonly limit: number; readonly cursor?: string | undefined },
+  ): Promise<Page<VersionSummary>> {
+    if (cursor !== undefined && !/^[1-9][0-9]{0,8}$/.test(cursor)) {
+      throw new ApplicationError('INVALID_INPUT', 'The cursor is not valid');
+    }
+    const before = cursor === undefined ? undefined : Number(cursor);
+    const read = operation('workflow:read', 'workflow.version.list', id);
+    return authorized(this.#stores, context, read, async (store) => {
+      if ((await store.findWorkflow(id)) === undefined) throw notFound('The workflow');
+      const rows = await store.listVersions(id, before, limit + 1);
+      const items = rows.slice(0, limit);
+      const last = items.at(-1);
+      const nextCursor = rows.length > limit && last !== undefined ? String(last.version) : null;
+      return { items, nextCursor };
+    });
+  }
+
+  /** The same for every tenant, but only its members may ask. */
+  listTaskTypes(context: RequestContext): Promise<typeof taskTypes> {
+    const read: Operation = {
+      permission: 'workflow:read',
+      action: 'task_type.list',
+      resourceType: 'task_type',
+    };
+    return authorized(this.#stores, context, read, () => Promise.resolve(taskTypes));
   }
 
   listAudit(context: RequestContext, page: PageRequest): Promise<Page<AuditRecord>> {

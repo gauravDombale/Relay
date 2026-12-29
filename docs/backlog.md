@@ -59,6 +59,7 @@ The demo originally asked to *show the rejected stale result in the timeline*. T
 | 5.2 | Workflow editor, graph view, versions, start form |
 | 5.3 | Live events with replay |
 | 5.4 | Controls, schedules, members, tokens, audit; **added** creating a workspace |
+| 5.6 | **Added:** run search and worker status, which the specification asks for; built before 5.5 |
 | 5.5 | Accessibility, mobile and error states |
 
 ## R3: operations and evidence

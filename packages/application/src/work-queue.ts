@@ -24,6 +24,15 @@ export interface ClaimRequest {
   readonly leaseMs: number;
 }
 
+/** What a worker says about itself. For people only. */
+export interface WorkerReport {
+  readonly workerId: string;
+  /** STOPPING takes no more tasks, but some may still run. */
+  readonly state: 'RUNNING' | 'STOPPING' | 'STOPPED';
+  readonly slots: number;
+  readonly handlers: readonly { readonly type: string; readonly version: number }[];
+}
+
 /** Stored and shown to users. */
 export interface TaskFailure {
   readonly code: FailureCode | 'REVIEW_REQUIRED' | 'CANCELLED';
@@ -64,4 +73,5 @@ export interface WorkQueue {
   loadInput(workerId: string, task: ClaimedTask): Promise<TaskInput | undefined>;
   heartbeat(workerId: string, task: ClaimedTask, leaseMs: number): Promise<HeartbeatAnswer>;
   complete(workerId: string, task: ClaimedTask, completion: Completion): Promise<CompletionResult>;
+  report(report: WorkerReport): Promise<void>;
 }

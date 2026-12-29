@@ -1,6 +1,7 @@
 import type {
   AuditRecord,
   Draft,
+  VersionSummary,
   Workflow,
   WorkflowStore,
   WorkflowVersion,
@@ -87,6 +88,17 @@ export function createWorkflowStore(client: TransactionClient, tenantId: string)
       );
       return result.rows[0];
     },
+    listVersions: async (workflowId, before, limit) => {
+      const result = await client.query<VersionSummary>(
+        `SELECT version_no AS version, encode(content_hash, 'hex') AS "contentHash",
+           ${isoTime('published_at')} AS "publishedAt"
+         FROM relay.workflow_versions
+         WHERE tenant_id = $1 AND workflow_id = $2 AND ($3::integer IS NULL OR version_no < $3)
+         ORDER BY version_no DESC LIMIT $4`,
+        [tenantId, workflowId, before ?? null, limit],
+      );
+      return result.rows;
+    },
     addVersion: async (workflowId, version, definition, hash) => {
       const result = await client.query<WorkflowVersion>(
         `INSERT INTO relay.workflow_versions
@@ -100,10 +112,14 @@ export function createWorkflowStore(client: TransactionClient, tenantId: string)
     },
     listAudit: async ({ limit, after }) => {
       const result = await client.query<AuditRecord>(
-        `SELECT id, ${isoTime('at')} AS at, actor_kind AS "actorKind", actor_id AS "actorId",
-           action, resource_type AS "resourceType", resource_id AS "resourceId", outcome,
-           request_id AS "requestId", details
+        `SELECT e.id, ${isoTime('e.at')} AS at, e.actor_kind AS "actorKind",
+           e.actor_id AS "actorId", coalesce(m.display_name, m.email, t.name) AS "actorName",
+           e.action, e.resource_type AS "resourceType", e.resource_id AS "resourceId", e.outcome,
+           e.request_id AS "requestId", e.details
          FROM relay.audit_events e
+         LEFT JOIN relay.member_profiles() m ON e.actor_kind = 'user' AND m.user_id = e.actor_id
+         LEFT JOIN relay.api_tokens t
+           ON e.actor_kind = 'token' AND t.tenant_id = e.tenant_id AND t.id = e.actor_id
          WHERE e.tenant_id = $1
            AND ($2::timestamptz IS NULL OR (e.at, e.id) < ($2::timestamptz, $3::uuid))
          ORDER BY e.at DESC, e.id DESC LIMIT $4`,

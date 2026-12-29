@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { it } from 'node:test';
-import { duration, tickLabel, ticks } from '@relay/web/format';
+import { describe, it } from 'node:test';
+import { bytes, timeIn, duration, tickLabel, ticks } from '@relay/web/format';
 import { contentSecurityPolicy, readSettings } from '@relay/web/settings';
 
 it('writes durations without losing or inventing a unit', () => {
@@ -61,4 +61,29 @@ it('allows only scripts with the nonce, and eval only in development', () => {
   assert.match(policy, /frame-ancestors 'none'/);
   assert.doesNotMatch(policy, /unsafe/);
   assert.match(contentSecurityPolicy('abc', true), /'unsafe-eval'/);
+});
+
+describe('an amount of data', () => {
+  it('is short, and never shows a thousand of a unit', () => {
+    const cases: [number, string][] = [
+      [0, '0 bytes'],
+      [999, '999 bytes'],
+      [1_000, '1 kB'],
+      [1_540, '1.5 kB'],
+      [99_960, '100 kB'],
+      [999_499, '999 kB'],
+      [999_600, '1 MB'],
+      [5_368_709_120, '5.4 GB'],
+      [3e15, '3000 TB'],
+    ];
+    for (const [count, text] of cases) assert.equal(bytes(count), text);
+  });
+});
+
+describe('a time in another zone', () => {
+  it('uses the clocks there, and gives up on a zone that the browser does not know', () => {
+    const at = '2026-12-29T07:58:00.000000Z';
+    assert.match(timeIn(at, 'Asia/Tokyo', 'en-GB') ?? '', /29 Dec 2026.*16:58/);
+    assert.equal(timeIn(at, 'Mars/Olympus', 'en-GB'), undefined);
+  });
 });

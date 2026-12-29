@@ -1,6 +1,6 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { readPage, type RunService, type StartedRun } from '@relay/application';
+import { readPage, readRunFilter, type RunService, type StartedRun } from '@relay/application';
 import * as contract from '@relay/contracts';
 import { allowNoBody, contextOf, problemResponses } from './shared.ts';
 
@@ -141,14 +141,16 @@ export function registerRunRoutes(root: FastifyInstance, runs: RunService): void
     {
       schema: {
         tags: ['Runs'],
-        summary: 'List runs, newest first',
+        summary: 'List or search runs, newest first',
         params: contract.TenantParams,
-        querystring: contract.PageQuery,
+        querystring: contract.RunQuery,
         response: { 200: contract.RunPage, ...problemResponses },
       },
     },
     async (request) => {
-      const page = await runs.list(contextOf(request, request.params), readPage(request.query));
+      const { params, query } = request;
+      const context = contextOf(request, params);
+      const page = await runs.list(context, readPage(query), readRunFilter(query));
       return { ...page, items: [...page.items] };
     },
   );

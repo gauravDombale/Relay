@@ -1,4 +1,5 @@
 import { duration } from './format.ts';
+import { isObject } from './json.ts';
 
 export interface RunEvent {
   readonly seq: string;
@@ -6,6 +7,13 @@ export interface RunEvent {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly at: string;
 }
+
+export const isRunEvent = (value: unknown): value is RunEvent =>
+  isObject(value) &&
+  typeof value['seq'] === 'string' &&
+  typeof value['type'] === 'string' &&
+  typeof value['at'] === 'string' &&
+  isObject(value['payload']);
 
 export interface TaskEvent {
   readonly taskId: string;

@@ -118,17 +118,20 @@ export type Authenticate = (
   reply: FastifyReply,
 ) => Promise<FastifyReply | undefined>;
 
+/** Who sent this request, if the session or token that it carries is still valid. */
+export type Identify = (request: FastifyRequest) => Promise<Identity | undefined>;
+
 export async function registerAuth(
   app: FastifyInstance,
   options: AuthOptions,
-): Promise<{ sessions: Sessions; authenticate: Authenticate }> {
+): Promise<{ sessions: Sessions; authenticate: Authenticate; identify: Identify }> {
   await app.register(cookie);
   app.decorateRequest('identity', null);
   app.decorateRequest('csrfToken', null);
   const { identities } = options;
   const sessions = new Sessions(options);
 
-  const authenticate: Authenticate = async (request, reply) => {
+  const identify: Identify = async (request) => {
     const { authorization } = request.headers;
     if (authorization !== undefined) {
       // A bad token is an error. Falling back to a cookie would hide the mistake.
@@ -137,14 +140,22 @@ export async function registerAuth(
         secret?.startsWith(tokenPrefix) === true &&
         credentialPattern.test(secret.slice(tokenPrefix.length));
       const token = valid ? await identities.findToken(hashCredential(secret)) : undefined;
-      if (token === undefined) return unauthenticated(reply);
-      request.identity = { kind: 'token', ...token };
-      return undefined;
+      return token && { kind: 'token', ...token };
     }
     const sessionId = sessions.sessionId(request);
-    const session =
-      sessionId === undefined ? undefined : await identities.findSession(hashCredential(sessionId));
-    if (sessionId === undefined || session === undefined) return unauthenticated(reply);
+    if (sessionId === undefined) return undefined;
+    const session = await identities.findSession(hashCredential(sessionId));
+    if (session === undefined) return undefined;
+    const { userId: id, email, displayName } = session;
+    return { kind: 'user', id, email, displayName };
+  };
+
+  const authenticate: Authenticate = async (request, reply) => {
+    const identity = await identify(request);
+    if (identity === undefined) return unauthenticated(reply);
+    request.identity = identity;
+    const sessionId = sessions.sessionId(request);
+    if (identity.kind === 'token' || sessionId === undefined) return undefined;
     const csrfToken = csrfTokenFor(sessionId);
     if (!safeMethods.has(request.method)) {
       // Browsers attach cookies by themselves, so a change must also prove it came from our page.
@@ -158,14 +169,8 @@ export async function registerAuth(
         });
       }
     }
-    request.identity = {
-      kind: 'user',
-      id: session.userId,
-      email: session.email,
-      displayName: session.displayName,
-    };
     request.csrfToken = csrfToken;
     return undefined;
   };
-  return { sessions, authenticate };
+  return { sessions, authenticate, identify };
 }
