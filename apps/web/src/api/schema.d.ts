@@ -2484,13 +2484,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List runs, newest first */
+        /** List or search runs, newest first */
         get: {
             parameters: {
                 query?: {
                     /** @description 1 to 100 */
                     limit?: string;
                     cursor?: string;
+                    /** @description OPEN means every run that has not ended */
+                    status?: "OPEN" | "QUEUED" | "RUNNING" | "PAUSED" | "CANCELLING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+                    /** @description Lowercase UUID */
+                    workflowId?: string;
+                    /** @description UTC time in ISO 8601. Runs from this moment on */
+                    createdFrom?: string;
+                    /** @description UTC time in ISO 8601. Runs before this moment */
+                    createdBefore?: string;
                 };
                 header?: never;
                 path: {
@@ -3487,6 +3495,120 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the workers of the last hour, and the task types of this tenant that run or wait */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Lowercase UUID */
+                    tenantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description At most 100, running ones first */
+                            workers: {
+                                /** @description Lowercase UUID */
+                                id: string;
+                                /** @description RUNNING, STOPPING, STOPPED, or SILENT if it has not reported for 30 seconds */
+                                state: string;
+                                /** @description Tasks that it may run at the same time */
+                                slots: number;
+                                /** @description Tasks of this tenant that it runs now. Workers serve all tenants */
+                                running: number;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                startedAt: string;
+                                /** @description UTC time in ISO 8601 with microseconds */
+                                lastSeenAt: string;
+                                taskTypes: {
+                                    type: string;
+                                    version: number;
+                                }[];
+                            }[];
+                            /** @description Only the types that this tenant uses now */
+                            taskTypes: {
+                                type: string;
+                                version: number;
+                                /** @description Ready tasks that a worker may take now */
+                                waiting: number;
+                                running: number;
+                                waitingSince: string | null;
+                                /** @description Running workers that support this type. With 0, its tasks cannot start */
+                                workers: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            type: string;
+                            title: string;
+                            status: number;
+                            /** @description Stable and safe to branch on */
+                            code: string;
+                            requestId: string;
+                            detail?: string;
+                            problems?: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;

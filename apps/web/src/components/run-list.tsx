@@ -5,7 +5,10 @@ import { useCallback } from 'react';
 import { answer, api } from '../api/client.ts';
 import type { paths } from '../api/schema.d.ts';
 import { duration } from '../lib/format.ts';
+import { readSearch, toQuery, writeSearch, type RunSearch } from '../lib/run-search.ts';
 import { Notice } from './notice.tsx';
+import { OpenRun, RunSearchForm } from './run-search.tsx';
+import { useRole } from './session.tsx';
 import { StatusLabel } from './status.tsx';
 import { Time } from './time.tsx';
 import { usePolling } from './use-polling.ts';
@@ -15,23 +18,52 @@ type RunPage =
 
 const never = () => false;
 
-export function RunList(props: { readonly tenantId: string; readonly cursor: string | undefined }) {
-  const { tenantId, cursor } = props;
-  const load = useCallback(
-    async (_: RunPage | undefined, signal: AbortSignal): Promise<RunPage> => {
-      const query = { limit: '25', ...(cursor !== undefined && { cursor }) };
-      const params = { path: { tenantId }, query };
-      return (await answer(api.GET('/api/v1/tenants/{tenantId}/runs', { params, signal }))).data;
-    },
-    [tenantId, cursor],
-  );
-  const { data: page, error } = usePolling(load, never, 5_000);
+interface RunsProps {
+  readonly tenantId: string;
+  readonly search: RunSearch;
+  readonly cursor: string | undefined;
+}
+
+export function RunsOverview(props: RunsProps) {
+  const { tenantId, search } = props;
+  const isMember = useRole(tenantId) !== undefined;
   return (
     <>
       <h1>Runs</h1>
+      {isMember && (
+        <div className="searches">
+          <RunSearchForm tenantId={tenantId} search={search} />
+          <OpenRun tenantId={tenantId} />
+        </div>
+      )}
+      {/* A new search starts empty, so runs that do not match are never shown below it. */}
+      <RunList key={writeSearch(search)} {...props} />
+    </>
+  );
+}
+
+function RunList({ tenantId, search, cursor }: RunsProps) {
+  const { status, workflow, from, to } = search;
+  const load = useCallback(
+    async (_: RunPage | undefined, signal: AbortSignal): Promise<RunPage> => {
+      const query = {
+        ...toQuery(readSearch({ status, workflow, from, to })),
+        limit: '25',
+        ...(cursor !== undefined && { cursor }),
+      };
+      const params = { path: { tenantId }, query };
+      return (await answer(api.GET('/api/v1/tenants/{tenantId}/runs', { params, signal }))).data;
+    },
+    [tenantId, status, workflow, from, to, cursor],
+  );
+  const { data: page, error } = usePolling(load, never, 5_000);
+  const base = `/t/${tenantId}/runs`;
+  const searching = writeSearch(search) !== '';
+  return (
+    <>
       <Notice error={error} stale={page !== undefined} />
       {page === undefined && error === undefined && <p className="muted">Loading</p>}
-      {page?.items.length === 0 && <p>No runs here.</p>}
+      {page?.items.length === 0 && <p>{searching ? 'No run matches.' : 'No runs here.'}</p>}
       {page !== undefined && page.items.length > 0 && (
         <div className="scroll">
           <table>
@@ -76,12 +108,9 @@ export function RunList(props: { readonly tenantId: string; readonly cursor: str
         </div>
       )}
       <nav className="pages" aria-label="Pages">
-        {cursor !== undefined && <Link href={`/t/${tenantId}/runs`}>Newest runs</Link>}
+        {cursor !== undefined && <Link href={`${base}${writeSearch(search)}`}>Newest runs</Link>}
         {typeof page?.nextCursor === 'string' && (
-          <Link
-            href={`/t/${tenantId}/runs?cursor=${encodeURIComponent(page.nextCursor)}`}
-            prefetch={false}
-          >
+          <Link href={`${base}${writeSearch(search, page.nextCursor)}`} prefetch={false}>
             Older runs
           </Link>
         )}

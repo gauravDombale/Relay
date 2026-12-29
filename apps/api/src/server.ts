@@ -5,6 +5,7 @@ import { Type } from 'typebox';
 import type {
   AccessService,
   LimitService,
+  WorkerStatusService,
   RunService,
   RunStreams,
   ScheduleService,
@@ -17,6 +18,7 @@ import { registerOpenApi } from './openapi.ts';
 import { registerProblems } from './problems.ts';
 import { registerAccessRoutes } from './routes/access.ts';
 import { registerLimitRoutes } from './routes/limits.ts';
+import { registerWorkerRoutes } from './routes/workers.ts';
 import { registerRunRoutes } from './routes/runs.ts';
 import { registerScheduleRoutes } from './routes/schedules.ts';
 import { registerStreamRoute, streamTimes, type StreamTimes } from './routes/stream.ts';
@@ -25,6 +27,7 @@ import { registerWorkflowRoutes } from './routes/workflows.ts';
 export interface ApiOptions extends AuthOptions {
   readonly access: AccessService;
   readonly limits: LimitService;
+  readonly workers: WorkerStatusService;
   readonly workflows: WorkflowService;
   readonly runs: RunService;
   readonly schedules: ScheduleService;
@@ -163,6 +166,7 @@ async function registerApi(app: FastifyInstance, options: ApiOptions): Promise<v
       const times = { ...streamTimes, ...options.streamTimes };
       registerStreamRoute(api, { ...options, identify, times });
       registerLimitRoutes(api, options.limits);
+      registerWorkerRoutes(api, options.workers);
       registerScheduleRoutes(api, options.schedules);
       done();
     },

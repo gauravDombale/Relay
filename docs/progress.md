@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 to 5.4 are done and 5.5 remains.
+**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slices 5.1 to 5.4 and 5.6 are done, and 5.5 is in progress.
 
 ## Phase 0 checklist
 
@@ -442,11 +442,36 @@ No migration and no new dependency.
 
 **Limits:** creating a workspace has no protection against doing it twice after a lost answer; the page shows the list and says to look first. A schedule's form lists the newest 100 workflows; others start from their own page. Members have no invitations by email.
 
-**Conflict to decide:** the [specification](specification.md) also asks the console for a *run search* and the *status of workers*. No slice in the backlog contains them, and the API has neither. The limits page shows how much work waits, but not the workers. See the next action.
+**Conflict found:** the [specification](specification.md) also asks the console for a *run search* and the *status of workers*, which no slice contained. The owner decided on 2026-12-29 to add slice 5.6 for them.
+
+### Slice 5.6, 2026-12-29
+
+- **Run search:** the list of runs can be limited to a status, a workflow and a range of days. The search is in the address of the page, so it can be shared, and the Back button works. A run can also be opened by its ID.
+- **Workers:** a new page shows which task types of this workspace wait or run, how many workers can run each, and every worker of the last hour with its state. It answers "why does my task not start?".
+- Migration 0018 adds two indexes, a table and a function. No new dependency. The design is in [run search](low-level-design.md#run-search) and [worker status](low-level-design.md#worker-status).
+
+| Risk | What happens | Tested by |
+|---|---|---|
+| A search over a long history is slow | Two indexes. 1.6 to 2.5 ms for every search tried on 200,012 runs | Measurement, see the design |
+| Reports disturb the work | The work never waits for one. If they fail or hang, tasks still run | Integration tests with failing and with hanging reports |
+| A worker is killed and still looks alive | It is shown as silent after 30 s, and never as running again unless it reports | Integration and browser tests |
+| A workspace learns about the load of another | Only its own tasks are counted | Integration test |
+| The table grows with every start | Each start removes up to 100 rows older than a day | Integration test |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 163 unit, 8 contract, 472 integration and 36 browser tests, none skipped |
+| Deliberate mistakes in the new code | 21 of 22 caught. The other one removed the tenant from one condition, and row-level security still filtered the same rows |
+
+**Found and fixed:** the readiness check still asked for migration 0017, so an API could have called itself ready on a database without the new table. An existing test caught it. The form for a search also cleared a day while its year was being typed. In one full integration run, Docker needed more than 30 s to start one test database, so the tests in that file did not run; the full run after it passed.
+
+**Upgrade:** the migration creates the indexes in the normal way, which blocks writes to `workflow_runs` while they are built. That is fine now; for a large production table, Phase 7 must decide how to build them. The previous application version works on the new schema: 453 of its 454 integration tests pass on it, and the other one only expects 0017 to be the newest migration.
+
+**Limits:** no search in inputs or errors. The workflow filter lists the newest 100; the page of an older workflow leads to its runs. A list of matches has no total. A worker that was killed looks alive for up to 30 s. The page does not say when a limit, not a missing worker, holds a task back; the limits page does.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. The owner decides whether run search and worker status become part of slice 5.5, a slice of their own, or a change to the specification.
-2. Slice 5.5: accessibility, mobile and error states. Then the Phase 5 gate.
+1. Slice 5.5: accessibility, mobile and error states. The owner approved the start on 2026-12-29.
+2. The Phase 5 gate.

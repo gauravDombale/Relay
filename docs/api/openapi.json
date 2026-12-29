@@ -4745,7 +4745,7 @@
     },
     "/api/v1/tenants/{tenantId}/runs": {
       "get": {
-        "summary": "List runs, newest first",
+        "summary": "List or search runs, newest first",
         "tags": ["Runs"],
         "parameters": [
           {
@@ -4766,6 +4766,78 @@
             "in": "query",
             "name": "cursor",
             "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["OPEN"]
+                },
+                {
+                  "type": "string",
+                  "enum": ["QUEUED"]
+                },
+                {
+                  "type": "string",
+                  "enum": ["RUNNING"]
+                },
+                {
+                  "type": "string",
+                  "enum": ["PAUSED"]
+                },
+                {
+                  "type": "string",
+                  "enum": ["CANCELLING"]
+                },
+                {
+                  "type": "string",
+                  "enum": ["SUCCEEDED"]
+                },
+                {
+                  "type": "string",
+                  "enum": ["FAILED"]
+                },
+                {
+                  "type": "string",
+                  "enum": ["CANCELLED"]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "description": "OPEN means every run that has not ended"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "query",
+            "name": "workflowId",
+            "required": false,
+            "description": "Lowercase UUID"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,6})?Z$"
+            },
+            "in": "query",
+            "name": "createdFrom",
+            "required": false,
+            "description": "UTC time in ISO 8601. Runs from this moment on"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,6})?Z$"
+            },
+            "in": "query",
+            "name": "createdBefore",
+            "required": false,
+            "description": "UTC time in ISO 8601. Runs before this moment"
           },
           {
             "schema": {
@@ -6780,6 +6852,250 @@
         "responses": {
           "204": {
             "description": "Default Response"
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["type", "title", "status", "code", "requestId"],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Stable and safe to branch on"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["code", "path", "message"],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/workers": {
+      "get": {
+        "summary": "List the workers of the last hour, and the task types of this tenant that run or wait",
+        "tags": ["Workers"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "description": "Lowercase UUID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["workers", "taskTypes"],
+                  "properties": {
+                    "workers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "state",
+                          "slots",
+                          "running",
+                          "startedAt",
+                          "lastSeenAt",
+                          "taskTypes"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            "description": "Lowercase UUID"
+                          },
+                          "state": {
+                            "type": "string",
+                            "description": "RUNNING, STOPPING, STOPPED, or SILENT if it has not reported for 30 seconds"
+                          },
+                          "slots": {
+                            "type": "integer",
+                            "description": "Tasks that it may run at the same time"
+                          },
+                          "running": {
+                            "type": "integer",
+                            "description": "Tasks of this tenant that it runs now. Workers serve all tenants"
+                          },
+                          "startedAt": {
+                            "type": "string",
+                            "description": "UTC time in ISO 8601 with microseconds"
+                          },
+                          "lastSeenAt": {
+                            "type": "string",
+                            "description": "UTC time in ISO 8601 with microseconds"
+                          },
+                          "taskTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": ["type", "version"],
+                              "properties": {
+                                "type": {
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "type": "integer"
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "description": "At most 100, running ones first"
+                    },
+                    "taskTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "version",
+                          "waiting",
+                          "running",
+                          "waitingSince",
+                          "workers"
+                        ],
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          },
+                          "waiting": {
+                            "type": "integer",
+                            "description": "Ready tasks that a worker may take now"
+                          },
+                          "running": {
+                            "type": "integer"
+                          },
+                          "waitingSince": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "UTC time in ISO 8601 with microseconds"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "workers": {
+                            "type": "integer",
+                            "description": "Running workers that support this type. With 0, its tasks cannot start"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "description": "Only the types that this tenant uses now"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Default Response",

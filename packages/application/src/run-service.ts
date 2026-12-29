@@ -19,6 +19,7 @@ import type {
   CreateOperation,
   Run,
   RunEvent,
+  RunFilter,
   RunSummary,
   StartedRun,
   Task,
@@ -262,9 +263,16 @@ export class RunService {
     });
   }
 
-  list(context: RequestContext, page: PageRequest): Promise<Page<RunSummary>> {
+  list(
+    context: RequestContext,
+    page: PageRequest,
+    filter: RunFilter = {},
+  ): Promise<Page<RunSummary>> {
     return authorized(this.#stores, context, read('run.list', 'run'), async (store) =>
-      toPage(await store.listRuns(page), page, ({ createdAt, id }) => ({ at: createdAt, id })),
+      toPage(await store.listRuns(page, filter), page, ({ createdAt, id }) => ({
+        at: createdAt,
+        id,
+      })),
     );
   }
 

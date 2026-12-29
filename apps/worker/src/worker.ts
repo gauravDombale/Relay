@@ -3,6 +3,7 @@ import type { ClaimedTask, WorkQueue } from '@relay/application';
 import type { HandlerRegistry } from '@relay/task-sdk';
 import { Metrics, type Logger } from '@relay/telemetry';
 import { runAttempt } from './attempt.ts';
+import { Reporter } from './reporter.ts';
 
 export interface WorkerOptions {
   readonly workerId: string;
@@ -17,6 +18,8 @@ export interface WorkerOptions {
   readonly pollMs: { readonly min: number; readonly max: number };
   /** How long running tasks may continue after `stop`. */
   readonly drainMs: number;
+  /** How often it says that it is there. */
+  readonly reportMs?: number;
   readonly random?: () => number;
   readonly metrics?: Metrics;
 }
@@ -27,6 +30,7 @@ export class Worker {
   readonly #random: () => number;
   readonly #claimSeconds: (seconds: number, labels: { readonly result: string }) => void;
   readonly #countAttempt: (labels: { readonly result: string }) => void;
+  readonly #reporter: Reporter;
   readonly #running = new Set<Promise<void>>();
   readonly #abandon = new AbortController();
   #stopping = false;
@@ -36,6 +40,13 @@ export class Worker {
   constructor(options: WorkerOptions) {
     this.#options = options;
     this.#random = options.random ?? Math.random;
+    const { queue, workerId, registry, concurrency, logger, reportMs = 10_000 } = options;
+    this.#reporter = new Reporter({
+      queue,
+      report: { workerId, slots: concurrency, handlers: registry.supported },
+      everyMs: reportMs,
+      logger,
+    });
     const metrics = options.metrics ?? new Metrics();
     this.#claimSeconds = metrics.duration('relay_worker_claim_seconds', 'Time to claim tasks', [
       'result',
@@ -49,12 +60,14 @@ export class Worker {
 
   start(): void {
     this.#loop ??= this.#run();
+    this.#reporter.start();
   }
 
   /** Stops claiming, waits for running tasks, and abandons those that take too long. */
   async stop(): Promise<void> {
     this.#stopping = true;
     this.#wake?.();
+    this.#reporter.stopping();
     const { drainMs, logger } = this.#options;
     // Starts before waiting for the loop, which may itself be waiting for a free slot.
     const timer = setTimeout(() => {
@@ -64,6 +77,7 @@ export class Worker {
     await this.#loop;
     await Promise.all(this.#running);
     clearTimeout(timer);
+    await this.#reporter.stop();
   }
 
   async #run(): Promise<void> {

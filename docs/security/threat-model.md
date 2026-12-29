@@ -61,6 +61,7 @@ flowchart LR
 |---|---|
 | Unlimited sign-in attempts and requests | Rate limits are planned for Phase 6. Relay is for local use only until then |
 | A tenant that reaches its storage limit cannot free space, except by making drafts smaller | Nothing is deleted until retention arrives in Phase 6. An operator can raise the limit in the database |
+| Every tenant sees the workers: their random IDs, places, task types and times | Workers are shared. The number of tasks shown is only that of the reader's own tenant, so the load of others stays hidden |
 | A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
 | Someone whose access ended may receive events for up to 60 s more | Checking before every event would cost a query each. Streams carry no task inputs or outputs |
 | Requests through the console have no separate limits | It buffers up to 10 MB of a request before the API refuses it at 1.2 MB. Rate limits arrive in Phase 6 |

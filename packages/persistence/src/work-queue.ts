@@ -77,5 +77,18 @@ export function createWorkQueue(pool: Pool): WorkQueue {
       if (row === undefined) throw new Error('complete_task returned nothing');
       return row.result;
     },
+    report: async ({ workerId, state, slots, handlers }) => {
+      const types = handlers.map(({ type }) => type);
+      const versions = handlers.map(({ version }) => version);
+      await translated(
+        pool.query('SELECT relay.report_worker($1, $2, $3, $4, $5)', [
+          workerId,
+          state,
+          slots,
+          types,
+          versions,
+        ]),
+      );
+    },
   };
 }

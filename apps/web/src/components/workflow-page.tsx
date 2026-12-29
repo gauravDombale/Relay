@@ -64,6 +64,9 @@ export function WorkflowPage(props: WorkflowPageProps) {
               )}
             </p>
           )}
+          <p>
+            <Link href={`/t/${tenantId}/runs?workflow=${workflowId}`}>Runs of this workflow</Link>
+          </p>
           {shown ? <Version shown={shown} /> : <p>This workflow is not published yet.</p>}
           <Versions
             path={{ tenantId, workflowId }}

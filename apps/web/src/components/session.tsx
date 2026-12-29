@@ -32,6 +32,7 @@ const sections = [
   { path: 'workflows', label: 'Workflows', shown: everyone },
   { path: 'schedules', label: 'Schedules', shown: everyone },
   { path: 'failed-tasks', label: 'Failed tasks', shown: everyone },
+  { path: 'workers', label: 'Workers', shown: everyone },
   { path: 'limits', label: 'Limits', shown: everyone },
   { path: 'audit', label: 'Audit log', shown: canOperate },
   { path: 'access', label: 'Access', shown: canManage },

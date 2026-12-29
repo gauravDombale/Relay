@@ -187,6 +187,114 @@ describe('the list of runs', () => {
   });
 });
 
+describe('the search for runs', () => {
+  type RunPage = { readonly items: Item[]; readonly nextCursor: string | null };
+  const found = async (query: string) =>
+    (await read<RunPage>(`/runs?${query}`)).items.map(({ id }) => id).sort();
+
+  it('finds runs by each status, and all that have not ended', async () => {
+    const nodes = [{ id: 'a' }];
+    const start = async () => startRun(nodes);
+    const next = async (run: string) => {
+      const task = await claimOne();
+      assert.equal(task.runId, run);
+      return task;
+    };
+    const succeeded = await start();
+    await engine.succeed(worker, await next(succeeded));
+    const failed = await start();
+    await engine.fail(worker, await next(failed));
+    const cancelling = await start();
+    await next(cancelling);
+    await engine.cancel(tenant, cancelling);
+    const running = await start();
+    await next(running);
+    const cancelled = await start();
+    await engine.cancel(tenant, cancelled);
+    const paused = await start();
+    assert.equal((await engine.control(tenant, paused, 'pause')).status, 200);
+    const queued = await start();
+
+    const byStatus = { succeeded, failed, cancelling, running, cancelled, paused, queued };
+    for (const [status, run] of Object.entries(byStatus)) {
+      assert.equal((await engine.runStatus(run)).toLowerCase(), status);
+      assert.deepEqual(await found(`status=${status.toUpperCase()}`), [run], status);
+    }
+    assert.deepEqual(await found('status=OPEN'), [cancelling, running, paused, queued].sort());
+    assert.equal((await found('')).length, 7);
+  });
+
+  it('finds the runs of one workflow, and those of a time with its first moment only', async () => {
+    const [first, second] = [
+      await engine.runs(tenant, [{ id: 'a' }], 3),
+      await engine.runs(tenant, [{ id: 'a' }], 2),
+    ];
+    const times = ['2026-03-01T00:00:00.000000Z', '2026-03-01T23:59:59.999999Z', '2026-03-02'];
+    for (const [index, time] of times.entries()) {
+      await engine.api.database.admin(
+        'UPDATE relay.workflow_runs SET created_at = $2::timestamptz WHERE id = $1',
+        [first[index], time.length === 10 ? `${time}T00:00:00Z` : time],
+      );
+    }
+    const workflow = String((await read<Item>(`/runs/${first[0] ?? ''}`))['workflowId']);
+    assert.deepEqual(await found(`workflowId=${workflow}`), first.toSorted());
+    const day = 'createdFrom=2026-03-01T00:00:00Z&createdBefore=2026-03-02T00:00:00Z';
+    assert.deepEqual(await found(day), first.slice(0, 2).sort());
+    assert.deepEqual(await found('createdBefore=2026-03-01T00:00:00.000001Z'), [first[0]]);
+    assert.deepEqual(await found('createdFrom=2026-03-02T00:00:00.000001Z'), second.toSorted());
+    assert.deepEqual(await found(`${day}&workflowId=${workflow}&status=FAILED`), []);
+    assert.equal((await found(`${day}&workflowId=${workflow}&status=QUEUED`)).length, 2);
+  });
+
+  it('keeps to the search on every page', async () => {
+    const wanted = await engine.runs(tenant, [{ id: 'a' }], 5);
+    const others = await engine.runs(tenant, [{ id: 'a' }], 5);
+    // The same time, so that both kinds are mixed and only the ID orders them.
+    await engine.api.database.admin(
+      "UPDATE relay.workflow_runs SET created_at = '2026-01-01T00:00:00.5Z' WHERE id = ANY ($1)",
+      [[...wanted, ...others]],
+    );
+    const workflow = String((await read<Item>(`/runs/${wanted[0] ?? ''}`))['workflowId']);
+    const seen: string[] = [];
+    let cursor: string | null = '';
+    for (let pages = 0; cursor !== null; pages += 1) {
+      assert.ok(pages < 5, 'the cursor does not advance');
+      const page: RunPage = await read(
+        `/runs?status=OPEN&workflowId=${workflow}&limit=2${cursor && `&cursor=${cursor}`}`,
+      );
+      seen.push(...page.items.map(({ id }) => id));
+      cursor = page.nextCursor;
+    }
+    assert.deepEqual(seen.toSorted(), wanted.toSorted());
+  });
+
+  it('refuses what is not a status, a workflow or a time that exists', async () => {
+    const refusals: [query: string, status: number, code: string][] = [
+      ['status=queued', 400, 'INVALID_REQUEST'],
+      ['status=OPEN&status=FAILED', 400, 'INVALID_REQUEST'],
+      ['workflowId=1', 400, 'INVALID_REQUEST'],
+      ['createdFrom=2026-01-01', 400, 'INVALID_REQUEST'],
+      ['createdFrom=2026-01-01T00:00:00%2B02:00', 400, 'INVALID_REQUEST'],
+      ['createdFrom=2026-02-31T00:00:00Z', 422, 'INVALID_INPUT'],
+      ['createdBefore=2026-01-01T25:00:00Z', 422, 'INVALID_INPUT'],
+      ['createdBefore=0000-01-01T00:00:00Z', 422, 'INVALID_INPUT'],
+    ];
+    for (const [query, status, code] of refusals) {
+      assertProblem(await tenant.owner.call('GET', `${base}/runs?${query}`), status, code);
+    }
+  });
+
+  it('finds nothing of another tenant, also with the ID of its workflow', async () => {
+    const run = await startRun([{ id: 'a' }]);
+    const workflow = String((await read<Item>(`/runs/${run}`))['workflowId']);
+    const stranger = await engine.tenant();
+    for (const query of [`workflowId=${workflow}`, 'status=QUEUED', 'status=OPEN']) {
+      const own = await stranger.owner.call('GET', `/tenants/${stranger.id}/runs?${query}`);
+      assert.deepEqual(own.body, { items: [], nextCursor: null }, query);
+    }
+  });
+});
+
 describe('tasks and attempts', () => {
   it('show progress, results and failures', async () => {
     const run = await startRun(pair);
@@ -297,7 +405,7 @@ describe('access', () => {
     const viewer = await api.member(tenant.owner, tenant.id, `v-${worker.slice(0, 8)}`, 'viewer');
     const reader = await api.tokenFor(tenant.owner, tenant.id, ['run:read']);
     const other = await api.tokenFor(tenant.owner, tenant.id, ['workflow:read', 'run:write']);
-    for (const path of ['/runs', '/failed-tasks', ...paths(run, task)]) {
+    for (const path of ['/runs', '/failed-tasks', '/workers', ...paths(run, task)]) {
       assert.equal((await viewer.call('GET', `${base}${path}`)).status, 200, path);
       const url = `/api/v1${base}${path}`;
       const as = (secret: string) => api.send('GET', url, { authorization: `Bearer ${secret}` });
@@ -319,7 +427,9 @@ describe('access', () => {
         assert.ok(!JSON.stringify(answer.body).includes(first.taskId));
       }
     }
-    assertProblem(await stranger.owner.call('GET', `${base}/runs`), 404, 'NOT_FOUND');
+    for (const path of ['runs', 'runs?status=OPEN', 'workers']) {
+      assertProblem(await stranger.owner.call('GET', `${base}/${path}`), 404, 'NOT_FOUND');
+    }
     const own = await stranger.owner.call('GET', `/tenants/${stranger.id}/runs`);
     assert.deepEqual(own.body, { items: [], nextCursor: null });
     // An unknown ID gives the same answer as a foreign one.

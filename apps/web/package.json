@@ -26,6 +26,7 @@
     "./json": "./src/lib/json.ts",
     "./poll": "./src/lib/poll.ts",
     "./roles": "./src/lib/roles.ts",
+    "./run-search": "./src/lib/run-search.ts",
     "./schedule-values": "./src/lib/schedule-values.ts",
     "./schema-form": "./src/lib/schema-form.ts",
     "./settings": "./src/lib/settings.ts",

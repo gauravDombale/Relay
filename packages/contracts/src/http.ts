@@ -337,6 +337,80 @@ export const Run = Type.Object(
 );
 export const RunPage = page(Type.Object(runFields, strict));
 
+const Moment = (description: string) =>
+  Type.Optional(
+    Type.String({
+      pattern: '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,6})?Z$',
+      description: `UTC time in ISO 8601. ${description}`,
+    }),
+  );
+export const RunQuery = Type.Object(
+  {
+    ...PageQuery.properties,
+    status: Type.Optional(
+      Type.Union(
+        [
+          Type.Literal('OPEN'),
+          Type.Literal('QUEUED'),
+          Type.Literal('RUNNING'),
+          Type.Literal('PAUSED'),
+          Type.Literal('CANCELLING'),
+          Type.Literal('SUCCEEDED'),
+          Type.Literal('FAILED'),
+          Type.Literal('CANCELLED'),
+        ],
+        { description: 'OPEN means every run that has not ended' },
+      ),
+    ),
+    workflowId: Type.Optional(Uuid),
+    createdFrom: Moment('Runs from this moment on'),
+    createdBefore: Moment('Runs before this moment'),
+  },
+  strict,
+);
+
+const HandlerVersion = { type: Type.String(), version: Type.Integer() };
+export const WorkerStatus = Type.Object(
+  {
+    workers: Type.Array(
+      Type.Object(
+        {
+          id: Uuid,
+          state: Type.String({
+            description:
+              'RUNNING, STOPPING, STOPPED, or SILENT if it has not reported for 30 seconds',
+          }),
+          slots: Type.Integer({ description: 'Tasks that it may run at the same time' }),
+          running: Type.Integer({
+            description: 'Tasks of this tenant that it runs now. Workers serve all tenants',
+          }),
+          startedAt: Timestamp,
+          lastSeenAt: Timestamp,
+          taskTypes: Type.Array(Type.Object(HandlerVersion, strict)),
+        },
+        strict,
+      ),
+      { description: 'At most 100, running ones first' },
+    ),
+    taskTypes: Type.Array(
+      Type.Object(
+        {
+          ...HandlerVersion,
+          waiting: Type.Integer({ description: 'Ready tasks that a worker may take now' }),
+          running: Type.Integer(),
+          waitingSince: Nullable(Timestamp),
+          workers: Type.Integer({
+            description: 'Running workers that support this type. With 0, its tasks cannot start',
+          }),
+        },
+        strict,
+      ),
+      { description: 'Only the types that this tenant uses now' },
+    ),
+  },
+  strict,
+);
+
 const StoredError = Type.Object(
   { code: Type.String({ description: 'Stable and safe to branch on' }), message: Type.String() },
   strict,

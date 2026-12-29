@@ -273,8 +273,19 @@ export interface ControlledRun {
   readonly status: string;
 }
 
+/** Undefined fields do not matter. */
+export interface RunFilter {
+  /** A status, or OPEN for every run that has not ended. */
+  readonly status?: string | undefined;
+  readonly workflowId?: string | undefined;
+  /** The first moment that is included. */
+  readonly createdFrom?: string | undefined;
+  /** The first moment that is not included any more. */
+  readonly createdBefore?: string | undefined;
+}
+
 export interface RunStore {
-  listRuns(page: PageRequest): Promise<readonly RunSummary[]>;
+  listRuns(page: PageRequest, filter: RunFilter): Promise<readonly RunSummary[]>;
   hasRun(id: string): Promise<boolean>;
   /** All tasks of a run, in the order of its definition. A run has at most 100. */
   listTasks(runId: string): Promise<readonly TaskSummary[]>;
@@ -313,6 +324,40 @@ export interface TenantLimits {
   readonly storedBytes: Usage;
   /** Only the types that have a limit. */
   readonly taskTypes: readonly (Usage & { readonly type: string })[];
+}
+
+export interface WorkerInstance {
+  readonly id: string;
+  /** RUNNING, STOPPING, STOPPED, or SILENT if it has not reported for a while. */
+  readonly state: string;
+  readonly slots: number;
+  /** Tasks of this tenant that it runs now. It may run others too. */
+  readonly running: number;
+  readonly startedAt: string;
+  readonly lastSeenAt: string;
+  readonly taskTypes: readonly { readonly type: string; readonly version: number }[];
+}
+
+/** A task type that this tenant uses now. */
+export interface WorkingType {
+  readonly type: string;
+  readonly version: number;
+  /** Ready tasks that a worker may take now. */
+  readonly waiting: number;
+  readonly running: number;
+  readonly waitingSince: string | null;
+  /** Running workers that support it. */
+  readonly workers: number;
+}
+
+export interface WorkerStatus {
+  readonly workers: readonly WorkerInstance[];
+  readonly taskTypes: readonly WorkingType[];
+}
+
+export interface WorkerStatusStore {
+  /** A worker counts as silent when its last report is older than `silentMs`. */
+  findWorkerStatus(silentMs: number): Promise<WorkerStatus>;
 }
 
 export interface LimitStore {
@@ -384,7 +429,8 @@ export interface ScheduleStore {
 }
 
 /** Data access inside one transaction, limited to one tenant. */
-export interface TenantStore extends WorkflowStore, RunStore, LimitStore, ScheduleStore {
+export interface TenantStore
+  extends WorkflowStore, RunStore, LimitStore, ScheduleStore, WorkerStatusStore {
   roleOf(userId: string): Promise<Role | undefined>;
   audit(entry: AuditEntry): Promise<void>;
 

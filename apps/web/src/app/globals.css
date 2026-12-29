@@ -208,6 +208,25 @@ legend {
   padding: 0 0.4rem;
   font-weight: 600;
 }
+.searches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2.5rem;
+}
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.search .field {
+  width: 11rem;
+}
+/* On the line of the inputs, which are below their labels. */
+.search .actions {
+  margin: 1.75rem 0 0;
+}
 .choices {
   display: flex;
   flex-wrap: wrap;

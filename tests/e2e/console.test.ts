@@ -215,7 +215,7 @@ describe('the console', () => {
     const made = await tenant.owner.call('POST', `/tenants/${tenant.id}/schedules`, values);
     const schedule = `schedules/${field(made.body, 'id')}`;
     pages.push('schedules', 'schedules/new', schedule, `${schedule}/edit`);
-    pages.push('limits', 'audit', 'access');
+    pages.push('limits', 'audit', 'access', 'workers', 'runs?status=OPEN');
     for (const path of ['runs', `runs/${run}`, 'failed-tasks', 'workflows', ...pages]) {
       const answers: number[] = [];
       page.on('response', (response) => {

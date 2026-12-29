@@ -13,6 +13,7 @@ import { createScheduleStore } from './schedule-store.ts';
 import { isoTime } from './sql.ts';
 import { withTenant } from './tenant.ts';
 import type { TransactionClient } from './transaction.ts';
+import { createWorkerStatusStore } from './worker-status-store.ts';
 import { createWorkflowStore } from './workflow-store.ts';
 
 const tokenColumns = `id, name, scopes, ${isoTime('created_at')} AS "createdAt",
@@ -25,6 +26,7 @@ function createTenantStore(client: TransactionClient, tenantId: string): TenantS
     ...createRunStore(client, tenantId),
     ...createLimitStore(client, tenantId),
     ...createScheduleStore(client, tenantId),
+    ...createWorkerStatusStore(client, tenantId),
     roleOf: async (userId) => {
       const result = await client.query<{ role: string }>(
         'SELECT role FROM relay.memberships WHERE tenant_id = $1 AND user_id = $2',

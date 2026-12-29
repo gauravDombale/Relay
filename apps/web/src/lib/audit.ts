@@ -25,6 +25,7 @@ const actions: Readonly<Record<string, string>> = {
   'limit.task_type.put': 'Limit a task type',
   'limit.task_type.remove': 'Remove the limit of a task type',
   'audit.list': 'Read the audit log',
+  'worker.list': 'Read the state of the workers',
 };
 
 export const describeAction = (action: string): string =>

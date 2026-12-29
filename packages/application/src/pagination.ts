@@ -1,4 +1,5 @@
 import { ApplicationError } from './errors.ts';
+import type { RunFilter } from './ports.ts';
 
 /** The last row a client has seen. Rows are ordered newest first, then by ID. */
 export interface Position {
@@ -20,6 +21,28 @@ const defaultLimit = 50;
 const cursorPattern =
   /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d{6}Z)_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
+/** Refuses what PostgreSQL would reject, such as 31 February or the year 0. */
+function isMoment(seconds: string): boolean {
+  const time = Date.parse(`${seconds}Z`);
+  return time >= 0 && new Date(time).toISOString().startsWith(seconds);
+}
+
+/** Checks the times of a search. The contract has checked the rest. */
+export function readRunFilter(query: RunFilter): RunFilter {
+  const { status, workflowId, createdFrom, createdBefore } = query;
+  const problems = Object.entries({ createdFrom, createdBefore })
+    .filter(([, time]) => time !== undefined && !isMoment(time.slice(0, 19)))
+    .map(([path]) => ({
+      code: 'INVALID_VALUE' as const,
+      path,
+      message: 'is not a date that exists',
+    }));
+  if (problems.length > 0) {
+    throw new ApplicationError('INVALID_INPUT', 'The search is not valid', problems);
+  }
+  return { status, workflowId, createdFrom, createdBefore };
+}
+
 /** Reads a cursor that came from a client, so nothing about it is trusted. */
 export function readPage(query: {
   readonly limit?: string | undefined;
@@ -29,15 +52,7 @@ export function readPage(query: {
   if (query.cursor === undefined) return { limit };
   const text = Buffer.from(query.cursor, 'base64url').toString();
   const [, seconds, fraction, id] = cursorPattern.exec(text) ?? [];
-  const time = Date.parse(`${seconds ?? ''}Z`);
-  // The second comparison refuses dates such as 31 February, which PostgreSQL would reject.
-  if (
-    !seconds ||
-    !fraction ||
-    !id ||
-    Number.isNaN(time) ||
-    !new Date(time).toISOString().startsWith(seconds)
-  ) {
+  if (!seconds || !fraction || !id || !isMoment(seconds)) {
     throw new ApplicationError('INVALID_INPUT', 'The cursor is not valid');
   }
   return { limit, after: { at: `${seconds}${fraction}`, id } };

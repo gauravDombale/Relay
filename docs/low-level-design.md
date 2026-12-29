@@ -131,7 +131,7 @@ Every tenant-owned table has the primary key `(tenant_id, id)` and composite for
 | `run_events` | run_id, seq, type, payload_version, payload, at; primary key (tenant, run, seq) |
 | `idempotency_keys` | actor, operation, key, request_hash, run_id, expires_at (24 hours); unique (tenant, actor, operation, key) |
 | `schedule_firings` | key (tenant, schedule_id, scheduled_at); status, reason, run_id, missed_since |
-| `worker_instances` | Not built yet. id, started_at, last_seen_at, handler versions; status display only, never used for correctness |
+| `worker_instances` | id, state, slots, handler types and versions, started_at, last_seen_at. For people only, never used for correctness. No tenant, because workers serve all of them ([worker status](#worker-status)) |
 
 CHECK constraints tie state to fields. For example, a `RUNNING` task must have an owner, lease expiry and deadline, and any other state must have none.
 
@@ -148,6 +148,7 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `tenant_runtime (last_claimed_at) WHERE ready_tasks > 0` | Fair tenant choice |
 | `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
 | `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
+| `workflow_runs (tenant_id, status, created_at DESC, id DESC)` and the same with `workflow_id` | Run search |
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
 | `task_runs (tenant_id, finished_at DESC, id DESC) WHERE state='FAILED'` | Failed tasks of a tenant |
 | `workflow_schedules (next_fire_at) WHERE next_fire_at IS NOT NULL` | Due schedules |
@@ -166,6 +167,7 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `start_run` and `rerun_run`, which both call `create_run` | api | idempotency key, tenant, new rows. A rerun also reads the earlier run without a lock, because an ended run never changes |
 | `claim_tasks` | worker | one tenant, runs by id, tasks by id |
 | `heartbeat_task` | worker | one task only |
+| `report_worker` | worker | its own row in `worker_instances`; a new worker also removes up to 100 rows older than a day |
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
 | `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
@@ -405,7 +407,7 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET `/workflows/:id/versions/:version` | viewer | | R1 |
 | GET `/task-types` | viewer | What a definition may use, with the schema of each `config` | R2 |
 | POST `/workflows/:id/runs` | editor | `Idempotency-Key` required; 202 | R1 |
-| GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages | R1 |
+| GET `/runs`, `/runs/:id`, `/runs/:id/tasks` | viewer | Cursor pages. **Added in R2:** `/runs` can be [searched](#run-search) | R1 |
 | GET `/tasks/:taskId`, `/tasks/:taskId/attempts` | viewer | **Added:** the task with its output, which the task list leaves out because of its size | R1 |
 | GET `/failed-tasks` | viewer | **Added:** tasks of all runs that failed for good, the latest first, with cursor pages. A rerun does not remove a task from it | R2 |
 | GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
@@ -413,12 +415,25 @@ Base path: `/api/v1/tenants/:tenantId`
 | POST `/runs/:id/pause`, `/resume` | editor | Idempotent; no options; answers 200 with the status | R2 |
 | POST `/runs/:id/rerun` | editor; with `acknowledge`: admin | Needs `Idempotency-Key` | R2 |
 | GET `/runs/:id/events/stream` | viewer | Server-sent events, see [live events](#live-events) | R2 |
+| GET `/workers` | viewer | **Added:** [worker status](#worker-status) | R2 |
 | GET `/limits` | viewer | **Added:** limits and current use | R2 |
 | PUT, DELETE `/limits/task-types/:type` | owner | **Added:** audited | R2 |
 | `/schedules` CRUD, enable, disable | admin; reading: viewer | `If-Match` to replace | R2 |
 | `GET /schedules/:id/firings` | viewer | | R2 |
 | `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
 | GET `/audit-events` | admin | With the name of a current member or a token; anyone else has only an ID | R1 |
+
+### Run search
+
+`GET /runs` takes `status`, `workflowId`, `createdFrom` (included) and `createdBefore` (not included), in any combination, with the same cursor pages as without them. `status=OPEN` means every run that has not ended. Times are in UTC; the console turns the calendar days of the reader into such times. There is no search in inputs, outputs or errors.
+
+Measured on 200,012 runs of one tenant, on the development computer with all data in memory: every search answered in 1.6 to 2.5 ms (median of 25). Without the two indexes, searches for something rare took 8.5 to 10.6 ms, and that grows with the history. The indexes cost about 2 kB of write-ahead log per run of one task (roughly 20% more) and 30 MB for these runs. A difference in the time for 300 runs was not visible.
+
+### Worker status
+
+Each worker calls `report_worker` when it starts, every 10 s, when it stops taking tasks and when it has ended. One report at a time, outside the work: a task never waits for a report, and a report that fails is only logged. A worker without a report for 30 s is shown as `SILENT`. It was killed, or it cannot reach the database; its leases decide what happens to its tasks, not this.
+
+`GET /workers` returns the workers of the last hour, at most 100, and the task types that run or wait in this tenant now, with the number of running workers that support each. With 0, those tasks cannot start. Workers are shared, so a tenant sees how many there are, but only its own tasks on them. During a rolling upgrade, workers of a version before migration 0018 are not listed.
 
 The exact request and response shapes are in [api/openapi.json](api/openapi.json), generated from the routes.
 
