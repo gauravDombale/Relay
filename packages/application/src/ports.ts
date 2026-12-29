@@ -96,6 +96,8 @@ export interface AuditRecord {
   readonly at: string;
   readonly actorKind: string;
   readonly actorId: string | null;
+  /** Null for a person who is not a member any more, and for Relay itself. */
+  readonly actorName: string | null;
   readonly action: string;
   readonly resourceType: string;
   readonly resourceId: string | null;

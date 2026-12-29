@@ -228,6 +228,9 @@ export const AuditEvent = Type.Object(
     at: Timestamp,
     actorKind: Type.String(),
     actorId: Nullable(Uuid),
+    actorName: Nullable(
+      Type.String({ description: 'Null for someone who is not a member any more' }),
+    ),
     action: Type.String(),
     resourceType: Type.String(),
     resourceId: Nullable(Type.String()),
@@ -294,7 +297,7 @@ export const Rerun = Type.Object(
         uniqueItems: true,
         description:
           'Node IDs of tasks that did not succeed but whose effect may have happened. Name them ' +
-          'only after checking with the provider. Recorded in the audit log',
+          'only after checking with the provider. Only admins and owners may do this. Recorded in the audit log',
       }),
     ),
   },

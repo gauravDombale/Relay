@@ -11,7 +11,7 @@ import {
 } from '@relay/domain';
 import { ApplicationError, notFound } from './errors.ts';
 import { authorized, type Operation, type RequestContext } from './guard.ts';
-import { rolesWith } from './identity.ts';
+import { rolesWith, type Permission } from './identity.ts';
 import { toPage, type Page, type PageRequest } from './pagination.ts';
 import type {
   ControlledRun,
@@ -167,8 +167,10 @@ export class RunService {
     const { runId, mode, idempotencyKey: key } = request;
     const acknowledged = [...request.acknowledged].sort();
     const requestHash = hashJson({ runId, mode, acknowledged });
+    // Naming a task is a statement by a person who may resolve unclear outcomes (ADR 0005).
+    const permission: Permission = acknowledged.length > 0 ? 'effect:acknowledge' : 'run:write';
     const operation: Operation = {
-      permission: 'run:write',
+      permission,
       action: 'run.rerun',
       resourceType: 'run',
       resourceId: runId,
@@ -193,7 +195,7 @@ export class RunService {
     return this.#stores.rerun({
       tenantId: context.tenantId,
       actor: context.identity,
-      allowedRoles: rolesWith('run:write'),
+      allowedRoles: rolesWith(permission),
       requestId: context.requestId,
       idempotencyKey: key,
       requestHash,

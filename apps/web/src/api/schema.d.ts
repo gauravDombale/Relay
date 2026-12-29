@@ -1797,6 +1797,7 @@ export interface paths {
                                 at: string;
                                 actorKind: string;
                                 actorId: string | null;
+                                actorName: string | null;
                                 action: string;
                                 resourceType: string;
                                 resourceId: string | null;
@@ -2002,7 +2003,7 @@ export interface paths {
                     "application/json": {
                         /** @description FROM_FAILED keeps the outputs of tasks that succeeded and runs the others. FULL runs every task again, so effects outside Relay happen again */
                         mode: "FULL" | "FROM_FAILED";
-                        /** @description Node IDs of tasks that did not succeed but whose effect may have happened. Name them only after checking with the provider. Recorded in the audit log */
+                        /** @description Node IDs of tasks that did not succeed but whose effect may have happened. Name them only after checking with the provider. Only admins and owners may do this. Recorded in the audit log */
                         acknowledge?: string[];
                     };
                 };

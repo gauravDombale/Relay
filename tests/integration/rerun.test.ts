@@ -431,6 +431,35 @@ describe('access', () => {
     assert.equal((await as(writer.secret)).status, 202);
   });
 
+  it('lets only admins and owners vouch for an effect', async () => {
+    const { api } = engine;
+    const name = randomUUID().slice(0, 8);
+    const editor = await api.member(tenant.owner, tenant.id, `ve-${name}`, 'editor');
+    const manager = await api.member(tenant.owner, tenant.id, `va-${name}`, 'admin');
+    const token = await api.tokenFor(tenant.owner, tenant.id, ['run:read', 'run:write']);
+    const source = await start([{ id: 'pay', type: 'demo.charge' }]);
+    await finish('pay');
+    const path = `/tenants/${tenant.id}/runs/${source}/rerun`;
+    const vouched = { mode: 'FROM_FAILED', acknowledge: ['pay'] };
+    const key = { 'idempotency-key': 'vouch' };
+    const runs = () => admin('SELECT id FROM relay.workflow_runs WHERE rerun_of = $1', [source]);
+    // An editor may ask, and learns which effect somebody must check.
+    const asked = await editor.call('POST', path, { mode: 'FROM_FAILED' }, key);
+    assertProblem(asked, 409, 'ACKNOWLEDGEMENT_REQUIRED');
+    assertProblem(await editor.call('POST', path, vouched, key), 403, 'FORBIDDEN');
+    const bearer = { ...key, authorization: `Bearer ${token.secret}` };
+    assertProblem(await api.send('POST', `/api/v1${path}`, bearer, vouched), 403, 'FORBIDDEN');
+    assert.deepEqual(await runs(), []);
+    const denied = await admin(
+      `SELECT actor_id AS actor FROM relay.audit_events
+       WHERE action = 'run.rerun' AND outcome = 'DENIED' AND resource_id = $1 ORDER BY at`,
+      [source],
+    );
+    assert.deepEqual(denied, [{ actor: editor.id }, { actor: token.id }]);
+    assert.equal((await manager.call('POST', path, vouched, key)).status, 202);
+    assert.equal((await runs()).length, 1);
+  });
+
   it('does not reach another tenant, and the database checks every rule again', async () => {
     const source = await failedRun();
     const open = await start([{ id: 'a' }]);

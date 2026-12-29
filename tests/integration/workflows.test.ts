@@ -398,4 +398,29 @@ describe('access to workflows', () => {
       ]),
     );
   });
+
+  it('names who did it, but nobody outside the tenant', async () => {
+    const id = randomUUID().slice(0, 8);
+    const admin = await api.member(owner, tenant, `reader-${id}`, 'admin');
+    const editor = await api.member(owner, tenant, `gone-${id}`, 'editor');
+    const token = await api.tokenFor(owner, tenant, ['workflow:write']);
+    const authorization = `Bearer ${token.secret}`;
+    const made = await api.send('POST', `/api/v1${base}`, { authorization }, { name: 'By token' });
+    assert.equal(made.status, 201);
+    assert.equal((await editor.call('POST', base, { name: 'By editor' })).status, 201);
+    const latest = async () => {
+      const answer = await admin.call('GET', `/tenants/${tenant}/audit-events?limit=2`);
+      const { items } = answer.body as { items: Record<string, unknown>[] };
+      return items.map(({ action, actorId, actorName }) => [action, actorId, actorName]);
+    };
+    assert.deepEqual(await latest(), [
+      ['workflow.create', editor.id, `gone-${id}`],
+      ['workflow.create', token.id, 'ci'],
+    ]);
+    // Relay shows the profile of a person only to workspaces that they belong to.
+    const removed = await owner.call('DELETE', `/tenants/${tenant}/members/${editor.id}`);
+    assert.equal(removed.status, 204);
+    const [, before] = await latest();
+    assert.deepEqual(before, ['workflow.create', editor.id, null]);
+  });
 });

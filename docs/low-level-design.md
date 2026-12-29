@@ -260,7 +260,7 @@ A rerun is a new run with the version and input of a run that has ended. It stor
 - `FULL` starts again from the beginning. Every effect happens again, also those of tasks that succeeded.
 - `FROM_FAILED` (**added**) creates a new run that imports succeeded outputs from the old one and executes only the rest. Without this, a full rerun repeats side effects under new provider keys.
 - An imported task is `SUCCEEDED` from the start, with `imported` set, no attempt, and one `TASK_IMPORTED` event. If every task succeeded, `FROM_FAILED` answers 409.
-- Any `REVIEW_REQUIRED` node must be listed explicitly in the request, confirming that an operator checked the provider. This is audited.
+- Any `REVIEW_REQUIRED` node must be listed explicitly in the request, confirming that an operator checked the provider. This is audited. Only an admin or owner may do it ([ADR 0005](adr/0005-tenancy-auth-rls.md)). An editor or a token with `run:write` learns which tasks need a check, but gets 403 for naming them.
 - **Added:** the same holds for every other task whose effect may have happened: not `PURE`, not succeeded, and with at least one attempt that did not report `effectNotPerformed`. An `IDEMPOTENT` task needs this too, because the new run has a new provider key, so the provider cannot recognize the repetition. The rule is one SQL function, `uncertain_tasks`. A missing name answers 409 `ACKNOWLEDGEMENT_REQUIRED` and lists the tasks; an unneeded one answers 422.
 - A worker reports `effectNotPerformed` itself when the handler never started, for example because its input was missing.
 - There is no foreign key to the earlier run, so retention can remove it first.
@@ -411,14 +411,14 @@ Base path: `/api/v1/tenants/:tenantId`
 | GET `/runs/:id/events?after=` | viewer | `seq` is a string; continue with `nextAfter` | R1 |
 | POST `/runs/:id/cancel` | editor | Idempotent; optional `reason`; answers 200 with the status | R1 |
 | POST `/runs/:id/pause`, `/resume` | editor | Idempotent; no options; answers 200 with the status | R2 |
-| POST `/runs/:id/rerun` | editor | Needs `Idempotency-Key` | R2 |
+| POST `/runs/:id/rerun` | editor; with `acknowledge`: admin | Needs `Idempotency-Key` | R2 |
 | GET `/runs/:id/events/stream` | viewer | Server-sent events, see [live events](#live-events) | R2 |
 | GET `/limits` | viewer | **Added:** limits and current use | R2 |
 | PUT, DELETE `/limits/task-types/:type` | owner | **Added:** audited | R2 |
 | `/schedules` CRUD, enable, disable | admin; reading: viewer | `If-Match` to replace | R2 |
 | `GET /schedules/:id/firings` | viewer | | R2 |
 | `/members`, `/api-tokens` | owner | Token shown once | R1 API, R2 console |
-| GET `/audit-events` | admin | | R1 |
+| GET `/audit-events` | admin | With the name of a current member or a token; anyone else has only an ID | R1 |
 
 The exact request and response shapes are in [api/openapi.json](api/openapi.json), generated from the routes.
 
