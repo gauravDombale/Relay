@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4, reliability and controls. **State:** R1 is complete: Phases 0 to 3 and slices 4.1 to 4.3 and 5.1, approved on 2026-12-27. In R2, slices 4.4 to 4.9 are done. **Phase 4 is built and waits for the owner's approval.**
+**Current phase:** 5, the console. **State:** Phases 0 to 4 are complete and approved; R1 is part of them. In Phase 5, slice 5.1 is done and 5.2 to 5.5 remain.
 
 ## Phase 0 checklist
 
@@ -314,6 +314,10 @@ Checks: 122 unit, 8 contract, 435 integration and 14 browser tests; all pass, no
 | A crash after the provider's effect, before the commit, is deduplicated | Pass with the demo provider, for `notify` (F14). An uncertain `charge` is never repeated (F15) |
 | The risk of non-idempotent tasks is documented | [README](../README.md) and [ADR 0003](adr/0003-leases-fencing-at-least-once.md) |
 
+CI passed on commit `51e6419`, from a clean checkout: checks, integration, browser tests, the full stack and the supply-chain scans. On the laptop, the browser tests passed before a last change to one spacing rule and one sentence; they could not be repeated there because it went to sleep with its lid closed.
+
+**Phase 4 gate: approved** by the owner on 2026-12-29.
+
 **Still open, by design:** a person who reviews an uncertain effect checks the provider without help from Relay. Schedules, controls and limits have no console pages until slice 5.4. Nothing is deleted yet; retention is Phase 6.
 
 ### Decision
@@ -359,4 +363,4 @@ One integration run had 4 failures in timing tests while the laptop slept for mo
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-The owner decides on the Phase 4 gate. After approval: merge `phase-4-controls` into `main`, then slice 5.2, the workflow editor.
+Slice 5.2, the workflow editor, graph view, versions and start form.

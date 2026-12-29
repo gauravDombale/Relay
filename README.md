@@ -4,7 +4,7 @@
 
 A multi-tenant workflow engine built on TypeScript and PostgreSQL. It is designed to run versioned task graphs on distributed workers and to recover when they fail.
 
-**Status: Phases 0 to 3 of 9 are complete, and so is the first release, R1. Phase 4, the controls, is built and waits for approval.** You can sign in, create tenants, draft and publish workflows, and start, pause, resume, cancel and rerun them. Schedules start them at set times, also when clocks change or a scheduler was down. Runs that take too long are cancelled. Workers execute them with demo handlers, and schedulers recover the tasks of crashed workers. Limits per tenant, run and task type keep one busy user from slowing down the others. A web console shows runs and a live timeline of every attempt. **Not built yet:** changing anything in the console, including schedules; that still needs the API. See [progress](docs/progress.md).
+**Status: 5 of 10 phases are complete (0 to 4), including the first release, R1. Phase 5, the console, is in progress.** You can sign in, create tenants, draft and publish workflows, and start, pause, resume, cancel and rerun them. Schedules start them at set times, also when clocks change or a scheduler was down. Runs that take too long are cancelled. Workers execute them with demo handlers, and schedulers recover the tasks of crashed workers. Limits per tenant, run and task type keep one busy user from slowing down the others. A web console shows runs and a live timeline of every attempt. **Not built yet:** changing anything in the console, including schedules; that still needs the API. See [progress](docs/progress.md).
 
 ## What it promises, and what it cannot
 
