@@ -112,6 +112,21 @@ test('the scheduler looks often enough to recover a lost worker within 10 second
   });
 });
 
+test('history is kept for 30 days and the audit log for a year, unless told otherwise', () => {
+  assert.deepEqual(loadSchedulerConfig(valid).retention, { runDays: 30, auditDays: 365 });
+  const set = { RETENTION_RUN_DAYS: '7', RETENTION_AUDIT_DAYS: '90' };
+  const { retention } = loadSchedulerConfig({ ...valid, ...set });
+  assert.deepEqual(retention, { runDays: 7, auditDays: 90 });
+  // A typing mistake must not remove everything.
+  for (const wrong of [
+    { RETENTION_RUN_DAYS: '0' },
+    { RETENTION_RUN_DAYS: '-1' },
+    { RETENTION_AUDIT_DAYS: '29' },
+  ]) {
+    assert.equal(problems({ ...valid, ...wrong }, loadSchedulerConfig).length, 1);
+  }
+});
+
 test('metrics of the API never share the port that is open to users', () => {
   const api = { ...valid, PUBLIC_ORIGIN: 'http://localhost:3000', HTTP_PORT: '3000' };
   assert.equal(loadApiConfig(api).metricsPort, undefined);

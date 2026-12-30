@@ -30,6 +30,7 @@ flowchart LR
 | Tampering | SQL injection | Parameters only; no dynamic SQL from input | Lint and hostile inputs | 2 |
 | Tampering | Prototype pollution through references | Own-property lookup; blocked segments | Property tests | 2 |
 | Repudiation | A user denies an action | Audit event in the same transaction | Audit coverage test | 2 |
+| Repudiation | History disappears and nobody knows why | Only the scheduler removes it, through functions that check each age; every step leaves an audit event with the IDs of the runs | Each age boundary, a wrong list of runs, and the audit entry | 6 |
 | Repudiation | Someone without the authority vouches for an effect that nobody checked | Only admins and owners may acknowledge one, checked in the application and again in the transaction; the audit log names them | Editor and token are refused, and the refusal is recorded | 5 |
 | Information disclosure | Cross-tenant access | Membership check, composite keys, forced RLS; 404 for foreign IDs | Two-tenant suite, direct database tests | 2 |
 | Information disclosure | Tenant context leaks through the pool | Transaction-local setting | Pool reuse test | 2 |
@@ -64,7 +65,7 @@ flowchart LR
 |---|---|
 | Many addresses together can flood the API, and each replica allows the full number | The counts are in the memory of each process. A public service needs protection in front of it |
 | People behind one shared address share one limit | The address is all that is known before sign-in. The limit is far above what a person needs |
-| A tenant that reaches its storage limit cannot free space, except by making drafts smaller | Nothing is deleted until retention arrives in Phase 6. An operator can raise the limit in the database |
+| A tenant that reaches its storage limit cannot free space at once, except by making drafts smaller | Runs are removed 30 days after they ended. An operator can raise the limit in the database |
 | Every tenant sees the workers: their random IDs, places, task types and times | Workers are shared. The number of tasks shown is only that of the reader's own tenant, so the load of others stays hidden |
 | A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
 | Someone whose access ended may receive events for up to 60 s more | Checking before every event would cost a query each. Streams carry no task inputs or outputs |

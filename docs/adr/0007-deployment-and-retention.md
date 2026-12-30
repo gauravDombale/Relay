@@ -14,7 +14,7 @@ The project must run on one laptop, support a credible HA design, and keep the d
 - Docker Compose locally. One image per role, run as non-root, pinned by digest. Migrations run as a separate job.
 - The peak rate is a **10-minute burst** target. Retention is sized for a separate steady-state rate ([capacity model](../performance/capacity-model.md)).
 - Completed runs are deleted after 30 days in small batches, with their tasks, attempts and events. Active runs and referenced workflow versions are never deleted.
-- Idempotency keys expire after 24 hours. Audit events are kept for 365 days (**proposed**).
+- Idempotency keys expire after 24 hours. Audit events are kept for 365 days (**proposed**; built this way in slice 6.2, and both times can be set).
 - Migrations follow expand-then-contract, so the previous application version keeps working during a rollout. Rollback means redeploying the previous image, not reversing the schema.
 - Backups use base backups plus WAL archiving, encrypted and stored off-host. A restore counts only after it has been performed and measured.
 

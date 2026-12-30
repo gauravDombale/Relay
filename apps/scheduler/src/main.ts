@@ -2,6 +2,7 @@ import { ConfigError, loadSchedulerConfig } from '@relay/config';
 import {
   createPool,
   createRecoveryQueue,
+  createRetention,
   createScheduleQueue,
   isDatabaseReady,
   observePool,
@@ -35,6 +36,7 @@ try {
         metrics,
         queue: createRecoveryQueue(pool),
         schedules: createScheduleQueue(pool),
+        store: createRetention(pool),
       });
       scheduler.start();
       return {

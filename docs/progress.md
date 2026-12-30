@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 is built.
+**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 and 6.2 are built.
 
 ## Phase 0 checklist
 
@@ -554,14 +554,51 @@ The [backlog](backlog.md) splits the phase into five slices.
 | Load check | Pass; no run was lost or repeated, and every counter agrees |
 | Cost of the limits | About 0.01 ms per request, measured on a route that does nothing else |
 
-**One stall without an explanation:** in the first short load check, starts with 50 tenants took up to 9.5 s. No run was lost. It did not come back in 9 more runs of this version, but one of them reached a p95 of 860 ms. The other eight had 12 to 38 ms, and `main` had 11 to 28 ms in 9 runs. The limits cost far too little to explain any of this. The cause is not known; Phase 8 measures latency on suitable hardware.
+**One stall, explained later:** in the first short load check, starts with 50 tenants took up to 9.5 s. The laptop's log shows that its lid was closed 3 s after that check began, so it was going to sleep. In 9 more runs, one reached a p95 of 860 ms while the laptop was waking up; the other eight had 12 to 38 ms, and `main` had 11 to 28 ms in 9 runs.
 
 **Found and fixed:** in the first start of the new local stack, Docker gave the API the address meant for the console, which then could not start. Both addresses are now fixed.
 
 **Limits:** each API process counts for itself, and many addresses together can still flood Relay. In the local stack all visitors share one address, because Docker hides them. The console limits the size and time of a request, but not the number of its own pages. A slow request to the console can last about 30 s, because Node looks that often. The console trusts no proxy in front of it, so Phase 7 must change that together with TLS.
 
+### Slice 6.2, 2026-12-30
+
+- **What goes:** runs 30 days after they ended with everything that belongs to them, the history of schedules after 30 days, audit events after 365 days, and idempotency keys and sessions as soon as they expire. Both times can be set. See [retention](low-level-design.md#9-retention).
+- **What stays:** open runs however old they are, drafts, published versions, and the outputs that a rerun has taken over.
+- **What it leaves behind:** each step writes an audit entry with the IDs of the removed runs. The console shows it as "Remove old runs", done by Relay.
+- **Storage:** a workspace that is full can start runs again once old ones are gone.
+
+| Risk | Control | Proof |
+|---|---|---|
+| Something is removed too early | The database checks each age itself, and refuses less than one day for runs and 30 days for audit events | Tests with 29 and 31 days, and with a wrong list of runs |
+| Removing gets slower as the history grows | Three references had no matching index. Now all have one, at the cost of one more index entry per task and per start | A test looks for references without an index. Query plans with 200,000 tasks use an index in every step |
+| Claims wait while runs are removed | At most 50 tasks per step, unless one run has more, and a pause between steps | Measured below |
+| Deadlock with a start that uses an old key again | The same lock order as a start; keys in use are skipped | Both orders, and a key that is held |
+| Two schedulers remove the same runs | The second one finds nothing | Test with two at the same time, while other work goes on |
+
+| Time for one step, with the tenant locked for most of it | ms |
+|---|---|
+| 20 runs of 5 tasks, in a history of 200,000 tasks | 24 to 137 |
+| 1 run of 100 tasks and 450 edges | 7 to 21 |
+| 1 run of 100 tasks with 250 kB of output each, which compresses well | 17 to 34 |
+
+The first row was measured with steps of 100 tasks. They are half as large now.
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 170 unit, 17 contract, 490 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code | 20 of 20 caught. At first 3 were missed: one check was there twice and is gone, and two tests were missing |
+| Load check, 50 tenants, 2 runs each | No slowdown: 246 and 247 tasks/s with and without the change. 40 instead of 37 KB of write-ahead log per run |
+| Previous version on the new schema | 472 of 473 integration tests pass. The other one only expects 0018 to be the newest migration |
+| Local stack | Upgraded with its data. All 24 runs, none older than 3 days, are still there; 24 expired keys and 15 expired sessions were removed |
+
+**Lesson:** one run of the previous version's tests failed in 7 places, because the laptop had just woken up and the database's clock jumped. Long checks now run while the laptop is kept awake.
+
+**Upgrade:** the migration builds five indexes and checks three references in the normal way, which blocks writes meanwhile. For a large production database, Phase 7 must decide how to do this. The first scheduler of the new version starts to remove old runs at once, so anyone who wants to keep them longer must set `RETENTION_RUN_DAYS` before the upgrade.
+
+**Limits:** old runs disappear without being exported anywhere. A failed task that nobody reviewed goes with its run after 30 days. Audit events are not archived. The notes of the demo provider are never removed. PostgreSQL uses the freed space again, but does not make its files smaller.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Slice 6.2: retention with an audit record.
+1. Slice 6.3: tracing through stored context, and the same IDs in the logs.

@@ -26,5 +26,6 @@ export { ScheduleService, type ScheduleRequest } from './schedule-service.ts';
 export { hashJson, WorkflowService } from './workflow-service.ts';
 export type * from './demo-provider.ts';
 export type * from './recovery-queue.ts';
+export type * from './retention.ts';
 export type * from './schedule-queue.ts';
 export type * from './work-queue.ts';

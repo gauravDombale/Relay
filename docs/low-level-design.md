@@ -148,6 +148,8 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `tenant_runtime (last_claimed_at) WHERE ready_tasks > 0` | Fair tenant choice |
 | `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
 | `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
+| `workflow_runs (finished_at)`, `audit_events (at)`, `schedule_firings (scheduled_at)`, `idempotency_keys (expires_at)`, `user_sessions (expires_at)` | Finding what is too old |
+| `task_runs (tenant_id, run_id, id)`, unique; `idempotency_keys (tenant_id, run_id)` | Checking references when a run is removed. Edges and attempts refer to a task together with its run, so both ends are always in one run |
 | `workflow_runs (tenant_id, status, created_at DESC, id DESC)` and the same with `workflow_id` | Run search |
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
 | `task_runs (tenant_id, finished_at DESC, id DESC) WHERE state='FAILED'` | Failed tasks of a tenant |
@@ -479,3 +481,21 @@ The run page reads the run once, then listens. News makes it read the run and it
 ## 8. Reconciliation
 
 Every 60 s, one tenant per statement, the scheduler compares counters with actual rows and looks for impossible states, such as a non-terminal run with no unfinished tasks or a blocked task with no pending parents. It **reports and alerts**. Repair is a separate, audited operator command.
+
+## 9. Retention
+
+Every 60 s each scheduler removes what is too old. The database checks each age again, so a wrong list of runs removes nothing that is open or too young.
+
+| Data | Kept | Setting |
+|---|---|---|
+| Finished runs with their tasks, edges, attempts and events | 30 days after they ended | `RETENTION_RUN_DAYS`, at least 1 |
+| What happened at the times of a schedule | 30 days; a time that still waits stays | The same |
+| Audit events | 365 days | `RETENTION_AUDIT_DAYS`, at least 30 |
+| Idempotency keys and sessions | Until they expire | None |
+
+- **Never removed:** open runs, drafts, published versions, members, tokens and schedules.
+- **Small steps:** `purge_runs` removes at most 100 runs of one tenant in one transaction, and the scheduler ends a step at 50 tasks. A run is never split. One pass looks at 1,000 runs, so a scheduler can remove up to 1.4 million runs a day.
+- **Lock order:** expired keys come first, as in a start, which locks its key and then the tenant. A key that another transaction uses is skipped and not waited for. A run whose key is in use stays until the next pass.
+- **Storage** is given back with `run_bytes` in the same transaction. The size is read before the tenant's lock is taken, because a finished run cannot change.
+- **Audit:** each step writes `run.purge` with the IDs of the runs, and `audit.purge` with the number and time range of the removed events. The actor is the system.
+- **Afterwards:** the run answers 404, a stream that asks for removed events gets `resync`, and a rerun that imported its outputs keeps them.

@@ -43,6 +43,7 @@ const newScheduler = (metrics = new Metrics(), recovery = queue()): Scheduler =>
     logger,
     sweepMs: 50,
     reconcileMs: 50,
+    ...engine.retention(),
     metrics,
     random: () => 0,
   });

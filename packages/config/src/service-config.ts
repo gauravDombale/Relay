@@ -146,6 +146,9 @@ export function loadWorkerConfig(source: Env): WorkerConfig {
 export interface SchedulerConfig extends ServiceConfig {
   readonly sweepMs: number;
   readonly reconcileMs: number;
+  /** Pause between two looks for old data. */
+  readonly retentionMs: number;
+  readonly retention: { readonly runDays: number; readonly auditDays: number };
 }
 
 export function loadSchedulerConfig(source: Env): SchedulerConfig {
@@ -158,6 +161,15 @@ export function loadSchedulerConfig(source: Env): SchedulerConfig {
       min: 100,
       max: 3_600_000,
     }),
+    retentionMs: env.integer('SCHEDULER_RETENTION_MS', {
+      fallback: 60_000,
+      min: 100,
+      max: 86_400_000,
+    }),
+    retention: {
+      runDays: env.integer('RETENTION_RUN_DAYS', { fallback: 30, min: 1, max: 3_650 }),
+      auditDays: env.integer('RETENTION_AUDIT_DAYS', { fallback: 365, min: 30, max: 3_650 }),
+    },
   };
   env.finish();
   return config;
