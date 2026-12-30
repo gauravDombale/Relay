@@ -197,6 +197,10 @@ Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms
 | Open runs and ready tasks per tenant | 1,000 and 10,000 | Start and rerun, exact | 429 `QUOTA_EXCEEDED` |
 | Stored bytes per tenant | 5 GiB | Start, rerun, and saving or publishing a definition | 409 `STORAGE_LIMIT_REACHED` |
 | Ready tasks in the whole system | 100,000 | Start and rerun, approximate | 503 `TEMPORARILY_UNAVAILABLE` |
+| Requests per address and minute | 6,000 | Every request, per API process ([ADR 0011](adr/0011-request-limits-per-address.md)) | 429 `TOO_MANY_REQUESTS` |
+| Sign-in requests per address and minute | 60 | `/auth/login` and `/auth/callback`, per API process | The same; a browser is led to the sign-in page |
+| Size of a request | 1.2 MB | API; the console holds at most 1.3 MB | 413 `PAYLOAD_TOO_LARGE` |
+| Time to receive a request | 10 s | API within 1 s; console within 30 s, because Node looks that often | 408 or a closed connection |
 
 - **Per run:** running and admitted tasks together never exceed the limit. `admit_tasks` lets the oldest waiting task through whenever an attempt ends, a retry becomes ready or a run resumes. The others stay out of the ready index, so a claim never reads past them. The reconciler reports `TASKS_HELD_BACK` if a task waits for no reason.
 - A run gives its places in order. If no worker supports the task that is next, or its type is at its limit, it still keeps its place.
@@ -449,7 +453,8 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 | 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
 | 404 | `NOT_FOUND`, also used for another tenant's resources |
 | 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `ACKNOWLEDGEMENT_REQUIRED`, `STORAGE_LIMIT_REACHED`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
-| 429, 503 | `QUOTA_EXCEEDED` and `TOO_MANY_STREAMS` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+| 408, 413, 415 | `REQUEST_TIMEOUT`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` |
+| 429, 503 | `TOO_MANY_REQUESTS`, `QUOTA_EXCEEDED` and `TOO_MANY_STREAMS` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
 
 ### Live events
 

@@ -114,6 +114,8 @@ export class TestApi {
     const app = await buildServer({
       logger,
       probe: () => Promise.resolve({ ready: true, checks: {} }),
+      // Every test person has the same address. The limits have tests of their own.
+      ingress: { requestsPerMinute: 1_000_000, signInsPerMinute: 1_000_000, trustedProxies: [] },
       api: {
         identities: createIdentityStore(pool),
         access: new AccessService(stores),

@@ -50,6 +50,7 @@ try {
         logger,
         probe: readiness.probe,
         metrics,
+        ingress: config.ingress,
         api: {
           identities: createIdentityStore(pool),
           access: new AccessService(stores),

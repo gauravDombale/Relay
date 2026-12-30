@@ -39,7 +39,9 @@ flowchart LR
 | Information disclosure | Adding a member reveals who has an account | Members are added by user ID, which cannot be guessed; there is no search by name or address | Unknown ID in a real browser | 5 |
 | Spoofing | A link to the sign-in page leads to a copy of Relay afterwards | Only an address below `/t/` on the same website is accepted, read the way a browser reads it | Unit tests with made-up addresses, and a real browser | 5 |
 | Information disclosure | The console shows data its user may not see | It decides nothing: every read goes through the API with the user's session | Stranger and signed-out browser tests | 5 |
-| Denial of service | Tiny-chunk request bodies ([GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm)) | Fastify ≥ 5.12.9, nonzero `requestTimeout`, low `bodyLimit` | Slow-body test | 1, 6 |
+| Denial of service | Tiny-chunk request bodies ([GHSA-5jx6-q7gq-p2vm](https://github.com/fastify/fastify/security/advisories/GHSA-5jx6-q7gq-p2vm)) | Fastify ≥ 5.12.9, nonzero `requestTimeout`, low `bodyLimit`; the console has the same time limit | Slow and oversized bodies, directly and through the console | 1, 6 |
+| Denial of service | One address floods the API or the sign-in | Limits per address and minute, before the database is asked; floods are counted and logged once a minute ([ADR 0011](../adr/0011-request-limits-per-address.md)) | One address is refused while others are served | 6 |
+| Spoofing | A caller invents its address to avoid a limit, or to have someone else blocked | `x-forwarded-for` counts only from configured proxies; the console replaces it with the connected address | Made-up addresses, directly and through the built console | 6 |
 | Denial of service | One tenant floods the queue | Atomic quotas, limits per run and task type, fair claims, 429; 503 when the whole system is behind | Noisy-neighbour test | 2, 4 |
 | Denial of service | Large graphs or payloads | Limits checked before expensive work | Boundary tests | 2 |
 | Denial of service | Too many event streams, or clients that take nothing | 5 per person and 100 per replica; one batch of 256 events and small buffers per client, then a disconnect; few reads at the same time | Simultaneous requests, early disconnects and a client that never reads | 5 |
@@ -60,12 +62,13 @@ flowchart LR
 
 | Risk | Why it remains |
 |---|---|
-| Unlimited sign-in attempts and requests | Rate limits are planned for Phase 6. Relay is for local use only until then |
+| Many addresses together can flood the API, and each replica allows the full number | The counts are in the memory of each process. A public service needs protection in front of it |
+| People behind one shared address share one limit | The address is all that is known before sign-in. The limit is far above what a person needs |
 | A tenant that reaches its storage limit cannot free space, except by making drafts smaller | Nothing is deleted until retention arrives in Phase 6. An operator can raise the limit in the database |
 | Every tenant sees the workers: their random IDs, places, task types and times | Workers are shared. The number of tasks shown is only that of the reader's own tenant, so the load of others stays hidden |
 | A compromised worker can claim and read work from any tenant | Workers are shared. It cannot browse tables. Dedicated worker pools are a later option |
 | Someone whose access ended may receive events for up to 60 s more | Checking before every event would cost a query each. Streams carry no task inputs or outputs |
-| Requests through the console have no separate limits | It buffers up to 10 MB of a request before the API refuses it at 1.2 MB. Rate limits arrive in Phase 6 |
+| The console itself does not limit how many of its pages are requested | Pages are small and read nothing from the database. Everything that does passes the API's limits |
 | The demo provider is in every build | It has no external effect, stores only hashes of requests, and only workers can call it |
 | Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |
 | Database administrators can read payloads | No per-tenant encryption in v1 |

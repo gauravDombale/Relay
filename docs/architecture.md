@@ -46,6 +46,8 @@ flowchart TD
 
 **Same origin.** [ADR 0006](adr/0006-api-and-sse.md) asks for a reverse proxy in front of the console and the API. Since slice 5.1 the console's own server does this job, so there is no extra container ([ADR 0010](adr/0010-console-as-same-origin-proxy.md)). It makes no access decisions and holds no secrets; the pages read everything through the public API with the user's session. A dedicated proxy with TLS can replace it in Phase 7 without changing either program.
 
+**Who is asking.** The API limits requests per address. Browsers reach it through the console, so the console reports the address it really sees, and the API believes only the proxies in `TRUSTED_PROXIES`. In the local stack the two share a network of their own, and the console cannot reach the database ([ADR 0011](adr/0011-request-limits-per-address.md)).
+
 Scheduler replicas are all active. They coordinate with row locks and unique constraints, so no leader election is needed.
 
 ## Components

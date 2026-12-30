@@ -91,13 +91,18 @@ services:
       DEV_LOGIN: enabled
       # Reachable only from other containers.
       METRICS_PORT: 9464
+      # The console. It reports which address each request came from.
+      TRUSTED_PROXIES: 172.31.250.2
       # Set by `npm run dev:up:keycloak`. Without it, only the development login works.
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: relay
       OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_password
     secrets: [relay_api_password, oidc_client_password]
     healthcheck: *healthcheck
-    networks: [private, edge]
+    networks:
+      private: {}
+      edge: {}
+      console: { ipv4_address: 172.31.250.3, aliases: [relay-api] }
     ports: ['127.0.0.1:${RELAY_API_PORT:-3000}:3000']
 
   web:
@@ -108,7 +113,7 @@ services:
     image: relay/web:dev
     mem_limit: 256m
     environment:
-      API_ORIGIN: http://api:3000
+      API_ORIGIN: http://relay-api:3000
       # Only shows the form. The API decides whether the login exists.
       DEV_LOGIN: enabled
     healthcheck:
@@ -120,7 +125,10 @@ services:
         - "fetch('http://127.0.0.1:3000/health/live').then((r) => process.exit(Number(!r.ok)), () => process.exit(1))"
     depends_on:
       api: { condition: service_healthy }
-    networks: [private, edge]
+    # Not in the private network: the console has no business with the database.
+    networks:
+      edge: {}
+      console: { ipv4_address: 172.31.250.2 }
     ports: ['127.0.0.1:${RELAY_WEB_PORT:-3001}:3000']
 
   scheduler:
@@ -185,6 +193,10 @@ services:
 networks:
   # No route to the internet or the host.
   private: { internal: true }
+  # Only the console and the API. The addresses are fixed, so that the API can trust the console.
+  console:
+    internal: true
+    ipam: { config: [{ subnet: 172.31.250.0/29 }] }
   edge: {}
 
 volumes:

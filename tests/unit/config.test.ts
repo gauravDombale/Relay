@@ -161,3 +161,31 @@ test('the API refuses unsafe sign-in settings in production', () => {
     assert.ok(problems({ ...api, PUBLIC_ORIGIN: origin }, loadApiConfig).length > 0, origin);
   }
 });
+
+test('the API trusts no proxy and limits each address unless told otherwise', () => {
+  const api = { ...valid, PUBLIC_ORIGIN: 'http://localhost:3000' };
+  assert.deepEqual(loadApiConfig(api).ingress, {
+    requestsPerMinute: 6_000,
+    signInsPerMinute: 60,
+    trustedProxies: [],
+  });
+  const set = { REQUESTS_PER_MINUTE: '50', SIGN_INS_PER_MINUTE: '5' };
+  const TRUSTED_PROXIES = '10.0.0.2, 172.31.250.0/29,fd00::/64';
+  assert.deepEqual(loadApiConfig({ ...api, ...set, TRUSTED_PROXIES }).ingress, {
+    requestsPerMinute: 50,
+    signInsPerMinute: 5,
+    trustedProxies: ['10.0.0.2', '172.31.250.0/29', 'fd00::/64'],
+  });
+  // A limit cannot be switched off, and nobody can trust the whole internet by accident.
+  for (const name of ['REQUESTS_PER_MINUTE', 'SIGN_INS_PER_MINUTE']) {
+    assert.equal(problems({ ...api, [name]: '0' }, loadApiConfig).length, 1);
+  }
+  const wrong = ['true', '*', 'web', '10.0.0.0/33', '10.0.0.0/', '10.0.0.0/8/8', '10.1', '::/129'];
+  for (const value of [...wrong, '0.0.0.0/0', '::/0', '10.0.0.0/7', 'fd00::/15', '10.0.0.2,,']) {
+    assert.deepEqual(
+      problems({ ...api, TRUSTED_PROXIES: value }, loadApiConfig),
+      ['TRUSTED_PROXIES must list IP addresses or ranges such as 10.0.0.0/8, separated by commas'],
+      value,
+    );
+  }
+});

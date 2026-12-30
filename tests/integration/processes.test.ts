@@ -101,3 +101,20 @@ it('readiness follows the database, and SIGTERM stops every process cleanly', as
     assert.ok(!run.output().includes(database.config(service).password.reveal()));
   }
 });
+
+it('browsers are told to stay on HTTPS, but only where the console uses it', async (t) => {
+  for (const [publicOrigin, expected] of [
+    ['https://relay.test', 'max-age=31536000'],
+    ['http://relay.test', null],
+  ] as const) {
+    const port = await freePort();
+    const run = startProcess('api', {
+      ...environment(database, 'api', port),
+      PUBLIC_ORIGIN: publicOrigin,
+    });
+    t.after(() => run.child.kill('SIGKILL'));
+    const url = `http://127.0.0.1:${port}/health/live`;
+    await waitForStatus(url, 200);
+    assert.equal((await fetch(url)).headers.get('strict-transport-security'), expected);
+  }
+});

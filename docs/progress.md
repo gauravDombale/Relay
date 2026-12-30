@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 is being planned.
+**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 is built.
 
 ## Phase 0 checklist
 
@@ -527,8 +527,41 @@ One version varies more than the versions differ, so there is no sign of a slowd
 
 **Phase 5 gate: approved** by the owner on 2026-12-29.
 
+## Phase 6 progress
+
+The [backlog](backlog.md) splits the phase into five slices.
+
+### Slice 6.1, 2026-12-30
+
+- **Limits per address:** 6,000 requests and 60 sign-in requests per minute, before the database is asked. A refusal is 429 with `Retry-After`; a browser that signs in sees a page that explains it.
+- **An address that cannot be invented:** the console replaces what the visitor claims with the address that is connected, and the API believes only the proxies it was told about. See [ADR 0011](adr/0011-request-limits-per-address.md), which is **proposed** and needs the owner's review at the gate.
+- **Smaller openings:** the console holds at most 1.3 MB of a request instead of 10 MB and stops waiting for a slow one. API answers carry a policy that lets nothing run, and HSTS where HTTPS is used. In the local stack the console can no longer reach the database.
+- **Dependency:** `@fastify/rate-limit` 11.3.1, from the approved list. `@fastify/helmet` and `@fastify/cors` turned out not to be needed.
+
+| Risk | Control | Proof |
+|---|---|---|
+| An invented address avoids the limit | Only configured proxies are believed | Contract tests, and a test through the built console. Before the change, the console passed an invented address on unchanged |
+| A wrong setting blocks everybody together | A warning in the log; ranges that are too large are refused at the start | Contract and unit tests |
+| A flood fills the log | One line per address and minute; the rest is a number in the metrics | Contract test with 50 refused requests |
+| The console cuts a large request and the API accepts the rest | The console's limit is above the API's by more than one piece | Test with and without an announced length |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 169 unit, 17 contract, 473 integration and 52 browser tests, none skipped. The last integration test was added after the full run of 472 and ran with its own file |
+| Deliberate mistakes in the new code | 17 of 17 caught |
+| Running local stack | 62 sign-in requests with invented addresses: the last 2 were refused. The console cannot find the database |
+| Secret and dependency scans | Clean; 0 known vulnerabilities |
+| Load check | Pass; no run was lost or repeated, and every counter agrees |
+| Cost of the limits | About 0.01 ms per request, measured on a route that does nothing else |
+
+**One stall without an explanation:** in the first short load check, starts with 50 tenants took up to 9.5 s. No run was lost. It did not come back in 9 more runs of this version, but one of them reached a p95 of 860 ms. The other eight had 12 to 38 ms, and `main` had 11 to 28 ms in 9 runs. The limits cost far too little to explain any of this. The cause is not known; Phase 8 measures latency on suitable hardware.
+
+**Found and fixed:** in the first start of the new local stack, Docker gave the API the address meant for the console, which then could not start. Both addresses are now fixed.
+
+**Limits:** each API process counts for itself, and many addresses together can still flood Relay. In the local stack all visitors share one address, because Docker hides them. The console limits the size and time of a request, but not the number of its own pages. A slow request to the console can last about 30 s, because Node looks that often. The console trusts no proxy in front of it, so Phase 7 must change that together with TLS.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Split Phase 6 into slices in the [backlog](backlog.md), then build the first one. The owner approved the start on 2026-12-29.
+1. Slice 6.2: retention with an audit record.

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { EnvReader, type Env } from './env-reader.ts';
 import type { Secret } from './secret.ts';
 
@@ -168,7 +169,16 @@ export interface OidcConfig {
   readonly clientSecret: Secret;
 }
 
+/** Limits for everyone who can reach the API, before it knows who they are. */
+export interface IngressConfig {
+  readonly requestsPerMinute: number;
+  readonly signInsPerMinute: number;
+  /** The only senders whose `x-forwarded-for` is believed. */
+  readonly trustedProxies: readonly string[];
+}
+
 export interface ApiConfig extends ServiceConfig {
+  readonly ingress: IngressConfig;
   /** The one origin that browsers use, for example `https://relay.example.com`. */
   readonly publicOrigin: string;
   readonly oidc: OidcConfig | undefined;
@@ -188,6 +198,36 @@ function readUrl(env: EnvReader, name: string, environment: Environment): string
     env.problem(`${name} must use https in production`);
   }
   return value;
+}
+
+/** An address, or a range that is small enough to be somebody's own network. */
+function isAddressOrRange(value: string): boolean {
+  const [address = '', prefix, ...rest] = value.split('/');
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  const [min, max] = version === 4 ? [8, 32] : [16, 128];
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) >= min && Number(prefix) <= max;
+}
+
+function readIngress(env: EnvReader): IngressConfig {
+  const trustedProxies = env.has('TRUSTED_PROXIES')
+    ? env
+        .string('TRUSTED_PROXIES')
+        .split(',')
+        .map((entry) => entry.trim())
+    : [];
+  if (!trustedProxies.every(isAddressOrRange)) {
+    env.problem(
+      'TRUSTED_PROXIES must list IP addresses or ranges such as 10.0.0.0/8, separated by commas',
+    );
+  }
+  const limit = { min: 1, max: 1_000_000 };
+  return {
+    requestsPerMinute: env.integer('REQUESTS_PER_MINUTE', { fallback: 6_000, ...limit }),
+    signInsPerMinute: env.integer('SIGN_INS_PER_MINUTE', { fallback: 60, ...limit }),
+    trustedProxies,
+  };
 }
 
 export function loadApiConfig(source: Env): ApiConfig {
@@ -215,6 +255,7 @@ export function loadApiConfig(source: Env): ApiConfig {
   if (metricsPort === base.http.port) {
     env.problem('METRICS_PORT must differ from HTTP_PORT, which is open to users');
   }
+  const ingress = readIngress(env);
   env.finish();
-  return { ...base, publicOrigin, oidc, devLogin, metricsPort };
+  return { ...base, publicOrigin, oidc, devLogin, metricsPort, ingress };
 }
