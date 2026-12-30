@@ -85,14 +85,15 @@ jobs:
           # The first scan downloads the vulnerability data that the others reuse.
           status=0
           version="$(git rev-parse HEAD | cut -c1-12)"
-          scripts/scan.sh image "relay/api:$version" || status=1
+          scripts/ci-failures.sh scripts/scan.sh image "relay/api:$version" || status=1
           pids=()
           for image in scheduler worker migrate web; do
-            scripts/scan.sh image "relay/$image:$version" >"$RUNNER_TEMP/$image.txt" 2>&1 &
+            scripts/ci-failures.sh scripts/scan.sh image "relay/$image:$version" >"$RUNNER_TEMP/$image.txt" 2>&1 &
             pids+=($!)
           done
           postgres="$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' infra/compose.yaml)"
-          scripts/scan.sh image "$postgres" >"$RUNNER_TEMP/postgres.txt" 2>&1 &
+          docker pull --quiet "$postgres"
+          scripts/ci-failures.sh scripts/scan.sh image "$postgres" >"$RUNNER_TEMP/postgres.txt" 2>&1 &
           pids+=($!)
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
           cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,postgres}.txt

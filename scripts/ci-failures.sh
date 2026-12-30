@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a test command and, if it fails, shows the failed tests as an annotation of the CI run:
+# Runs a command and, if it fails, shows the failed tests or its last lines as an annotation in CI:
 # scripts/ci-failures.sh npm run test:e2e
 set -uo pipefail
 log="$(mktemp)"
@@ -12,6 +12,6 @@ if [ "$status" -ne 0 ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
   summary="${summary:-$(tail -n 20 "$log")}"
   summary="${summary//'%'/%25}"
   summary="${summary//$'\r'/}"
-  echo "::error title=Failed tests::${summary//$'\n'/%0A}"
+  echo "::error title=Failed::${summary//$'\n'/%0A}"
 fi
 exit "$status"
