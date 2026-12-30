@@ -1,6 +1,6 @@
 # ADR 0012: Tracing through stored context, with a small part of OpenTelemetry
 
-Status: Proposed · 2026-12-30 · For review at the Phase 6 gate
+Status: Accepted · 2026-12-30
 
 ## Context
 A run starts in one process, waits in a table and is finished by others, perhaps hours later or after one of them died. The specification asks for one trace across all of that, and for the same IDs in the logs. The usual way is to pass the trace along with a call, but in Relay there is no call: the queue is the database.

@@ -1,6 +1,6 @@
 # ADR 0011: Request limits per address, counted in each API process
 
-Status: Proposed · 2026-12-30 · For review at the Phase 6 gate · Refines [ADR 0010](0010-console-as-same-origin-proxy.md)
+Status: Accepted · 2026-12-30 · Refines [ADR 0010](0010-console-as-same-origin-proxy.md)
 
 ## Context
 Until now anyone who reached Relay could send any number of requests and sign-in attempts. The specification asks for limits per address at the entrance, and for quotas per tenant that hold across replicas. The quotas exist: PostgreSQL enforces them exactly. The entrance has two problems of its own:

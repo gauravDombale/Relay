@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. All five slices of Phase 6 are built. **Its gate waits for the owner.**
+**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them.
 
 ## Phase 0 checklist
 
@@ -713,10 +713,10 @@ The first row was measured with steps of 100 tasks. They are half as large now.
 
 CI passed on commit `0a03cbf`, from a clean checkout: checks, integration, browser tests, the full stack, monitoring and the supply-chain scans.
 
-**For the owner to decide with this gate:**
+**Phase 6 gate: approved** by the owner on 2026-12-30, with these points:
 
-1. [ADR 0011](adr/0011-request-limits-per-address.md), limits per address, is proposed.
-2. [ADR 0012](adr/0012-tracing-through-stored-context.md), tracing with two smaller packages instead of the approved large one, is proposed.
+1. [ADR 0011](adr/0011-request-limits-per-address.md), limits per address, is accepted.
+2. [ADR 0012](adr/0012-tracing-through-stored-context.md), tracing with two smaller packages instead of the approved large one, is accepted. They were added in slice 6.3 before the owner was asked, which the rules require first.
 3. Audit events are kept for 365 days ([ADR 0007](adr/0007-deployment-and-retention.md)).
 4. The monitoring images with known problems stay, as an optional part of the local stack only.
 5. Alerts are shown, but sent to nobody. Who should receive them can wait until Phase 7.
@@ -725,4 +725,4 @@ CI passed on commit `0a03cbf`, from a clean checkout: checks, integration, brows
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. The owner's decision on the Phase 6 gate. Phase 7 starts only after that.
+1. Split Phase 7 into slices in the [backlog](backlog.md), then build the first one.
