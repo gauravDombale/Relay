@@ -49,6 +49,11 @@ export function createPool(config: DatabaseConfig, applicationName: string, logg
 /** A growing number of waiting requests means that the pool or the database is too slow. */
 export function observePool(pool: Pool, metrics: Metrics): void {
   metrics.gauge('relay_database_connections', 'Open connections', () => pool.totalCount);
+  metrics.gauge(
+    'relay_database_connections_max',
+    'Connections that may be open',
+    () => pool.options.max,
+  );
   metrics.gauge('relay_database_connections_idle', 'Unused connections', () => pool.idleCount);
   metrics.gauge(
     'relay_database_requests_waiting',

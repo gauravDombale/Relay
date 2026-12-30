@@ -1,30 +1,50 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   ApplicationError,
+  firingResults,
+  inconsistencies,
   type ExpiredLease,
   type Recovery,
   type FiringResult,
+  type OldRun,
+  type QueueStatus,
   type RecoveryQueue,
+  type Retention,
+  type RetentionLimits,
   type ScheduleQueue,
 } from '@relay/application';
 import { decideRetry, findTimeZone, parseCron, planFiring } from '@relay/domain';
-import { Metrics, type Labels, type Logger } from '@relay/telemetry';
+import { Metrics, Tracing, type Labels, type Logger } from '@relay/telemetry';
 
 export interface SchedulerOptions {
   readonly queue: RecoveryQueue;
   readonly schedules: ScheduleQueue;
+  readonly store: Retention;
   readonly logger: Logger;
   /** Pause between looking for overdue runs, expired leases, due retries and due schedules. */
   readonly sweepMs: number;
   /** Pause between checking all counters. */
   readonly reconcileMs: number;
+  /** Pause between looking for data that is too old. */
+  readonly retentionMs: number;
+  /** Pause between measuring the queue. */
+  readonly measureMs?: number;
+  readonly retention: RetentionLimits;
   readonly random?: () => number;
   readonly metrics?: Metrics;
+  readonly tracing?: Tracing;
 }
 
 const batch = 100;
 /** Many schedules are due at a full hour. One pass handles this many batches, then pauses. */
 const batchesPerPass = 10;
+/**
+ * Removing runs holds their tenant's lock for some tens of milliseconds, so each transaction stops
+ * at this many tasks, and then lets others work. A single run can have more, up to 100.
+ */
+const tasksPerPurge = 50;
+const purgePauseMs = 10;
+const purgeBatch = 1_000;
 
 const isTemporary = (error: unknown): boolean =>
   error instanceof ApplicationError && error.code === 'TEMPORARILY_UNAVAILABLE';
@@ -40,6 +60,21 @@ function recoveryFor(lease: ExpiredLease, random: () => number): Recovery {
     : { next: 'FAILED', error: { code: decision.code, message } };
 }
 
+/** Groups runs until a group has this many tasks. A run is never split. */
+export function inBatches(runs: readonly OldRun[], maxTasks: number): string[][] {
+  const batches: string[][] = [];
+  let tasks = Infinity;
+  for (const run of runs) {
+    if (tasks + run.tasks > maxTasks) {
+      batches.push([]);
+      tasks = 0;
+    }
+    batches.at(-1)?.push(run.runId);
+    tasks += run.tasks;
+  }
+  return batches;
+}
+
 /**
  * Recovers work that nobody else will finish. It keeps nothing in memory between passes, so a
  * lost scheduler costs only time, and several can run together.
@@ -47,6 +82,7 @@ function recoveryFor(lease: ExpiredLease, random: () => number): Recovery {
 export class Scheduler {
   readonly #options: SchedulerOptions;
   readonly #random: () => number;
+  readonly #tracing: Tracing;
   readonly #stopping = new AbortController();
   readonly #passSeconds: (seconds: number, labels: Labels) => void;
   readonly #countRecovered: (labels: Labels) => void;
@@ -54,12 +90,16 @@ export class Scheduler {
   readonly #countReleased: (labels: Labels, by: number) => void;
   readonly #countInconsistency: (labels: Labels) => void;
   readonly #countFiring: (labels: Labels) => void;
+  readonly #countPurged: (labels: Labels, by: number) => void;
   #lastSweepAt = 0;
+  /** Undefined if the last attempt to measure failed. An old number would look like a good one. */
+  #status: QueueStatus | undefined;
   #loops: Promise<unknown> | undefined;
 
   constructor(options: SchedulerOptions) {
     this.#options = options;
     this.#random = options.random ?? Math.random;
+    this.#tracing = options.tracing ?? new Tracing({ service: 'scheduler' });
     const metrics = options.metrics ?? new Metrics();
     this.#passSeconds = metrics.duration('relay_scheduler_pass_seconds', 'Time for one pass', [
       'pass',
@@ -69,6 +109,7 @@ export class Scheduler {
       'relay_scheduler_recovered_attempts_total',
       'Attempts ended because their lease expired',
       ['code'],
+      [{ code: 'LEASE_EXPIRED' }, { code: 'TIMEOUT' }, { code: 'REVIEW_REQUIRED' }],
     );
     this.#countTimeout = metrics.counter(
       'relay_scheduler_run_timeouts_total',
@@ -82,25 +123,64 @@ export class Scheduler {
       'relay_scheduler_inconsistencies_total',
       'Problems found by reconciliation. Anything above 0 is a bug',
       ['problem'],
+      inconsistencies.map((problem) => ({ problem })),
     );
     this.#countFiring = metrics.counter(
       'relay_scheduler_firings_total',
       'What happened at the times of schedules. BACKLOG_FULL means that runs were lost to a limit',
       ['result'],
+      firingResults.map((result) => ({ result })),
+    );
+    this.#countPurged = metrics.counter(
+      'relay_scheduler_purged_total',
+      'Old rows removed. Tasks, attempts and events go with their run and are not counted',
+      ['kind'],
     );
     metrics.gauge(
       'relay_scheduler_last_sweep_timestamp_seconds',
       'When the last complete sweep ended. An old value means that recovery has stopped',
       () => this.#lastSweepAt,
     );
+    const measured = (read: (status: QueueStatus) => number) => () =>
+      this.#status === undefined ? NaN : read(this.#status);
+    metrics.gauge(
+      'relay_queue_ready_tasks',
+      'Tasks that are ready, in the whole system',
+      measured(({ ready }) => ready),
+    );
+    metrics.gauge(
+      'relay_queue_active_tasks',
+      'Tasks that are running, in the whole system',
+      measured(({ active }) => active),
+    );
+    metrics.gauge(
+      'relay_queue_oldest_seconds',
+      'Age of the oldest task that a worker could take now. Waiting for a limit does not count',
+      measured(({ oldestMs }) => oldestMs / 1_000),
+    );
+    const late = (kind: keyof QueueStatus['lateMs']) =>
+      measured(({ lateMs }) => lateMs[kind] / 1_000)();
+    metrics.gauges(
+      'relay_scheduler_late_seconds',
+      'How long the scheduler has left the most overdue work of each kind undone',
+      'work',
+      () => ({
+        runs: late('runs'),
+        leases: late('leases'),
+        retries: late('retries'),
+        schedules: late('schedules'),
+      }),
+    );
   }
 
   start(): void {
-    const { sweepMs, reconcileMs } = this.#options;
+    const { sweepMs, reconcileMs, retentionMs, measureMs = 5_000 } = this.#options;
     this.#loops ??= Promise.all([
       this.#repeat('sweep', sweepMs, () => this.sweep()),
       this.#repeat('schedules', sweepMs, () => this.fireSchedules()),
       this.#repeat('reconciliation', reconcileMs, () => this.reconcile()),
+      this.#repeat('retention', retentionMs, () => this.purge()),
+      this.#repeat('measurement', measureMs, () => this.measure()),
     ]);
   }
 
@@ -174,11 +254,26 @@ export class Scheduler {
       // Waiting for the same lock once per task would delay every other tenant.
       if (busyTenants.has(lease.tenantId)) continue;
       const { tenantId, runId, taskId, nodeId, attempt } = lease;
-      const log = logger.child({ tenantId, runId, taskId, nodeId, attempt });
+      // The worker may be gone, so nobody else can show that this attempt existed.
+      const span = this.#tracing.start('attempt lost', {
+        parent: lease.trace,
+        startedAt: lease.startedAt,
+        attributes: {
+          'relay.tenant_id': tenantId,
+          'relay.run_id': runId,
+          'relay.task_id': taskId,
+          'relay.node_id': nodeId,
+          'relay.attempt': attempt,
+        },
+      });
+      const { traceId } = span;
+      const log = logger.child({ tenantId, runId, taskId, nodeId, attempt, traceId });
       try {
         const recovery = recoveryFor(lease, this.#random);
         if (await queue.settleExpired(lease, recovery)) {
           this.#countRecovered({ code: recovery.error.code });
+          span.set({ 'relay.result': recovery.next, 'relay.code': recovery.error.code });
+          span.end({ failed: true });
           log.warn({ next: recovery.next, code: recovery.error.code }, 'attempt recovered');
         }
       } catch (error) {
@@ -209,12 +304,12 @@ export class Scheduler {
     try {
       await this.#eachSchedule(
         () => schedules.schedulesWithBacklog(batch),
-        ({ tenantId, id }) => schedules.retryFiring(tenantId, id),
+        ({ tenantId, id }, trace) => schedules.retryFiring(tenantId, id, trace),
       );
     } finally {
       await this.#eachSchedule(
         () => schedules.dueSchedules(batch),
-        async (due) => {
+        async (due, trace) => {
           const cron = parseCron(due.cron);
           const plan =
             cron.ok && findTimeZone(due.timeZone) !== undefined
@@ -222,7 +317,7 @@ export class Scheduler {
               : undefined;
           // Both were checked when they were stored, so this needs a person to look at it.
           if (plan === undefined) throw new Error('The schedule cannot be read any more');
-          return schedules.fire(due, plan);
+          return schedules.fire(due, plan, trace);
         },
       );
     }
@@ -230,7 +325,7 @@ export class Scheduler {
 
   async #eachSchedule<T extends { readonly tenantId: string; readonly id: string }>(
     find: () => Promise<readonly T[]>,
-    handle: (schedule: T) => Promise<FiringResult | undefined>,
+    handle: (schedule: T, trace: string) => Promise<FiringResult | undefined>,
   ): Promise<void> {
     const { logger } = this.#options;
     const busyTenants = new Set<string>();
@@ -241,21 +336,73 @@ export class Scheduler {
         if (this.#stopping.signal.aborted) return;
         const { tenantId, id } = schedule;
         if (busyTenants.has(tenantId)) continue;
+        const span = this.#tracing.start('schedule', {
+          attributes: { 'relay.tenant_id': tenantId, 'relay.schedule_id': id },
+        });
+        const { traceId } = span;
         try {
-          const result = await handle(schedule);
+          const result = await handle(schedule, span.context);
           if (result === undefined) continue;
+          span.set({ 'relay.result': result });
+          span.end({ failed: result === 'BACKLOG_FULL' });
           handled += 1;
           this.#countFiring({ result });
           const level = result === 'BACKLOG_FULL' ? 'error' : 'info';
-          logger[level]({ tenantId, scheduleId: id, result }, 'schedule fired');
+          logger[level]({ tenantId, scheduleId: id, result, traceId }, 'schedule fired');
         } catch (error) {
           if (isTemporary(error)) busyTenants.add(tenantId);
-          logger.error({ err: error, tenantId, scheduleId: id }, 'cannot fire a schedule');
+          span.end({ failed: true });
+          logger.error({ err: error, tenantId, scheduleId: id, traceId }, 'cannot fire a schedule');
         }
       }
       // Without progress, the next look would find the same schedules again.
       if (found.length < batch || handled === 0) return;
     }
+  }
+
+  /** Removes what is older than it must be kept: first the small things, then finished runs. */
+  async purge(): Promise<void> {
+    const { store, retention } = this.#options;
+    for (let round = 0; round < batchesPerPass; round += 1) {
+      if (this.#stopping.signal.aborted) return;
+      const purged = await store.purgeExpired(retention, purgeBatch);
+      for (const [kind, count] of Object.entries(purged)) this.#countPurged({ kind }, count);
+      if (Math.max(...Object.values(purged)) < purgeBatch) break;
+    }
+    const found = await store.oldRuns(retention, purgeBatch);
+    for (const [tenantId, runs] of Map.groupBy(found, (run) => run.tenantId)) {
+      if (!(await this.#purgeTenant(tenantId, runs))) return;
+    }
+  }
+
+  /** False means that the scheduler is stopping. */
+  async #purgeTenant(tenantId: string, runs: readonly OldRun[]): Promise<boolean> {
+    const { store, retention, logger } = this.#options;
+    const { signal } = this.#stopping;
+    let total = 0;
+    for (const batchOfRuns of inBatches(runs, tasksPerPurge)) {
+      if (signal.aborted) return false;
+      try {
+        const purged = await store.purgeRuns(tenantId, batchOfRuns, retention);
+        total += purged.runs;
+        this.#countPurged({ kind: 'runs' }, purged.runs);
+      } catch (error) {
+        // The rest of this tenant waits for the next pass. Other tenants do not.
+        logger.warn({ err: error, tenantId }, 'cannot remove old runs');
+        break;
+      }
+      await delay(purgePauseMs, undefined, { signal }).catch(() => undefined);
+    }
+    if (total > 0) logger.info({ tenantId, runs: total }, 'old runs removed');
+    return true;
+  }
+
+  /** Reads the numbers for the metrics. */
+  async measure(): Promise<void> {
+    this.#status = await this.#options.queue.status().catch((error: unknown) => {
+      this.#status = undefined;
+      throw error;
+    });
   }
 
   /** Compares counters with rows for every tenant. Reports problems, and repairs nothing. */

@@ -2,6 +2,7 @@ import { ConfigError, loadSchedulerConfig } from '@relay/config';
 import {
   createPool,
   createRecoveryQueue,
+  createRetention,
   createScheduleQueue,
   isDatabaseReady,
   observePool,
@@ -12,6 +13,7 @@ import {
   Metrics,
   runService,
   startHealthServer,
+  Tracing,
 } from '@relay/telemetry';
 import { Scheduler } from './scheduler.ts';
 
@@ -25,6 +27,7 @@ try {
       const pool = createPool(config.database, 'relay-scheduler', logger);
       const metrics = new Metrics();
       metrics.observeProcess();
+      const tracing = new Tracing({ service: 'scheduler', ...config.traces, logger, metrics });
       observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       const health = await startHealthServer({ ...config.http, probe: readiness.probe, metrics });
@@ -33,8 +36,10 @@ try {
         ...config,
         logger,
         metrics,
+        tracing,
         queue: createRecoveryQueue(pool),
         schedules: createScheduleQueue(pool),
+        store: createRetention(pool),
       });
       scheduler.start();
       return {
@@ -43,6 +48,7 @@ try {
           await scheduler.stop();
           await health.close();
           await pool.end();
+          await tracing.stop();
         },
       };
     },

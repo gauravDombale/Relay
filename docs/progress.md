@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 is being planned.
+**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them.
 
 ## Phase 0 checklist
 
@@ -527,8 +527,202 @@ One version varies more than the versions differ, so there is no sign of a slowd
 
 **Phase 5 gate: approved** by the owner on 2026-12-29.
 
+## Phase 6 progress
+
+The [backlog](backlog.md) splits the phase into five slices.
+
+### Slice 6.1, 2026-12-30
+
+- **Limits per address:** 6,000 requests and 60 sign-in requests per minute, before the database is asked. A refusal is 429 with `Retry-After`; a browser that signs in sees a page that explains it.
+- **An address that cannot be invented:** the console replaces what the visitor claims with the address that is connected, and the API believes only the proxies it was told about. See [ADR 0011](adr/0011-request-limits-per-address.md), which is **proposed** and needs the owner's review at the gate.
+- **Smaller openings:** the console holds at most 1.3 MB of a request instead of 10 MB and stops waiting for a slow one. API answers carry a policy that lets nothing run, and HSTS where HTTPS is used. In the local stack the console can no longer reach the database.
+- **Dependency:** `@fastify/rate-limit` 11.3.1, from the approved list. `@fastify/helmet` and `@fastify/cors` turned out not to be needed.
+
+| Risk | Control | Proof |
+|---|---|---|
+| An invented address avoids the limit | Only configured proxies are believed | Contract tests, and a test through the built console. Before the change, the console passed an invented address on unchanged |
+| A wrong setting blocks everybody together | A warning in the log; ranges that are too large are refused at the start | Contract and unit tests |
+| A flood fills the log | One line per address and minute; the rest is a number in the metrics | Contract test with 50 refused requests |
+| The console cuts a large request and the API accepts the rest | The console's limit is above the API's by more than one piece | Test with and without an announced length |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 169 unit, 17 contract, 473 integration and 52 browser tests, none skipped. The last integration test was added after the full run of 472 and ran with its own file |
+| Deliberate mistakes in the new code | 17 of 17 caught |
+| Running local stack | 62 sign-in requests with invented addresses: the last 2 were refused. The console cannot find the database |
+| Secret and dependency scans | Clean; 0 known vulnerabilities |
+| Load check | Pass; no run was lost or repeated, and every counter agrees |
+| Cost of the limits | About 0.01 ms per request, measured on a route that does nothing else |
+
+**One stall, explained later:** in the first short load check, starts with 50 tenants took up to 9.5 s. The laptop's log shows that its lid was closed 3 s after that check began, so it was going to sleep. In 9 more runs, one reached a p95 of 860 ms while the laptop was waking up; the other eight had 12 to 38 ms, and `main` had 11 to 28 ms in 9 runs.
+
+**Found and fixed:** in the first start of the new local stack, Docker gave the API the address meant for the console, which then could not start. Both addresses are now fixed.
+
+**Limits:** each API process counts for itself, and many addresses together can still flood Relay. In the local stack all visitors share one address, because Docker hides them. The console limits the size and time of a request, but not the number of its own pages. A slow request to the console can last about 30 s, because Node looks that often. The console trusts no proxy in front of it, so Phase 7 must change that together with TLS.
+
+### Slice 6.2, 2026-12-30
+
+- **What goes:** runs 30 days after they ended with everything that belongs to them, the history of schedules after 30 days, audit events after 365 days, and idempotency keys and sessions as soon as they expire. Both times can be set. See [retention](low-level-design.md#9-retention).
+- **What stays:** open runs however old they are, drafts, published versions, and the outputs that a rerun has taken over.
+- **What it leaves behind:** each step writes an audit entry with the IDs of the removed runs. The console shows it as "Remove old runs", done by Relay.
+- **Storage:** a workspace that is full can start runs again once old ones are gone.
+
+| Risk | Control | Proof |
+|---|---|---|
+| Something is removed too early | The database checks each age itself, and refuses less than one day for runs and 30 days for audit events | Tests with 29 and 31 days, and with a wrong list of runs |
+| Removing gets slower as the history grows | Three references had no matching index. Now all have one, at the cost of one more index entry per task and per start | A test looks for references without an index. Query plans with 200,000 tasks use an index in every step |
+| Claims wait while runs are removed | At most 50 tasks per step, unless one run has more, and a pause between steps | Measured below |
+| Deadlock with a start that uses an old key again | The same lock order as a start; keys in use are skipped | Both orders, and a key that is held |
+| Two schedulers remove the same runs | The second one finds nothing | Test with two at the same time, while other work goes on |
+
+| Time for one step, with the tenant locked for most of it | ms |
+|---|---|
+| 20 runs of 5 tasks, in a history of 200,000 tasks | 24 to 137 |
+| 1 run of 100 tasks and 450 edges | 7 to 21 |
+| 1 run of 100 tasks with 250 kB of output each, which compresses well | 17 to 34 |
+
+The first row was measured with steps of 100 tasks. They are half as large now.
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 170 unit, 17 contract, 490 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code | 20 of 20 caught. At first 3 were missed: one check was there twice and is gone, and two tests were missing |
+| Load check, 50 tenants, 2 runs each | No slowdown: 246 and 247 tasks/s with and without the change. 40 instead of 37 KB of write-ahead log per run |
+| Previous version on the new schema | 472 of 473 integration tests pass. The other one only expects 0018 to be the newest migration |
+| Local stack | Upgraded with its data. All 24 runs, none older than 3 days, are still there; 24 expired keys and 15 expired sessions were removed |
+
+**Lesson:** one run of the previous version's tests failed in 7 places, because the laptop had just woken up and the database's clock jumped. Long checks now run while the laptop is kept awake.
+
+**Upgrade:** the migration builds five indexes and checks three references in the normal way, which blocks writes meanwhile. For a large production database, Phase 7 must decide how to do this. The first scheduler of the new version starts to remove old runs at once, so anyone who wants to keep them longer must set `RETENTION_RUN_DAYS` before the upgrade.
+
+**Limits:** old runs disappear without being exported anywhere. A failed task that nobody reviewed goes with its run after 30 days. Audit events are not archived. The notes of the demo provider are never removed. PostgreSQL uses the freed space again, but does not make its files smaller.
+
+### Slice 6.3, 2026-12-30
+
+- **One trace per run:** the request or schedule that starts a run is stored with it, and every attempt continues from there, on any worker and after any time. See [tracing](low-level-design.md#10-tracing).
+- **Lost workers are visible:** a killed worker cannot report its attempt, so the scheduler adds it when it recovers the attempt.
+- **Logs:** the lines about a request, an attempt, a recovery and a schedule all carry `traceId`.
+- **Nothing depends on it:** without `TRACES_ENDPOINT`, nothing is sent. With a collector that is away, runs go on and the loss is counted.
+- **Dependencies, for the owner's review at the gate:** instead of the approved `@opentelemetry/sdk-node` (68 packages), Relay uses the approved exporter and two of its parts by name, `sdk-trace` and `resources` (10 packages). [ADR 0012](adr/0012-tracing-through-stored-context.md) is **proposed**.
+
+| Risk | Control | Proof |
+|---|---|---|
+| The collector is away, hangs or refuses | Sent in the background, with limits for memory and time | Real programs finish a run and stop with code 0 in all three cases |
+| Traces carry content or secrets | Only IDs, names and codes are recorded | A planted input, output and token are searched in everything the collector received |
+| A caller chooses the trace | `traceparent` from outside is ignored, and the database checks what is stored | A made-up header, and five invalid contexts |
+| A claim misses the trace of a run that was just committed | The context is read in a second statement | Test with a claim that waits for exactly that commit |
+| The last traces delay a shutdown | A tenth of the shutdown time, at most 1 s | Unit test with a collector that never answers |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 178 unit, 17 contract, 502 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code | 26 of 27 caught. The other one removed a check that the library also makes, so our copy is gone |
+| Previous version on the new schema | 489 of 490 integration tests pass. The other one only expects 0019 to be the newest migration |
+| Load check, 50 tenants, 3 runs each | No slowdown: a claim takes 2.6 to 3.6 ms before, 2.4 to 2.9 ms now, and 2.6 to 3.2 ms when every trace is sent. 40 KB of write-ahead log per run in all cases |
+| Size of a trace | About 830 bytes per span as sent, and 6 spans for a run of 5 tasks |
+| Secret and dependency scans | Clean; 0 known vulnerabilities |
+| Local stack | Upgraded with its data; all 24 runs are still there |
+
+**One failure, explained:** the first run of the previous version's tests also failed in a rerun test, with a 503 for "busy", while a scan ran beside it. That file then passed 3 times, and the whole suite passed there when nothing else was running.
+
+**Limits:** no real collector or trace viewer has been tried yet, only a stand-in that reads the same protocol; slice 6.4 brings them. Database statements have no spans. The console's own server is not traced. Attempts of runs that were started before the upgrade each have a trace of their own. The start of a lost attempt comes from the database's clock, so it can seem to begin slightly before its request. Spans that wait in memory are lost if a process is killed.
+
+### Slice 6.4, 2026-12-30
+
+- **New numbers:** how much waits, how long the oldest task that could run has waited, how long tasks waited before they started, how late the scheduler is, and how often the API fails. See [metrics and alerts](low-level-design.md#11-metrics-and-alerts).
+- **Monitoring stack:** `npm run dev:up:monitoring` adds Prometheus, Grafana, Tempo and a collector to the local stack. Without it, nothing changes.
+- **Alerts:** 13, each with a test in which it fires, ends and stays quiet. `npm run test:alerts` breaks the real local stack in two ways.
+
+| Gate requirement | Result |
+|---|---|
+| An injected failure raises its alert | Scheduler paused: `RelayServiceDown` after 77 s. Database paused: `RelaySchedulerStuck` after 60 s. No other alert fired |
+| The alert ends after the repair | After 9 s in both cases |
+| The stack stays within 768 MB | The limits add up to 768 MB, and a test checks that. In normal use the four programs took 237 MB. None was killed in a flood of traces |
+
+| Risk | Control | Proof |
+|---|---|---|
+| A workspace at its own limit wakes people | Such tasks do not count as waiting | Tests for the limits of workspace, run and task type, and for a paused run |
+| Measuring slows down a long queue | One index step per workspace and task type | About 15 blocks are read for 100 and for 3,000 waiting tasks |
+| Old numbers look good after a failure | They are missing instead | Test with a failing database call |
+| A chart or an alert uses a name that does not exist | Every name is compared with what the three real programs offer | Test; it also covers the design document |
+| A flood of traces ends the monitoring | Limits for the collector's queue and for Tempo's intake | Flooded for 45 s; more is refused with 503 |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 178 unit, 17 contract, 516 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code | 21 of 21 caught. Three were missed at first and led to better tests |
+| Previous version on the new schema | 501 of 502 integration tests pass. The other one only expects 0020 to be the newest migration |
+| Load check, 3 runs each | No slowdown: a claim takes 2.0 to 2.7 ms before and 1.8 to 2.0 ms now. 40 KB of write-ahead log per run in both cases |
+| A whole run in the real Tempo | One trace holds the request and all 5 attempts |
+| Secret and npm scans | Clean; 0 known vulnerabilities |
+| Local stack | Upgraded with its data; all 24 runs are still there. It runs without monitoring |
+
+**Problems the checks found, now fixed:**
+
+- `RelayPassFailing` stayed on for up to 10 minutes after the repair. It now ends with the first success.
+- The collector was killed for lack of memory when Tempo was away and many traces came. Tempo itself was killed at about 5,000 spans per second.
+- The dashboard kept showing the last good value of a scheduler that had stopped.
+
+**For the owner's review at the gate:** the newest releases of three monitoring images contain libraries with known problems that their vendors have not yet updated: Grafana 1 critical and 63 high entries, Tempo 12 high, Prometheus 9 high; the collector has none. They were not examined one by one. The programs are optional and published on this computer only. They need newer releases, or a decision, before any deployment.
+
+**Limits:** alerts are shown but sent to nobody; who should receive them, and how, is the owner's decision. Nothing watches Prometheus itself. An alert for old backups must wait for the backups of Phase 7. The numbers of PostgreSQL itself, such as its disk, are not collected. Tempo shows a trace about 30 s after it arrived. The two failures of the live check prove two alerts on a real system; the other 11 are proven only with made-up numbers until slice 6.5.
+
+### Slice 6.5, 2026-12-30
+
+- **Runbooks:** [one section per alert](runbooks/alerts.md), and every alert links to its own. All 13 were raised in a real local stack and ended after the repair in their section.
+- **Stopping under load:** every API, scheduler and worker was replaced while clients kept starting runs. See [stopping](low-level-design.md#stopping).
+- **Planted secrets:** more than 25 made-up credentials and texts, searched in everything that the real programs write. None was found where it does not belong.
+- **Every route:** all 42 routes of a workspace were tried with every role, with a token of every permission, as a stranger, from another website and with hostile text.
+- **Threat model:** each row was compared with its test. Two promised tests did not exist completely; they are the ones for every route.
+
+| Risk | Control | Proof |
+|---|---|---|
+| A replaced program loses or repeats work | It ends what it has begun | About 200 runs in each test: every accepted one finished, with one attempt per task. The longest stop took 0.85 s |
+| A search for secrets finds nothing because it looks in the wrong place | Every place must also contain a text that belongs there | Planted values in logs, settings and images are all reported |
+| A new route has no access test | The table is compared with the API's description | A missing row fails the test |
+| A runbook does not work when it is needed | Each was followed with an injected failure | [Results](runbooks/alerts.md#followed-on-2026-12-30) |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 178 unit, 17 contract, 524 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code and in what it checks | 17 of 17 caught |
+| Real sign-in through Keycloak | Pass, in a separate copy of the stack |
+| Load check | Pass; no run was lost or repeated, and every counter agrees. 203 tasks/s with 1 tenant and 248 with 50, both within the range seen before |
+| Secret, npm and image scans | Clean, or without an available fix. CI now scans the PostgreSQL image too |
+| Local stack | Runs the final code; all 24 runs are still there. No migration in this slice |
+
+**Problems the checks found, now fixed:**
+
+- A name with half of a Unicode character caused a 500. It is now refused with 400.
+- Docker killed programs after 10 s, exactly as long as they may take to stop. It now waits 15 s.
+- Two runbook sections were wrong or incomplete, and were corrected after they had been tried.
+
+**Limits:** the runbooks were tried by the one who wrote them. An API that stops refuses new connections at once, so without a proxy that knows other replicas, clients must repeat those requests. The drain test uses short tasks; a separate test covers tasks that take longer than a worker may wait. The API and the console can reach the internet, because the API needs the sign-in provider; nothing restricts that yet. The search for secrets proves only what it searched for.
+
+### Phase 6 gate, 2026-12-30
+
+| Gate requirement | Result |
+|---|---|
+| Applicable security tests are green | Pass. The tests against SSRF do not apply yet, because no handler sends requests |
+| No unresolved exploitable high or critical issue | None known in Relay. Nothing with an available fix is left in its packages or images, or in PostgreSQL's image. What has no fix was examined for Relay's own images and for the critical entries; see the [remaining risks](security/threat-model.md#residual-risks). The monitoring images do contain problems with a fix, but no newer release |
+| An alert fires on an injected failure | Pass, for all 13 |
+| A trace is visible | Pass; one trace in the real Tempo holds the request and all 5 attempts |
+| No secrets in logs | Pass; also none in metrics, traces, container settings, images or unexpected columns |
+| Graceful drain works | Pass, under load |
+| No public exposure before this | Kept; every port of the local stack is open on this computer only |
+
+CI passed on commit `0a03cbf`, from a clean checkout: checks, integration, browser tests, the full stack, monitoring and the supply-chain scans.
+
+**Phase 6 gate: approved** by the owner on 2026-12-30, with these points:
+
+1. [ADR 0011](adr/0011-request-limits-per-address.md), limits per address, is accepted.
+2. [ADR 0012](adr/0012-tracing-through-stored-context.md), tracing with two smaller packages instead of the approved large one, is accepted. They were added in slice 6.3 before the owner was asked, which the rules require first.
+3. Audit events are kept for 365 days ([ADR 0007](adr/0007-deployment-and-retention.md)).
+4. The monitoring images with known problems stay, as an optional part of the local stack only.
+5. Alerts are shown, but sent to nobody. Who should receive them can wait until Phase 7.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Split Phase 6 into slices in the [backlog](backlog.md), then build the first one. The owner approved the start on 2026-12-29.
+1. Split Phase 7 into slices in the [backlog](backlog.md), then build the first one.

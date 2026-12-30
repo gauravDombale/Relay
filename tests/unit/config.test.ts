@@ -112,6 +112,21 @@ test('the scheduler looks often enough to recover a lost worker within 10 second
   });
 });
 
+test('history is kept for 30 days and the audit log for a year, unless told otherwise', () => {
+  assert.deepEqual(loadSchedulerConfig(valid).retention, { runDays: 30, auditDays: 365 });
+  const set = { RETENTION_RUN_DAYS: '7', RETENTION_AUDIT_DAYS: '90' };
+  const { retention } = loadSchedulerConfig({ ...valid, ...set });
+  assert.deepEqual(retention, { runDays: 7, auditDays: 90 });
+  // A typing mistake must not remove everything.
+  for (const wrong of [
+    { RETENTION_RUN_DAYS: '0' },
+    { RETENTION_RUN_DAYS: '-1' },
+    { RETENTION_AUDIT_DAYS: '29' },
+  ]) {
+    assert.equal(problems({ ...valid, ...wrong }, loadSchedulerConfig).length, 1);
+  }
+});
+
 test('metrics of the API never share the port that is open to users', () => {
   const api = { ...valid, PUBLIC_ORIGIN: 'http://localhost:3000', HTTP_PORT: '3000' };
   assert.equal(loadApiConfig(api).metricsPort, undefined);
@@ -160,4 +175,63 @@ test('the API refuses unsafe sign-in settings in production', () => {
   for (const origin of ['relay.test', 'http://relay.test/', 'http://a:b@relay.test', 'ftp://x']) {
     assert.ok(problems({ ...api, PUBLIC_ORIGIN: origin }, loadApiConfig).length > 0, origin);
   }
+});
+
+test('the API trusts no proxy and limits each address unless told otherwise', () => {
+  const api = { ...valid, PUBLIC_ORIGIN: 'http://localhost:3000' };
+  assert.deepEqual(loadApiConfig(api).ingress, {
+    requestsPerMinute: 6_000,
+    signInsPerMinute: 60,
+    trustedProxies: [],
+  });
+  const set = { REQUESTS_PER_MINUTE: '50', SIGN_INS_PER_MINUTE: '5' };
+  const TRUSTED_PROXIES = '10.0.0.2, 172.31.250.0/29,fd00::/64';
+  assert.deepEqual(loadApiConfig({ ...api, ...set, TRUSTED_PROXIES }).ingress, {
+    requestsPerMinute: 50,
+    signInsPerMinute: 5,
+    trustedProxies: ['10.0.0.2', '172.31.250.0/29', 'fd00::/64'],
+  });
+  // A limit cannot be switched off, and nobody can trust the whole internet by accident.
+  for (const name of ['REQUESTS_PER_MINUTE', 'SIGN_INS_PER_MINUTE']) {
+    assert.equal(problems({ ...api, [name]: '0' }, loadApiConfig).length, 1);
+  }
+  const wrong = ['true', '*', 'web', '10.0.0.0/33', '10.0.0.0/', '10.0.0.0/8/8', '10.1', '::/129'];
+  for (const value of [...wrong, '0.0.0.0/0', '::/0', '10.0.0.0/7', 'fd00::/15', '10.0.0.2,,']) {
+    assert.deepEqual(
+      problems({ ...api, TRUSTED_PROXIES: value }, loadApiConfig),
+      ['TRUSTED_PROXIES must list IP addresses or ranges such as 10.0.0.0/8, separated by commas'],
+      value,
+    );
+  }
+});
+
+test('traces go nowhere until a collector is named, by an address that can be right', () => {
+  assert.deepEqual(loadWorkerConfig(valid).traces, {
+    endpoint: undefined,
+    samplePercent: 100,
+    limits: { stopMs: 1_000 },
+  });
+  const endpoint = 'http://collector:4318/v1/traces';
+  assert.partialDeepStrictEqual(
+    loadWorkerConfig({
+      ...valid,
+      TRACES_ENDPOINT: endpoint,
+      TRACE_SAMPLE_PERCENT: '5',
+      SHUTDOWN_TIMEOUT_MS: '2000',
+    }).traces,
+    { endpoint, samplePercent: 5, limits: { stopMs: 200 } },
+  );
+  const wrong = { 'http://collector:4318': /include the path/, 'ftp://x/v1': /http or https/ };
+  for (const [value, message] of Object.entries(wrong)) {
+    assert.match(problems({ ...valid, TRACES_ENDPOINT: value }).join(), message);
+  }
+  assert.match(
+    problems({ ...valid, TRACES_ENDPOINT: 'http://user:secret@collector/v1/traces' }).join(),
+    /without credentials/,
+  );
+  assert.match(problems({ ...valid, TRACE_SAMPLE_PERCENT: '101' }).join(), /0 to 100/);
+  assert.match(
+    problems({ ...valid, NODE_ENV: 'production', TRACES_ENDPOINT: endpoint }).join(),
+    /TRACES_ENDPOINT must use https in production/,
+  );
 });

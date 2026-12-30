@@ -401,6 +401,7 @@ describe('retries', () => {
       logger,
       sweepMs: 20,
       reconcileMs: 1_000,
+      ...engine.retention(),
     });
     const run = await startRun([
       { id: 'bad-1', retryDelayMs: 10 },

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { EnvReader, type Env } from './env-reader.ts';
 import type { Secret } from './secret.ts';
 
@@ -26,7 +27,15 @@ export interface BaseConfig {
   readonly database: DatabaseConfig;
 }
 
+export interface TracesConfig {
+  /** The collector's full address for traces. Without it, no trace leaves the process. */
+  readonly endpoint: string | undefined;
+  readonly samplePercent: number;
+  readonly limits: { readonly stopMs: number };
+}
+
 export interface ServiceConfig extends BaseConfig {
+  readonly traces: TracesConfig;
   readonly http: { readonly host: string; readonly port: number };
   readonly shutdownTimeoutMs: number;
 }
@@ -94,18 +103,40 @@ export function loadMigrateConfig(source: Env): BaseConfig {
   return config;
 }
 
-function readService(env: EnvReader, service: Exclude<ServiceName, 'migrate'>): ServiceConfig {
+function readTraces(
+  env: EnvReader,
+  environment: Environment,
+  shutdownTimeoutMs: number,
+): TracesConfig {
+  const endpoint = env.has('TRACES_ENDPOINT')
+    ? readUrl(env, 'TRACES_ENDPOINT', environment)
+    : undefined;
+  if (endpoint !== undefined && URL.parse(endpoint)?.pathname === '/') {
+    env.problem('TRACES_ENDPOINT must include the path, which is usually /v1/traces');
+  }
   return {
-    ...readBase(env, service),
+    endpoint,
+    samplePercent: env.integer('TRACE_SAMPLE_PERCENT', { fallback: 100, min: 0, max: 100 }),
+    // A worker uses most of its shutdown for running tasks, and must keep to the rest.
+    limits: { stopMs: Math.min(1_000, Math.floor(shutdownTimeoutMs / 10)) },
+  };
+}
+
+function readService(env: EnvReader, service: Exclude<ServiceName, 'migrate'>): ServiceConfig {
+  const base = readBase(env, service);
+  const shutdownTimeoutMs = env.integer('SHUTDOWN_TIMEOUT_MS', {
+    fallback: 10_000,
+    min: 100,
+    max: 300_000,
+  });
+  return {
+    ...base,
     http: {
       host: env.string('HTTP_HOST', '127.0.0.1'),
       port: env.integer('HTTP_PORT', { fallback: 3000, min: 0, max: 65_535 }),
     },
-    shutdownTimeoutMs: env.integer('SHUTDOWN_TIMEOUT_MS', {
-      fallback: 10_000,
-      min: 100,
-      max: 300_000,
-    }),
+    shutdownTimeoutMs,
+    traces: readTraces(env, base.environment, shutdownTimeoutMs),
   };
 }
 
@@ -145,6 +176,9 @@ export function loadWorkerConfig(source: Env): WorkerConfig {
 export interface SchedulerConfig extends ServiceConfig {
   readonly sweepMs: number;
   readonly reconcileMs: number;
+  /** Pause between two looks for old data. */
+  readonly retentionMs: number;
+  readonly retention: { readonly runDays: number; readonly auditDays: number };
 }
 
 export function loadSchedulerConfig(source: Env): SchedulerConfig {
@@ -157,6 +191,15 @@ export function loadSchedulerConfig(source: Env): SchedulerConfig {
       min: 100,
       max: 3_600_000,
     }),
+    retentionMs: env.integer('SCHEDULER_RETENTION_MS', {
+      fallback: 60_000,
+      min: 100,
+      max: 86_400_000,
+    }),
+    retention: {
+      runDays: env.integer('RETENTION_RUN_DAYS', { fallback: 30, min: 1, max: 3_650 }),
+      auditDays: env.integer('RETENTION_AUDIT_DAYS', { fallback: 365, min: 30, max: 3_650 }),
+    },
   };
   env.finish();
   return config;
@@ -168,7 +211,16 @@ export interface OidcConfig {
   readonly clientSecret: Secret;
 }
 
+/** Limits for everyone who can reach the API, before it knows who they are. */
+export interface IngressConfig {
+  readonly requestsPerMinute: number;
+  readonly signInsPerMinute: number;
+  /** The only senders whose `x-forwarded-for` is believed. */
+  readonly trustedProxies: readonly string[];
+}
+
 export interface ApiConfig extends ServiceConfig {
+  readonly ingress: IngressConfig;
   /** The one origin that browsers use, for example `https://relay.example.com`. */
   readonly publicOrigin: string;
   readonly oidc: OidcConfig | undefined;
@@ -188,6 +240,36 @@ function readUrl(env: EnvReader, name: string, environment: Environment): string
     env.problem(`${name} must use https in production`);
   }
   return value;
+}
+
+/** An address, or a range that is small enough to be somebody's own network. */
+function isAddressOrRange(value: string): boolean {
+  const [address = '', prefix, ...rest] = value.split('/');
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  const [min, max] = version === 4 ? [8, 32] : [16, 128];
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) >= min && Number(prefix) <= max;
+}
+
+function readIngress(env: EnvReader): IngressConfig {
+  const trustedProxies = env.has('TRUSTED_PROXIES')
+    ? env
+        .string('TRUSTED_PROXIES')
+        .split(',')
+        .map((entry) => entry.trim())
+    : [];
+  if (!trustedProxies.every(isAddressOrRange)) {
+    env.problem(
+      'TRUSTED_PROXIES must list IP addresses or ranges such as 10.0.0.0/8, separated by commas',
+    );
+  }
+  const limit = { min: 1, max: 1_000_000 };
+  return {
+    requestsPerMinute: env.integer('REQUESTS_PER_MINUTE', { fallback: 6_000, ...limit }),
+    signInsPerMinute: env.integer('SIGN_INS_PER_MINUTE', { fallback: 60, ...limit }),
+    trustedProxies,
+  };
 }
 
 export function loadApiConfig(source: Env): ApiConfig {
@@ -215,6 +297,7 @@ export function loadApiConfig(source: Env): ApiConfig {
   if (metricsPort === base.http.port) {
     env.problem('METRICS_PORT must differ from HTTP_PORT, which is open to users');
   }
+  const ingress = readIngress(env);
   env.finish();
-  return { ...base, publicOrigin, oidc, devLogin, metricsPort };
+  return { ...base, publicOrigin, oidc, devLogin, metricsPort, ingress };
 }

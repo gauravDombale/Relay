@@ -18,7 +18,8 @@ export function createWorkQueue(pool: Pool): WorkQueue {
             `SELECT tenant_id AS "tenantId", run_id AS "runId", task_id AS "taskId",
                node_id AS "nodeId", handler_type AS "handlerType",
                handler_version AS "handlerVersion", effect_class AS "effectClass", attempt, fence,
-               lease_ms AS "leaseMs", deadline_ms AS "deadlineMs"
+               lease_ms AS "leaseMs", deadline_ms AS "deadlineMs", trace_context AS trace,
+               waited_ms AS "waitedMs"
              FROM relay.claim_tasks($1, $2, $3, $4, $5)`,
             [
               workerId,

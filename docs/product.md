@@ -60,7 +60,7 @@ R1 is for local use only. Nothing is exposed publicly before the Phase 6 gate.
 | Running tasks per run and per task type | None; optional | Claim |
 | Stored data per tenant | 5 GiB | Start and saving a definition |
 | Ready tasks in the whole system | 100,000 | Start, approximately |
-| Completed run history | 30 days | Retention job |
+| Completed run history | 30 days | Retention job in the scheduler, tested in slice 6.2 |
 | Page size | 100 rows | API |
 
 A child combining many large parent outputs can exceed its own input limit. This cannot be detected at publish time. The attempt fails permanently with `INPUT_TOO_LARGE`; it is not retried.

@@ -90,13 +90,15 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run format` | Fix formatting |
 | `npm run dev:up`, `dev:down` | Start or stop the local stack; data is kept |
 | `npm run dev:up:keycloak` | Start the local stack with a real sign-in provider |
+| `npm run dev:up:monitoring` | Start the local stack with dashboards, alerts and traces |
+| `npm run test:alerts` | Break the local stack for some minutes and check its alerts; needs `dev:up:monitoring` |
 | `npm run test:sign-in` | Check a real sign-in; needs `dev:up:keycloak` |
 | `npm run db:migrate` | Apply migrations to the local stack |
 | `npm run demo:seed -- <name>` | Give a development user a workspace with example runs; needs `dev:up` |
 | `npm run test:e2e` | Builds the console and tests it in a real browser; needs Docker and `npx playwright install chromium` |
 | `npm run test:load` | Short load check on real processes; needs Docker |
 | `npm run openapi` | Rewrite `docs/api/openapi.json` and the console's types after changing routes |
-| `scripts/scan.sh` | Secret, dependency, SBOM and image scans |
+| `scripts/scan.sh` | Scans: secrets in Git, secrets in the running local stack, dependencies, SBOM and images |
 
 Commit only when `npm run check` and the relevant integration tests pass. Do not pipe their output in a way that hides the exit code.
 

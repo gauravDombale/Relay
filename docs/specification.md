@@ -1,6 +1,6 @@
 # Relay specification
 
-Full requirements for Relay, a distributed workflow orchestration engine. Moved from AGENTS.md on 2026-12-27 with the owner's agreed changes, which are marked **[added]** or **[changed]**. Agent working rules stay in [AGENTS.md](../AGENTS.md). Nothing here is implemented or tested yet. Support review: 2026-12-27.
+Full requirements for Relay, a distributed workflow orchestration engine. Moved from AGENTS.md on 2026-12-27 with the owner's agreed changes, which are marked **[added]** or **[changed]**. Agent working rules stay in [AGENTS.md](../AGENTS.md). What is built and tested is in [progress.md](progress.md). Support review: 2026-12-27.
 
 ## 1. Mission
 

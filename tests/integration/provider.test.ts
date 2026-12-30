@@ -121,6 +121,7 @@ describe('a provider whose answer is lost', () => {
       logger: quiet,
       sweepMs: 20,
       reconcileMs: 1_000,
+      ...engine.retention(),
     });
     const [run] = await engine.runs(tenant, [
       { id: 'a', handlerVersion: 2, retryDelayMs: 10, ...node },

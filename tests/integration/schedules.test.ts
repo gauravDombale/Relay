@@ -53,6 +53,7 @@ const newScheduler = (metrics = new Metrics(), schedules = queue()): Scheduler =
     logger,
     sweepMs: 50,
     reconcileMs: 50,
+    ...engine.retention(),
     metrics,
   });
 

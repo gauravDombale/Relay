@@ -17,6 +17,7 @@ async function setup(readiness: Readiness = { ready: true, checks: { database: '
     logger,
     probe: () => Promise.resolve(readiness),
     requestTimeoutMs: 500,
+    ingress: { requestsPerMinute: 1_000, signInsPerMinute: 1_000, trustedProxies: [] },
   });
   return { app, lines };
 }

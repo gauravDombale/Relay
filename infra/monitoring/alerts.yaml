@@ -1,0 +1,144 @@
+# Each alert is something that a person should look at. `critical` means that work is standing still
+# or may be wrong. Tested by alerts.test.yaml, and by breaking a real stack: `npm run test:alerts`.
+#
+# Nothing sends them anywhere yet. They are shown by Prometheus and on the Grafana dashboard.
+groups:
+  - name: relay
+    rules:
+      # One rule for each program: a program that has disappeared has no numbers to compare.
+      - alert: RelayServiceDown
+        expr: absent(up{job="relay-api"} == 1)
+        for: 1m
+        labels: { severity: critical, job: relay-api }
+        annotations:
+          summary: No API answers
+          description: Nobody can start or see runs. Accepted runs go on.
+          runbook: docs/runbooks/alerts.md#relayservicedown
+      - alert: RelayServiceDown
+        expr: absent(up{job="relay-scheduler"} == 1)
+        for: 1m
+        labels: { severity: critical, job: relay-scheduler }
+        annotations:
+          summary: No scheduler answers
+          description: Retries, schedules and the recovery of lost attempts wait. Nothing is lost.
+          runbook: docs/runbooks/alerts.md#relayservicedown
+      - alert: RelayServiceDown
+        expr: absent(up{job="relay-worker"} == 1)
+        for: 1m
+        labels: { severity: critical, job: relay-worker }
+        annotations:
+          summary: No worker answers
+          description: Accepted runs wait. Nothing is lost.
+          runbook: docs/runbooks/alerts.md#relayservicedown
+
+      # It answers, but does not get its work done. The newest one counts, because one is enough.
+      - alert: RelaySchedulerStuck
+        expr: time() - max(relay_scheduler_last_sweep_timestamp_seconds) > 30
+        for: 30s
+        labels: { severity: critical }
+        annotations:
+          summary: No scheduler has finished a sweep for {{ $value | humanizeDuration }}
+          description: Lost attempts, retries and schedules wait. The usual cause is that it cannot reach the database.
+          runbook: docs/runbooks/alerts.md#relayschedulerstuck
+      - alert: RelaySchedulerLate
+        expr: max by (work) (relay_scheduler_late_seconds) > 30
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: Overdue {{ $labels.work }} have waited for {{ $value | humanizeDuration }}
+          description: The scheduler works, but some of its work is not done. Its log says which.
+          runbook: docs/runbooks/alerts.md#relayschedulerlate
+      - alert: RelayPassFailing
+        # The sweep has an alert of its own. One success is enough to end this one: failures that
+        # are over must not keep it going.
+        expr: >
+          sum by (pass) (increase(relay_scheduler_pass_seconds_count{result="failed", pass!="sweep"}[10m])) > 3
+          unless
+          sum by (pass) (increase(relay_scheduler_pass_seconds_count{result="succeeded"}[5m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: The scheduler's {{ $labels.pass }} keeps failing
+          description: It has not succeeded for 5 minutes, and is repeated. The scheduler's log has the reason.
+          runbook: docs/runbooks/alerts.md#relaypassfailing
+
+      - alert: RelayQueueOld
+        expr: max(relay_queue_oldest_seconds) > 30
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: A task that could run has waited for {{ $value | humanizeDuration }}
+          description: Too few workers, or none that knows this type of task. Tasks that wait for a limit of their workspace do not count.
+          runbook: docs/runbooks/alerts.md#relayqueueold
+      - alert: RelayDispatchSlow
+        # The waiting time includes limits, so a task that could run must be waiting too.
+        expr: >
+          histogram_quantile(0.95, sum by (le) (rate(relay_worker_dispatch_seconds_bucket[5m]))) > 2
+          and on () max(relay_queue_oldest_seconds) > 2
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Tasks wait {{ $value | humanizeDuration }} before they start (p95)
+          description: The target is 2 s. The workers have less room than the work needs.
+          runbook: docs/runbooks/alerts.md#relaydispatchslow
+
+      - alert: RelayApiFailing
+        expr: >
+          sum(rate(relay_api_failures_total[5m]))
+            / sum(rate(relay_api_request_seconds_count{route!~"/health/.*"}[5m])) > 0.05
+          and sum(increase(relay_api_failures_total[5m])) > 5
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: The API fails {{ $value | humanizePercentage }} of its requests
+          description: Answers with a status of 500 or more. 503 means that the database is away or that too much work is waiting.
+          runbook: docs/runbooks/alerts.md#relayapifailing
+      - alert: RelayAttemptsFailing
+        expr: >
+          sum(rate(relay_worker_attempts_total{result=~"RETRY_WAIT|FAILED|ERROR"}[5m]))
+            / sum(rate(relay_worker_attempts_total[5m])) > 0.25
+          and sum(increase(relay_worker_attempts_total{result=~"RETRY_WAIT|FAILED|ERROR"}[5m])) > 10
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of all attempts fail'
+          description: Often one provider that is down. The page of failed tasks shows which.
+          runbook: docs/runbooks/alerts.md#relayattemptsfailing
+      - alert: RelayLeasesLost
+        expr: sum(increase(relay_scheduler_recovered_attempts_total{code!="TIMEOUT"}[10m])) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: Workers lost {{ $value | humanize }} attempts in 10 minutes
+          description: Workers were killed, froze or could not reach the database. The work is repeated, except where that is not safe.
+          runbook: docs/runbooks/alerts.md#relayleaseslost
+
+      - alert: RelayInconsistent
+        expr: sum by (problem) (increase(relay_scheduler_inconsistencies_total[10m])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: 'Stored counters and rows disagree: {{ $labels.problem }}'
+          description: This is a bug in Relay. Nothing is repaired by itself. The scheduler's log names the workspace and the run.
+          runbook: docs/runbooks/alerts.md#relayinconsistent
+      - alert: RelayScheduledRunsLost
+        expr: sum(increase(relay_scheduler_firings_total{result="BACKLOG_FULL"}[10m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Scheduled runs were skipped, because too many were waiting
+          description: A limit of the workspace has refused its scheduled runs for a while.
+          runbook: docs/runbooks/alerts.md#relayscheduledrunslost
+      - alert: RelayPoolBusy
+        expr: >
+          max by (job, instance) ((relay_database_connections - relay_database_connections_idle)
+            / relay_database_connections_max) > 0.8
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.job }} uses {{ $value | humanizePercentage }} of its database connections'
+          description: Requests soon have to wait for a connection, or already do.
+          runbook: docs/runbooks/alerts.md#relaypoolbusy
+      - alert: RelayTracesLost
+        expr: sum(increase(relay_trace_spans_total{result!="sent"}[10m])) > 0
+        labels: { severity: info }
+        annotations:
+          summary: '{{ $value | humanize }} spans did not reach the collector'
+          description: Runs are not affected. Their traces are incomplete.
+          runbook: docs/runbooks/alerts.md#relaytraceslost

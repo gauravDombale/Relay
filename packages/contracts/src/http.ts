@@ -8,7 +8,9 @@ export const Uuid = Type.String({
 });
 export const Timestamp = Type.String({ description: 'UTC time in ISO 8601 with microseconds' });
 const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
-const Name = Type.String({ minLength: 1, maxLength: 100, pattern: '^[^\\u0000-\\u001f]*$' });
+/** No control characters, and no halves of characters, which PostgreSQL cannot store as JSON. */
+const printable = '^[^\\u0000-\\u001f\\ud800-\\udfff]*$';
+const Name = Type.String({ minLength: 1, maxLength: 100, pattern: printable });
 
 /** RFC 9457 Problem Details. */
 export const ProblemDetails = Type.Object(
@@ -277,7 +279,7 @@ export const CancelRun = Type.Object(
       Type.String({
         minLength: 1,
         maxLength: 200,
-        pattern: '^[^\\u0000-\\u001f]*$',
+        pattern: printable,
         description: 'Shown to everyone who can see the run',
       }),
     ),

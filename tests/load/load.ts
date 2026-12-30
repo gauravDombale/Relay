@@ -58,7 +58,11 @@ async function launch(service: Service): Promise<string> {
   const started = startProcess(service, {
     ...environment(engine.api.database, service, port),
     LOG_LEVEL: 'warn',
-    ...(service === 'api' && { METRICS_PORT: String(metricsPort) }),
+    // The generator is one address that sends what many clients would.
+    ...(service === 'api' && {
+      METRICS_PORT: String(metricsPort),
+      REQUESTS_PER_MINUTE: '1000000',
+    }),
   });
   running.push(started);
   await waitFor(`the ${service} to become ready`, async () => {

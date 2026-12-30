@@ -8,12 +8,16 @@ export function DevLogin({ next }: { readonly next: string | undefined }) {
   const signIn = async (name: string) => {
     setProblem(undefined);
     try {
-      const { ok } = await fetch('/auth/dev-login', {
+      const { ok, status } = await fetch('/auth/dev-login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name }),
         signal: AbortSignal.timeout(10_000),
       });
+      if (status === 429) {
+        setProblem('Too many attempts to sign in. Please wait a minute and try again.');
+        return;
+      }
       if (!ok) throw new Error('The development login was refused');
       window.location.assign(next ?? '/');
     } catch {

@@ -1,4 +1,10 @@
-import type { ExpiredLease, Inconsistency, OverdueRun, RecoveryQueue } from '@relay/application';
+import type {
+  ExpiredLease,
+  Inconsistency,
+  OverdueRun,
+  QueueStatus,
+  RecoveryQueue,
+} from '@relay/application';
 import { translated } from './errors.ts';
 import type { Pool } from './pool.ts';
 import { retryConflicts } from './retry.ts';
@@ -12,7 +18,7 @@ export function createRecoveryQueue(pool: Pool): RecoveryQueue {
         pool.query<ExpiredLease>(
           `SELECT tenant_id AS "tenantId", run_id AS "runId", task_id AS "taskId",
              node_id AS "nodeId", attempt, fence, effect_class AS "effectClass", retry,
-             timed_out AS "timedOut"
+             timed_out AS "timedOut", trace_context AS trace, started_ms AS "startedAt"
            FROM relay.expired_leases($1)`,
           [limit],
         ),
@@ -93,6 +99,19 @@ export function createRecoveryQueue(pool: Pool): RecoveryQueue {
         ),
       );
       return result.rows;
+    },
+    status: async () => {
+      const result = await translated(
+        pool.query<QueueStatus>(
+          `SELECT ready, active, oldest_ms AS "oldestMs", jsonb_build_object('runs', late_runs_ms,
+             'leases', late_leases_ms, 'retries', late_retries_ms,
+             'schedules', late_schedules_ms) AS "lateMs"
+           FROM relay.queue_status()`,
+        ),
+      );
+      const row = result.rows[0];
+      if (row === undefined) throw new Error('queue_status returned nothing');
+      return row;
     },
   };
 }

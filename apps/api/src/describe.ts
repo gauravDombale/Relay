@@ -34,6 +34,7 @@ export async function describeApi(): Promise<object> {
   const app = await buildServer({
     logger: createLogger({ service: 'api', level: 'error' }),
     probe: unavailable,
+    ingress: { requestsPerMinute: 1, signInsPerMinute: 1, trustedProxies: [] },
     api: {
       identities,
       access: new AccessService(stores),

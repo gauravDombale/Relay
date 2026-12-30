@@ -63,9 +63,21 @@ The demo originally asked to *show the rejected stale result in the timeline*. T
 | 5.5 | Accessibility, mobile and error states |
 
 ## R3: operations and evidence
+
+### Phase 6: hardening
+| ID | Slice | Accepted when |
+|---|---|---|
+| 6.1 | Limits per address for requests and sign-in, a client address that cannot be faked, response headers, misuse tests | One address is refused with 429 while others are served; faked addresses change nothing; slow, oversized and malformed requests are refused |
+| 6.2 | Retention with an audit record: runs after 30 days, expired keys and sessions, old audit events | Only finished, old runs disappear, in bounded batches; storage is given back; claims go on meanwhile; a stream after a gap says `resync` |
+| 6.3 | Tracing from the request to the attempt through stored context; the same IDs in the logs | One trace shows a run that was started by the API and finished by a worker, also after a retry; Relay works when the collector does not |
+| 6.4 | The missing metrics, the optional monitoring stack, dashboards and alerts | An injected failure raises its alert, and the alert ends after the repair; the stack stays within 768 MB |
+| 6.5 | Runbooks, drain under load, search for planted secrets, review of the threat model | Each alert has a runbook that was followed once; the gate's list is complete |
+
+The specification also asks for an outgoing allowlist for an HTTP handler. Relay has no handler that sends requests, so there is nothing to restrict yet. Adding one requires that control and its tests first.
+
+### Later phases
 | Phase | Slices |
 |---|---|
-| 6 | Hardening and misuse tests; tracing, dashboards and tested alerts; retention; runbooks |
 | 7 | Images and delivery pipeline; rolling upgrade and rollback; backup and measured restore |
 | 8 | Benchmark hardware choice; 1, 2 and 4 worker comparison; full failure matrix; tuning report |
 | 9 | License, documentation, recorded demo, tagged release |

@@ -43,6 +43,7 @@ const newScheduler = (random = () => 0): Scheduler =>
     logger,
     sweepMs: 50,
     reconcileMs: 50,
+    ...engine.retention(),
     random,
   });
 async function startRun(nodes: readonly TestNode[]): Promise<string> {

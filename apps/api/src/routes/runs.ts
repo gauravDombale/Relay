@@ -8,12 +8,15 @@ const sendStarted = (
   reply: FastifyReply,
   tenantId: string,
   { replayed, ...run }: StartedRun,
-): FastifyReply =>
-  reply
+): FastifyReply => {
+  // Only here is it certain that the caller belongs to the tenant.
+  reply.request.span?.set({ 'relay.tenant_id': tenantId, 'relay.run_id': run.id });
+  return reply
     .code(202)
     .header('location', `/api/v1/tenants/${tenantId}/runs/${run.id}`)
     .header('idempotency-replayed', String(replayed))
     .send(run);
+};
 
 export function registerRunRoutes(root: FastifyInstance, runs: RunService): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();

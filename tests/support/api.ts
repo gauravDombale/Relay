@@ -23,7 +23,7 @@ import {
   migrate,
   type Pool,
 } from '@relay/persistence';
-import { createLogger } from '@relay/telemetry';
+import { createLogger, type Tracing } from '@relay/telemetry';
 import { startDatabase, type TestDatabase, type TestIdentityProvider } from '@relay/test-support';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -63,6 +63,7 @@ export function assertProblem(answer: Answer, status: number, code: string): voi
 export interface TestApiOptions {
   readonly streamLimits?: Partial<StreamLimits>;
   readonly streamTimes?: Partial<StreamTimes>;
+  readonly tracing?: Tracing;
 }
 
 /** The real API on a real database. Requests skip the network but nothing else. */
@@ -113,7 +114,10 @@ export class TestApi {
     );
     const app = await buildServer({
       logger,
+      ...(options.tracing && { tracing: options.tracing }),
       probe: () => Promise.resolve({ ready: true, checks: {} }),
+      // Every test person has the same address. The limits have tests of their own.
+      ingress: { requestsPerMinute: 1_000_000, signInsPerMinute: 1_000_000, trustedProxies: [] },
       api: {
         identities: createIdentityStore(pool),
         access: new AccessService(stores),

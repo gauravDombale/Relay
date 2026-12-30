@@ -148,6 +148,8 @@ CHECK constraints tie state to fields. For example, a `RUNNING` task must have a
 | `tenant_runtime (last_claimed_at) WHERE ready_tasks > 0` | Fair tenant choice |
 | `task_edges (tenant_id, run_id, parent_task_id)` and the same with `child_task_id` | Readiness, skip, input loading |
 | `workflow_runs (tenant_id, created_at DESC, id DESC)` | History pages |
+| `workflow_runs (finished_at)`, `audit_events (at)`, `schedule_firings (scheduled_at)`, `idempotency_keys (expires_at)`, `user_sessions (expires_at)` | Finding what is too old |
+| `task_runs (tenant_id, run_id, id)`, unique; `idempotency_keys (tenant_id, run_id)` | Checking references when a run is removed. Edges and attempts refer to a task together with its run, so both ends are always in one run |
 | `workflow_runs (tenant_id, status, created_at DESC, id DESC)` and the same with `workflow_id` | Run search |
 | `workflow_runs (deadline_at) WHERE finished_at IS NULL` | Run timeout |
 | `task_runs (tenant_id, finished_at DESC, id DESC) WHERE state='FAILED'` | Failed tasks of a tenant |
@@ -165,14 +167,14 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | Function | Called by | Locks |
 |---|---|---|
 | `start_run` and `rerun_run`, which both call `create_run` | api | idempotency key, tenant, new rows. A rerun also reads the earlier run without a lock, because an ended run never changes |
-| `claim_tasks` | worker | one tenant, runs by id, tasks by id |
+| `claim_tasks`, which calls `take_tasks` | worker | one tenant, runs by id, tasks by id |
 | `heartbeat_task` | worker | one task only |
 | `report_worker` | worker | its own row in `worker_instances`; a new worker also removes up to 100 rows older than a day |
 | `load_task_input` | worker | none; requires the current fence |
 | `complete_task` | worker | tenant, run, task, children by id |
 | `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
 | `settle_expired`, `promote_retries`, `expire_run`, which calls `cancel_run` | scheduler | one tenant: tenant, runs by id, tasks by id |
-| `overdue_runs`, `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
+| `overdue_runs`, `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies`, `queue_status` | scheduler | none; read only |
 | `fire_schedule`, `retry_firing` | scheduler | schedule, tenant, new rows |
 | `due_schedules`, `schedules_with_backlog` | scheduler | none; read only |
 
@@ -197,6 +199,10 @@ Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms
 | Open runs and ready tasks per tenant | 1,000 and 10,000 | Start and rerun, exact | 429 `QUOTA_EXCEEDED` |
 | Stored bytes per tenant | 5 GiB | Start, rerun, and saving or publishing a definition | 409 `STORAGE_LIMIT_REACHED` |
 | Ready tasks in the whole system | 100,000 | Start and rerun, approximate | 503 `TEMPORARILY_UNAVAILABLE` |
+| Requests per address and minute | 6,000 | Every request, per API process ([ADR 0011](adr/0011-request-limits-per-address.md)) | 429 `TOO_MANY_REQUESTS` |
+| Sign-in requests per address and minute | 60 | `/auth/login` and `/auth/callback`, per API process | The same; a browser is led to the sign-in page |
+| Size of a request | 1.2 MB | API; the console holds at most 1.3 MB | 413 `PAYLOAD_TOO_LARGE` |
+| Time to receive a request | 10 s | API within 1 s; console within 30 s, because Node looks that often | 408 or a closed connection |
 
 - **Per run:** running and admitted tasks together never exceed the limit. `admit_tasks` lets the oldest waiting task through whenever an attempt ends, a retry becomes ready or a run resumes. The others stay out of the ready index, so a claim never reads past them. The reconciler reports `TASKS_HELD_BACK` if a task waits for no reason.
 - A run gives its places in order. If no worker supports the task that is next, or its type is at its limit, it still keeps its place.
@@ -449,7 +455,20 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 | 401, 403 | `UNAUTHENTICATED`, `FORBIDDEN` |
 | 404 | `NOT_FOUND`, also used for another tenant's resources |
 | 409, 412, 428 | `IDEMPOTENCY_MISMATCH`, `NOT_PUBLISHED`, `INVALID_TRANSITION`, `ACKNOWLEDGEMENT_REQUIRED`, `STORAGE_LIMIT_REACHED`, `REVISION_MISMATCH`, `PRECONDITION_REQUIRED` |
-| 429, 503 | `QUOTA_EXCEEDED` and `TOO_MANY_STREAMS` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+| 408, 413, 415 | `REQUEST_TIMEOUT`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` |
+| 429, 503 | `TOO_MANY_REQUESTS`, `QUOTA_EXCEEDED` and `TOO_MANY_STREAMS` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
+
+Names and reasons may contain any character except control characters and halves of characters, which PostgreSQL cannot store as JSON. Both are refused with 400.
+
+### Stopping
+
+On `SIGTERM`, each program ends what it has begun, within `SHUTDOWN_TIMEOUT_MS`. Compose waits 5 s longer before it kills a program.
+
+| Program | What it does |
+|---|---|
+| API | Refuses new connections at once, answers the requests that it has, and ends live streams. A client repeats a refused request at another replica; with the same key, that is safe |
+| Worker | Takes no more tasks, and lets the running ones finish for 80% of the time. See [above](#heartbeat_task-and-load_task_input) |
+| Scheduler | Finishes the current round. Another scheduler, or the next one to start, goes on from what is stored |
 
 ### Live events
 
@@ -474,3 +493,83 @@ The run page reads the run once, then listens. News makes it read the run and it
 ## 8. Reconciliation
 
 Every 60 s, one tenant per statement, the scheduler compares counters with actual rows and looks for impossible states, such as a non-terminal run with no unfinished tasks or a blocked task with no pending parents. It **reports and alerts**. Repair is a separate, audited operator command.
+
+## 9. Retention
+
+Every 60 s each scheduler removes what is too old. The database checks each age again, so a wrong list of runs removes nothing that is open or too young.
+
+| Data | Kept | Setting |
+|---|---|---|
+| Finished runs with their tasks, edges, attempts and events | 30 days after they ended | `RETENTION_RUN_DAYS`, at least 1 |
+| What happened at the times of a schedule | 30 days; a time that still waits stays | The same |
+| Audit events | 365 days | `RETENTION_AUDIT_DAYS`, at least 30 |
+| Idempotency keys and sessions | Until they expire | None |
+
+- **Never removed:** open runs, drafts, published versions, members, tokens and schedules.
+- **Small steps:** `purge_runs` removes at most 100 runs of one tenant in one transaction, and the scheduler ends a step at 50 tasks. A run is never split. One pass looks at 1,000 runs, so a scheduler can remove up to 1.4 million runs a day.
+- **Lock order:** expired keys come first, as in a start, which locks its key and then the tenant. A key that another transaction uses is skipped and not waited for. A run whose key is in use stays until the next pass.
+- **Storage** is given back with `run_bytes` in the same transaction. The size is read before the tenant's lock is taken, because a finished run cannot change.
+- **Audit:** each step writes `run.purge` with the IDs of the runs, and `audit.purge` with the number and time range of the removed events. The actor is the system.
+- **Afterwards:** the run answers 404, a stream that asks for removed events gets `resync`, and a rerun that imported its outputs keeps them.
+
+## 10. Tracing
+
+One trace shows a run from what started it to its last attempt ([ADR 0012](adr/0012-tracing-through-stored-context.md)).
+
+| Span | Begins with | Parent | Facts beyond the IDs |
+|---|---|---|---|
+| `POST /api/v1/...`, the pattern of the route | The request | None; one from outside is ignored | Status, request ID. The run, if one was started |
+| `schedule` | Each try to start a scheduled run | None | What came of it |
+| `attempt <handler>` | The attempt | What started the run | Number, handler, worker, result, error code |
+| `attempt lost` | The attempt, by the database's clock | What started the run | Number, what follows, error code |
+
+- **Storage:** `start_run`, `rerun_run`, `fire_schedule` and `retry_firing` take the trace as their last argument. They set it for their own transaction, and the column's default picks it up, so `create_run` does not know about it. A CHECK accepts only a W3C `traceparent`. `claim_tasks` calls `take_tasks`, which is the claim itself, and then reads each run's context in a new statement. In the same statement, a run committed while the claim waited would seem to have none.
+- **Logs:** `traceId` is in every line about a request, an attempt, a recovery and a schedule.
+- **Not traced:** health checks, event streams, refused floods, unknown addresses and database statements.
+- **Sampling:** the first span decides for the whole trace, and the decision is stored with the run.
+- **Failure of the collector:** nothing waits for it. The number of spans in memory is limited, a warning appears at most once a minute, and `relay_trace_spans_total` counts what was sent, failed or dropped. At the end, a process gives the last spans a tenth of its shutdown time, and at most 1 s.
+
+| Setting | Default |
+|---|---|
+| `TRACES_ENDPOINT` | None, so nothing is sent. The full address, such as `https://collector.example/v1/traces`. Production requires HTTPS |
+| `TRACE_SAMPLE_PERCENT` | 100 |
+
+## 11. Metrics and alerts
+
+Each process offers its numbers at `/metrics`, for Prometheus. The API does so on a port of its own, `METRICS_PORT`, because users reach its main port. No label holds the ID of a tenant, run or worker.
+
+| Question | Metric |
+|---|---|
+| How is the API? | `relay_api_request_seconds`, `relay_api_failures_total` (status 500 or more, without health checks), `relay_api_limited_total` |
+| How much waits, and for how long? | `relay_queue_ready_tasks`, `relay_queue_active_tasks`, `relay_queue_oldest_seconds` |
+| How long did tasks wait? | `relay_worker_dispatch_seconds`, from the moment a task was ready until it was claimed. Includes waiting for limits |
+| How do attempts end? | `relay_worker_attempts_total` |
+| Does the scheduler do its work? | `relay_scheduler_last_sweep_timestamp_seconds`, `relay_scheduler_late_seconds` for runs, leases, retries and schedules, `relay_scheduler_pass_seconds` |
+| What did it repair or find? | `relay_scheduler_recovered_attempts_total`, `relay_scheduler_firings_total`, `relay_scheduler_inconsistencies_total` |
+| Is there room? | `relay_worker_slots`, `relay_worker_running_tasks`, `relay_database_connections` and its `_idle` and `_max`, processor and memory |
+
+- **Queue numbers:** each scheduler calls `queue_status` every 5 s. It returns one row for the whole system. If it fails, the numbers are missing instead of old.
+- **The oldest waiting task** counts only if a worker could take it now. A task that waits for a limit of its own workspace, workflow or type is as it should be, and wakes nobody. The function reads one task per workspace and type through the index for claims, so a long queue costs no more than a short one.
+- **Counters start at 0** for every known label. Otherwise the first error would not look like an increase.
+
+The rules are in [alerts.yaml](../infra/monitoring/alerts.yaml).
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `RelayServiceDown` | No API, scheduler or worker answers for 1 min | critical |
+| `RelaySchedulerStuck` | No sweep has finished for 30 s, for another 30 s | critical |
+| `RelaySchedulerLate` | Work has been overdue by more than 30 s for 1 min | warning |
+| `RelayPassFailing` | One kind of the scheduler's work has failed more than 3 times, and has not succeeded for 5 min | warning |
+| `RelayQueueOld` | A task that could run has waited for more than 30 s, for 1 min | critical |
+| `RelayDispatchSlow` | p95 of the waiting time is above 2 s for 5 min, and a task that could run is waiting | warning |
+| `RelayApiFailing` | More than 5% of the requests fail, and more than 5 in 5 min | critical |
+| `RelayAttemptsFailing` | More than 25% of the attempts fail for 5 min, and more than 10 | warning |
+| `RelayLeasesLost` | Workers lost more than 3 attempts in 10 min | warning |
+| `RelayInconsistent` | A stored counter disagrees with the rows | critical |
+| `RelayScheduledRunsLost` | Scheduled runs were skipped because too many waited | warning |
+| `RelayPoolBusy` | A process uses more than 80% of its connections for 5 min | warning |
+| `RelayTracesLost` | Spans did not reach the collector | info |
+
+**Limits of the monitoring stack:** Prometheus 192 MB, Grafana 256 MB, Tempo 192 MB and the collector 128 MB. A flood of traces must not end these programs: the collector holds at most 10,000 spans and then answers 503, and Tempo takes at most 1 MB per second, about four times what Relay sends at its highest measured speed. Relay counts what was refused. Numbers are kept for 7 days or 512 MB, and traces for 2 days.
+
+Each rule has a test with made-up numbers in which it fires, ends and stays quiet. `npm run test:alerts` also breaks the real local stack in two ways. The alerts about something that happened, such as a lost attempt, end 10 minutes after the last time; the others end when the state is good again. Alerts are shown, but **not sent to anybody**. An alert for old backups comes with the backups in Phase 7.

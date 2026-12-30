@@ -70,7 +70,13 @@ export class TestConsole {
     const webPort = await freePort();
     const origin = `http://127.0.0.1:${webPort}`;
     const apiOrigin = `http://127.0.0.1:${apiPort}`;
-    const settings = { PUBLIC_ORIGIN: origin, DEV_LOGIN: 'enabled' };
+    const settings = {
+      PUBLIC_ORIGIN: origin,
+      DEV_LOGIN: 'enabled',
+      TRUSTED_PROXIES: '127.0.0.1',
+      // All test people sign in from one address, faster than people do.
+      SIGN_INS_PER_MINUTE: '600',
+    };
     const startApi = () => launch(engine, 'api', apiPort, settings);
     const api = await startApi();
     const web = startConsole(webPort, apiOrigin);

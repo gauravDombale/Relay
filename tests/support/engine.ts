@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, WorkQueue } from '@relay/application';
 import type { RunControl } from '@relay/domain';
-import { createPool, createWorkQueue, withTenant, type Pool } from '@relay/persistence';
+import {
+  createPool,
+  createRetention,
+  createWorkQueue,
+  withTenant,
+  type Pool,
+} from '@relay/persistence';
 import { createLogger } from '@relay/telemetry';
 import { demoHandlers } from '@relay/worker/handlers';
 import { field, TestApi, type Answer, type Person, type TestApiOptions } from './api.ts';
@@ -113,7 +119,9 @@ const consistencyChecks: Readonly<Record<string, string>> = {
   'imported tasks': `
     SELECT k.id FROM relay.task_runs k JOIN relay.workflow_runs r ON r.id = k.run_id
     LEFT JOIN relay.task_runs old ON old.run_id = r.rerun_of AND old.node_id = k.node_id
-    WHERE k.imported AND (r.rerun_mode IS DISTINCT FROM 'FROM_FAILED'
+    -- Retention may have removed the earlier run.
+    WHERE k.imported AND EXISTS (SELECT 1 FROM relay.workflow_runs o WHERE o.id = r.rerun_of)
+      AND (r.rerun_mode IS DISTINCT FROM 'FROM_FAILED'
       OR old.state IS DISTINCT FROM 'SUCCEEDED' OR old.output IS DISTINCT FROM k.output)`,
   schedules: `
     SELECT s.id FROM relay.workflow_schedules s LEFT JOIN relay.schedule_firings f
@@ -124,7 +132,9 @@ const consistencyChecks: Readonly<Record<string, string>> = {
     SELECT f.schedule_id FROM relay.schedule_firings f
     LEFT JOIN relay.workflow_runs r ON r.tenant_id = f.tenant_id AND r.id = f.run_id
     WHERE f.status = 'STARTED' GROUP BY f.schedule_id, f.run_id
-    HAVING count(*) <> 1 OR count(r.id) <> 1`,
+    -- Retention may have removed the run of an old firing.
+    HAVING count(*) <> 1
+      OR (count(r.id) <> 1 AND min(f.scheduled_at) > now() - interval '1 day')`,
   attempts: `
     SELECT k.id FROM relay.task_runs k LEFT JOIN relay.task_attempts a ON a.task_id = k.id
     GROUP BY k.id, k.tenant_id HAVING k.attempt_count <> count(a.task_id)
@@ -160,6 +170,15 @@ export class TestEngine {
     await this.pool.end();
     await this.schedulerPool.end();
     await this.api.stop();
+  }
+
+  /** What a scheduler needs for removing old data. It waits an hour before it looks again. */
+  retention() {
+    return {
+      store: createRetention(this.schedulerPool),
+      retentionMs: 3_600_000,
+      retention: { runDays: 30, auditDays: 365 },
+    };
   }
 
   async tenant(limits: Readonly<Record<string, number>> = {}): Promise<TestTenant> {

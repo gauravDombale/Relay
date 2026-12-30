@@ -9,6 +9,7 @@ export const metadata: Metadata = { title: 'Sign in' };
 const problems: Readonly<Record<string, string>> = {
   SIGN_IN_FAILED: 'Signing in failed. Please start again.',
   SIGN_IN_UNAVAILABLE: 'Signing in is not available right now. Please try again later.',
+  TOO_MANY_REQUESTS: 'Too many attempts to sign in. Please wait a minute and try again.',
 };
 
 interface SignInProps {

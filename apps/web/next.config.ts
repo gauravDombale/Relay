@@ -11,6 +11,10 @@ const config: NextConfig = {
   outputFileTracingExcludes: { '/*': optimizer, 'next-server': optimizer },
   poweredByHeader: false,
   reactStrictMode: true,
+  // Next holds each request in memory before it forwards it, and cuts off the rest without an
+  // error. This is above the API's limit of 1.2 MB by more than one 64 KiB piece, so whatever was
+  // cut is still too large, and the API refuses it.
+  experimental: { proxyClientMaxBodySize: 1_300_000 },
   headers: () =>
     Promise.resolve([
       {

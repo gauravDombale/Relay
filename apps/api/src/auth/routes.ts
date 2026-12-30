@@ -7,7 +7,7 @@ import type { Authenticate, Sessions } from './plugin.ts';
 const afterLogin = '/';
 
 /** A person sees the console's sign-in page with a reason. Programs get Problem Details. */
-function sendSignInProblem(
+export function sendSignInProblem(
   request: FastifyRequest,
   reply: FastifyReply,
   problem: Problem,

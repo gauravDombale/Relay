@@ -15,7 +15,12 @@ export function identityOf(request: FastifyRequest): Identity {
 export const contextOf = (
   request: FastifyRequest,
   { tenantId }: { readonly tenantId: string },
-): RequestContext => ({ identity: identityOf(request), tenantId, requestId: request.id });
+): RequestContext => ({
+  identity: identityOf(request),
+  tenantId,
+  requestId: request.id,
+  trace: request.span?.context,
+});
 
 export const etag = (revision: number): string => `"${revision}"`;
 

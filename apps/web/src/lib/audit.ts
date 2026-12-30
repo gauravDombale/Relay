@@ -17,6 +17,7 @@ const actions: Readonly<Record<string, string>> = {
   'run.resume': 'Resume a run',
   'run.cancel': 'Cancel a run',
   'run.timeout': 'Cancel a run that passed its time limit',
+  'run.purge': 'Remove old runs',
   'schedule.create': 'Create a schedule',
   'schedule.update': 'Change a schedule',
   'schedule.enable': 'Enable a schedule',
@@ -25,6 +26,7 @@ const actions: Readonly<Record<string, string>> = {
   'limit.task_type.put': 'Limit a task type',
   'limit.task_type.remove': 'Remove the limit of a task type',
   'audit.list': 'Read the audit log',
+  'audit.purge': 'Remove old entries of the audit log',
   'worker.list': 'Read the state of the workers',
 };
 

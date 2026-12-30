@@ -147,6 +147,7 @@ describe('cancelling', () => {
       logger: quiet,
       sweepMs: 50,
       reconcileMs: 50,
+      ...engine.retention(),
     }).sweep();
     assert.equal(await engine.runStatus(run), 'CANCELLED');
     // Nobody knows whether the payment happened, and the task still says so.

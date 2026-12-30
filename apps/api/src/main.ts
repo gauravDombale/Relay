@@ -22,6 +22,7 @@ import {
   Metrics,
   runService,
   startHealthServer,
+  Tracing,
 } from '@relay/telemetry';
 import { createOidcSignIn } from './auth/oidc.ts';
 import { buildServer } from './server.ts';
@@ -36,6 +37,7 @@ try {
       const pool = createPool(config.database, 'relay-api', logger);
       const metrics = new Metrics();
       metrics.observeProcess();
+      const tracing = new Tracing({ service: 'api', ...config.traces, logger, metrics });
       observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       // Loaded only on request, because production images do not contain the file.
@@ -50,6 +52,8 @@ try {
         logger,
         probe: readiness.probe,
         metrics,
+        tracing,
+        ingress: config.ingress,
         api: {
           identities: createIdentityStore(pool),
           access: new AccessService(stores),
@@ -81,6 +85,7 @@ try {
           await app.close();
           await operations?.close();
           await pool.end();
+          await tracing.stop();
         },
       };
     },

@@ -15,7 +15,7 @@ The console's server forwards `/api` and `/auth` to the API unchanged, and serve
 
 ## Consequences
 - The console is in the path of browser requests. If it dies, browsers cannot reach the API through it. API clients that call the API directly are not affected.
-- It buffers up to 10 MB of a request before the API refuses it at 1.2 MB.
+- It buffers a request before the API refuses it at 1.2 MB: up to 10 MB at first, and up to 1.3 MB since slice 6.1.
 - Event streams pass through it. Slice 5.3 proved with a real browser that events arrive while a stream is open, and that leaving the page ends the stream at the API. This needs `no-transform`, or the console's server compresses the stream and holds it back.
 
 ## Revisit when

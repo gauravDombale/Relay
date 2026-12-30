@@ -11,9 +11,11 @@ import type {
   ScheduleService,
   WorkflowService,
 } from '@relay/application';
-import type { Logger, Metrics, ReadinessProbe } from '@relay/telemetry';
+import { Tracing, type Logger, type Metrics, type ReadinessProbe } from '@relay/telemetry';
 import { registerAuth, type AuthOptions, type Sessions } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
+import { registerRequestLimits, type Ingress } from './request-limits.ts';
+import { registerRequestTraces } from './request-traces.ts';
 import { registerOpenApi } from './openapi.ts';
 import { registerProblems } from './problems.ts';
 import { registerAccessRoutes } from './routes/access.ts';
@@ -42,6 +44,8 @@ export interface ServerOptions {
   readonly logger: Logger;
   readonly probe: ReadinessProbe;
   readonly metrics?: Metrics;
+  readonly tracing?: Tracing;
+  readonly ingress: Ingress;
   /** Everything beyond health. Left out only by tests of the server itself. */
   readonly api?: ApiOptions;
   /** Shortened by tests. */
@@ -92,23 +96,43 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     connectionTimeout: 30_000,
     keepAliveTimeout: 65_000,
     routerOptions: { maxParamLength: 100 },
+    // Without a trusted proxy, `x-forwarded-for` is only a claim and `request.ip` is the sender.
+    trustProxy: options.ingress.trustedProxies.length > 0 && [...options.ingress.trustedProxies],
   });
   app.setValidatorCompiler(TypeBoxValidatorCompiler);
 
   registerProblems(app);
 
+  const headers = {
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    // Answers are data. If a browser is made to show one as a page, nothing in it may run.
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+    'cross-origin-resource-policy': 'same-origin',
+    // Browsers apply this to the whole host, so it also covers the console's pages.
+    ...(options.api?.publicOrigin.startsWith('https:') && {
+      'strict-transport-security': 'max-age=31536000',
+    }),
+  };
   app.addHook('onRequest', async (request, reply) => {
-    reply.header('x-request-id', request.id);
-    reply.header('cache-control', 'no-store');
-    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-request-id', request.id).headers(headers);
   });
+  registerRequestTraces(app, options.tracing ?? new Tracing({ service: 'api' }));
   const observeRequest = options.metrics?.duration(
     'relay_api_request_seconds',
     'Time to answer a request',
     ['method', 'route', 'status'],
   );
+  const countFailure = options.metrics?.counter(
+    'relay_api_failures_total',
+    'Answers that say that Relay is at fault or overloaded, with a status of 500 or more',
+    [],
+    [{}],
+  );
   app.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions.url ?? 'unmatched';
+    // Whoever asks for the health every few seconds would drown the users.
+    if (reply.statusCode >= 500 && !route.startsWith('/health/')) countFailure?.();
     // A stream stays open for as long as someone watches, which says nothing about speed.
     const timed = request.routeOptions.config.stream !== true;
     // The route's pattern, not its URL, so that no ID and no unlimited set of values gets in.
@@ -120,7 +144,9 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       });
     }
     // Successful health checks run every few seconds and would drown everything else.
-    const level = route.startsWith('/health/') && reply.statusCode < 400 ? 'debug' : 'info';
+    // Refused floods would too: they are counted, and reported once a minute per address.
+    const quiet = route.startsWith('/health/') && reply.statusCode < 400;
+    const level = quiet || request.limited ? 'debug' : 'info';
     request.log[level](
       {
         method: request.method,
@@ -131,6 +157,8 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       'request completed',
     );
   });
+
+  await registerRequestLimits(app, options.ingress, options.metrics);
 
   const routes = app.withTypeProvider<TypeBoxTypeProvider>();
   routes.get('/health/live', { schema: { response: { 200: Live } } }, () => ({
