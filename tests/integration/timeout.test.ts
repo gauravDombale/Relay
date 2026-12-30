@@ -67,7 +67,7 @@ const timeouts = async (run: string) =>
 const shown = async (run: string) =>
   (await tenant.owner.call('GET', `/tenants/${tenant.id}/runs/${run}`)).body;
 
-describe('a run that passes its deadline', () => {
+describe('a run that passes its deadline (F21)', () => {
   it('is cancelled by a running scheduler, at the time that its workflow sets', async () => {
     const settings = { runTimeoutMs: 1_000 };
     const [run] = await engine.runs(tenant, [{ id: 'a' }], 1, {}, settings);

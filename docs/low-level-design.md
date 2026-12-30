@@ -458,6 +458,18 @@ Unscoped: `/api/v1/me`, `POST /api/v1/tenants`, `/auth/login`, `/auth/callback`,
 | 408, 413, 415 | `REQUEST_TIMEOUT`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` |
 | 429, 503 | `TOO_MANY_REQUESTS`, `QUOTA_EXCEEDED` and `TOO_MANY_STREAMS` with `Retry-After`, `TEMPORARILY_UNAVAILABLE` |
 
+Names and reasons may contain any character except control characters and halves of characters, which PostgreSQL cannot store as JSON. Both are refused with 400.
+
+### Stopping
+
+On `SIGTERM`, each program ends what it has begun, within `SHUTDOWN_TIMEOUT_MS`. Compose waits 5 s longer before it kills a program.
+
+| Program | What it does |
+|---|---|
+| API | Refuses new connections at once, answers the requests that it has, and ends live streams. A client repeats a refused request at another replica; with the same key, that is safe |
+| Worker | Takes no more tasks, and lets the running ones finish for 80% of the time. See [above](#heartbeat_task-and-load_task_input) |
+| Scheduler | Finishes the current round. Another scheduler, or the next one to start, goes on from what is stored |
+
 ### Live events
 
 `GET /runs/:id/events/stream` sends the events after `Last-Event-ID`, or after the `after` parameter, and then new ones as they are committed.

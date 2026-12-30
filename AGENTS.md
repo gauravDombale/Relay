@@ -98,7 +98,7 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run test:e2e` | Builds the console and tests it in a real browser; needs Docker and `npx playwright install chromium` |
 | `npm run test:load` | Short load check on real processes; needs Docker |
 | `npm run openapi` | Rewrite `docs/api/openapi.json` and the console's types after changing routes |
-| `scripts/scan.sh` | Secret, dependency, SBOM and image scans |
+| `scripts/scan.sh` | Scans: secrets in Git, secrets in the running local stack, dependencies, SBOM and images |
 
 Commit only when `npm run check` and the relevant integration tests pass. Do not pipe their output in a way that hides the exit code.
 

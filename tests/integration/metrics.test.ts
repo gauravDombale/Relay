@@ -319,5 +319,13 @@ describe('the monitoring stack', () => {
     const defined = names(rules, /- alert: (\w+)/g);
     assert.ok(defined.length > 10);
     assert.deepEqual(names(tests, /labels:\s*'ALERTS\{alertname="(\w+)"/g), defined);
+    // Somebody who is woken up must find what to do.
+    const sections = (await readFile('docs/runbooks/alerts.md', 'utf8')).split(/^## /m);
+    for (const rule of rules.split(/- alert: /).slice(1)) {
+      const name = /^\w+/.exec(rule)?.[0] ?? '';
+      assert.ok(rule.includes(`runbook: docs/runbooks/alerts.md#${name.toLowerCase()}\n`), name);
+      const section = sections.find((text) => text.startsWith(`${name}\n`)) ?? '';
+      assert.match(section, /\*\*Look[^]+\*\*Repair/, name);
+    }
   });
 });

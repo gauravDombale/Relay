@@ -71,6 +71,7 @@ Open `http://localhost:3002` for the dashboard. The user is `admin`, and the pas
 | `npm run test:e2e` | Tests the console in a real browser. Run `npx playwright install chromium` once before |
 | `npm run test:alerts` | Pauses parts of the local stack, and checks that the alerts begin and end. Takes about 3 minutes and needs `dev:up:monitoring` |
 | `scripts/scan.sh secrets` | Searches the Git history for secrets |
+| `scripts/scan.sh stack` | Searches the logs, settings and images of the local stack for its own passwords; needs `dev:up` |
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |
 | `scripts/scan.sh image relay/api:dev` | Scans a built image |
 
@@ -81,6 +82,7 @@ Open `http://localhost:3002` for the dashboard. The user is `admin`, and the pas
 - [Specification](docs/specification.md) and [product requirements](docs/product.md)
 - [Architecture](docs/architecture.md) and [low-level design](docs/low-level-design.md)
 - [Decision records](docs/adr/) and [threat model](docs/security/threat-model.md)
+- [What to do when an alert fires](docs/runbooks/alerts.md)
 - [Backlog](docs/backlog.md)
 
 Tasks will execute at least once. Relay does not claim exactly-once external effects.

@@ -4,6 +4,8 @@ name: relay
 
 x-service: &service
   init: true
+  # Longer than SHUTDOWN_TIMEOUT_MS, so that a program can end by itself.
+  stop_grace_period: 15s
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]

@@ -13,6 +13,8 @@ export interface TestIdentityProvider {
   readonly issuer: string;
   readonly clientId: string;
   readonly clientSecret: string;
+  /** Every token that it has given out, for proving that none was kept. */
+  readonly issued: readonly string[];
   /** Plays the user's part: follows the authorization URL and returns the callback URL. */
   approve(authorizationUrl: URL, subject: string, changes?: TokenChanges): URL;
   stop(): Promise<void>;
@@ -34,6 +36,7 @@ export async function startIdentityProvider(): Promise<TestIdentityProvider> {
   const unpublished = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(published.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
   const grants = new Map<string, Grant>();
+  const issued: string[] = [];
   let issuer = '';
 
   const issueToken = async (form: URLSearchParams): Promise<object | undefined> => {
@@ -62,13 +65,16 @@ export async function startIdentityProvider(): Promise<TestIdentityProvider> {
       ...grant.changes.claims,
     };
     const { privateKey } = grant.changes.wrongKey === true ? unpublished : published;
+    const accessToken = randomBytes(16).toString('hex');
+    const idToken = await new SignJWT(claims)
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .sign(privateKey);
+    issued.push(accessToken, idToken);
     return {
-      access_token: randomBytes(16).toString('hex'),
+      access_token: accessToken,
       token_type: 'Bearer',
       expires_in: 300,
-      id_token: await new SignJWT(claims)
-        .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
-        .sign(privateKey),
+      id_token: idToken,
     };
   };
 
@@ -115,6 +121,7 @@ export async function startIdentityProvider(): Promise<TestIdentityProvider> {
     issuer,
     clientId,
     clientSecret,
+    issued,
     approve: (authorizationUrl, subject, changes = {}) => {
       const query = authorizationUrl.searchParams;
       const code = randomBytes(16).toString('hex');

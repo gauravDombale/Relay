@@ -246,7 +246,7 @@ describe('the limit of a task type', () => {
 });
 
 describe('fairness between tenants', () => {
-  it('a tenant with a long queue delays the others by one turn at most', async () => {
+  it('a tenant with a long queue delays the others by one turn at most (F18)', async () => {
     await engine.runs(tenant, wide(50), 6);
     const quiet: TestTenant[] = [];
     for (let index = 0; index < 5; index += 1) quiet.push(await engine.tenant());

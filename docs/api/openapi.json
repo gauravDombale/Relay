@@ -268,7 +268,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "pattern": "^[^\\u0000-\\u001f]*$"
+                    "pattern": "^[^\\u0000-\\u001f\\ud800-\\udfff]*$"
                   }
                 },
                 "additionalProperties": false
@@ -1087,7 +1087,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "pattern": "^[^\\u0000-\\u001f]*$"
+                    "pattern": "^[^\\u0000-\\u001f\\ud800-\\udfff]*$"
                   },
                   "scopes": {
                     "type": "array",
@@ -1657,7 +1657,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "pattern": "^[^\\u0000-\\u001f]*$"
+                    "pattern": "^[^\\u0000-\\u001f\\ud800-\\udfff]*$"
                   },
                   "definition": {
                     "type": "object",
@@ -3975,7 +3975,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\u0000-\\u001f]*$",
+                    "pattern": "^[^\\u0000-\\u001f\\ud800-\\udfff]*$",
                     "description": "Shown to everyone who can see the run"
                   }
                 },
@@ -7505,7 +7505,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "pattern": "^[^\\u0000-\\u001f]*$"
+                    "pattern": "^[^\\u0000-\\u001f\\ud800-\\udfff]*$"
                   },
                   "workflowId": {
                     "type": "string",
@@ -8092,7 +8092,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "pattern": "^[^\\u0000-\\u001f]*$"
+                    "pattern": "^[^\\u0000-\\u001f\\ud800-\\udfff]*$"
                   },
                   "workflowId": {
                     "type": "string",

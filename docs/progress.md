@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 to 6.4 are built.
+**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. All five slices of Phase 6 are built. **Its gate waits for the owner.**
 
 ## Phase 0 checklist
 
@@ -667,8 +667,60 @@ The first row was measured with steps of 100 tasks. They are half as large now.
 
 **Limits:** alerts are shown but sent to nobody; who should receive them, and how, is the owner's decision. Nothing watches Prometheus itself. An alert for old backups must wait for the backups of Phase 7. The numbers of PostgreSQL itself, such as its disk, are not collected. Tempo shows a trace about 30 s after it arrived. The two failures of the live check prove two alerts on a real system; the other 11 are proven only with made-up numbers until slice 6.5.
 
+### Slice 6.5, 2026-12-30
+
+- **Runbooks:** [one section per alert](runbooks/alerts.md), and every alert links to its own. All 13 were raised in a real local stack and ended after the repair in their section.
+- **Stopping under load:** every API, scheduler and worker was replaced while clients kept starting runs. See [stopping](low-level-design.md#stopping).
+- **Planted secrets:** more than 25 made-up credentials and texts, searched in everything that the real programs write. None was found where it does not belong.
+- **Every route:** all 42 routes of a workspace were tried with every role, with a token of every permission, as a stranger, from another website and with hostile text.
+- **Threat model:** each row was compared with its test. Two promised tests did not exist completely; they are the ones for every route.
+
+| Risk | Control | Proof |
+|---|---|---|
+| A replaced program loses or repeats work | It ends what it has begun | About 200 runs in each test: every accepted one finished, with one attempt per task. The longest stop took 0.85 s |
+| A search for secrets finds nothing because it looks in the wrong place | Every place must also contain a text that belongs there | Planted values in logs, settings and images are all reported |
+| A new route has no access test | The table is compared with the API's description | A missing row fails the test |
+| A runbook does not work when it is needed | Each was followed with an injected failure | [Results](runbooks/alerts.md#followed-on-2026-12-30) |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 178 unit, 17 contract, 524 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code and in what it checks | 17 of 17 caught |
+| Real sign-in through Keycloak | Pass, in a separate copy of the stack |
+| Load check | Pass; no run was lost or repeated, and every counter agrees. 203 tasks/s with 1 tenant and 248 with 50, both within the range seen before |
+| Secret, npm and image scans | Clean, or without an available fix. CI now scans the PostgreSQL image too |
+| Local stack | Runs the final code; all 24 runs are still there. No migration in this slice |
+
+**Problems the checks found, now fixed:**
+
+- A name with half of a Unicode character caused a 500. It is now refused with 400.
+- Docker killed programs after 10 s, exactly as long as they may take to stop. It now waits 15 s.
+- Two runbook sections were wrong or incomplete, and were corrected after they had been tried.
+
+**Limits:** the runbooks were tried by the one who wrote them. An API that stops refuses new connections at once, so without a proxy that knows other replicas, clients must repeat those requests. The drain test uses short tasks; a separate test covers tasks that take longer than a worker may wait. The API and the console can reach the internet, because the API needs the sign-in provider; nothing restricts that yet. The search for secrets proves only what it searched for.
+
+### Phase 6 gate, 2026-12-30
+
+| Gate requirement | Result |
+|---|---|
+| Applicable security tests are green | Pass. The tests against SSRF do not apply yet, because no handler sends requests |
+| No unresolved exploitable high or critical issue | None known in Relay. Nothing with an available fix is left in its packages or images, or in PostgreSQL's image. What has no fix was examined for Relay's own images and for the critical entries; see the [remaining risks](security/threat-model.md#residual-risks). The monitoring images do contain problems with a fix, but no newer release |
+| An alert fires on an injected failure | Pass, for all 13 |
+| A trace is visible | Pass; one trace in the real Tempo holds the request and all 5 attempts |
+| No secrets in logs | Pass; also none in metrics, traces, container settings, images or unexpected columns |
+| Graceful drain works | Pass, under load |
+| No public exposure before this | Kept; every port of the local stack is open on this computer only |
+
+**For the owner to decide with this gate:**
+
+1. [ADR 0011](adr/0011-request-limits-per-address.md), limits per address, is proposed.
+2. [ADR 0012](adr/0012-tracing-through-stored-context.md), tracing with two smaller packages instead of the approved large one, is proposed.
+3. Audit events are kept for 365 days ([ADR 0007](adr/0007-deployment-and-retention.md)).
+4. The monitoring images with known problems stay, as an optional part of the local stack only.
+5. Alerts are shown, but sent to nobody. Who should receive them can wait until Phase 7.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Slice 6.5: a runbook for each alert, followed once; stopping under load; a search for planted secrets; the review of the threat model. Then the Phase 6 gate.
+1. The owner's decision on the Phase 6 gate. Phase 7 starts only after that.

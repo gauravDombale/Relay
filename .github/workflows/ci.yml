@@ -78,8 +78,11 @@ jobs:
             scripts/scan.sh image "relay/$image:dev" >"$RUNNER_TEMP/$image.txt" 2>&1 &
             pids+=($!)
           done
+          postgres="$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' infra/compose.yaml)"
+          scripts/scan.sh image "$postgres" >"$RUNNER_TEMP/postgres.txt" 2>&1 &
+          pids+=($!)
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
-          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web}.txt
+          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,postgres}.txt
           exit "$status"
 
   monitoring:
@@ -94,6 +97,8 @@ jobs:
       - name: Grafana refuses a visitor
         run: test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3002/api/datasources)" = 401
       - run: npm run test:alerts
+      # After the failures, because errors are where secrets escape.
+      - run: scripts/scan.sh stack
       - if: failure()
         run: docker compose -f infra/compose.yaml --profile monitoring logs --no-color
       - run: npm run dev:down

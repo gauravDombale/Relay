@@ -435,7 +435,7 @@ describe('the real programs', () => {
     assert.ok(!collector.spans.some(({ name }) => name.includes('/health')));
   });
 
-  it('work as before when the collector is away, hangs or refuses', async (t) => {
+  it('work as before when the collector is away, hangs or refuses (F22)', async (t) => {
     const nowhere = `http://127.0.0.1:${await freePort()}/v1/traces`;
     for (const [state, endpoint, answer] of [
       ['away', nowhere, undefined],

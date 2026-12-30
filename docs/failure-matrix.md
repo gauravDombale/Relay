@@ -1,6 +1,6 @@
 # Demo workflow and failure matrix
 
-Status: F1 to F15 are covered by automated tests that run in CI. Search the tests for the number, for example `(F5)`. The rest is expected behaviour, not yet tested. Evidence for each phase is in [progress](progress.md).
+Status: every row has automated tests that run in CI. Search the tests for the number, for example `(F5)`. For F18, the tests prove the order in which tenants are served; the time under a real flood is measured in Phase 8. Evidence for each phase is in [progress](progress.md).
 
 ## Demo workflow
 

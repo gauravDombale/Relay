@@ -1,6 +1,6 @@
 # Threat model
 
-Status: **Approved 2026-12-27.** Controls marked Phase 1 or 2 are implemented and tested; the rest are planned. Reviewed at the Phase 2 gate; review again at the Phase 4 and 6 gates.
+Status: **Approved 2026-12-27.** Last reviewed on 2026-12-30, for the Phase 6 gate. Every control below is built and tested, except the one against SSRF: Relay has no handler that sends requests, so that row is a condition for adding one. Review it again before Relay is reachable for others (Phase 7).
 
 ## Assets
 
@@ -20,21 +20,22 @@ flowchart LR
 
 ## Threats
 
-| Type | Threat | Planned control | Test | Phase |
+| Type | Threat | Control | Test | Phase |
 |---|---|---|---|---|
 | Spoofing | Forged or replayed login | PKCE, state, nonce; check signature, issuer, audience, expiry | Tampered token cases | 2 |
 | Spoofing | Stolen API token | Hashed, scoped, expiring, revocable; shown once | Revoked and expired tokens | 2 |
 | Spoofing | Development login used in production | Startup refusal; excluded from the image | Production-config start test | 2 |
 | Tampering | A stale worker overwrites state | Fence, lease and state checks in the database | Stale completion | 3 |
 | Tampering | CSRF on session cookies | `SameSite`, CSRF token, exact origin check | Cross-site request | 2, 5 |
-| Tampering | SQL injection | Parameters only; no dynamic SQL from input | Lint and hostile inputs | 2 |
+| Tampering | SQL injection | Parameters only; no dynamic SQL from input | Lint, and 9 hostile texts in every place of every route that takes text | 2, 6 |
 | Tampering | Prototype pollution through references | Own-property lookup; blocked segments | Property tests | 2 |
 | Repudiation | A user denies an action | Audit event in the same transaction | Audit coverage test | 2 |
 | Repudiation | History disappears and nobody knows why | Only the scheduler removes it, through functions that check each age; every step leaves an audit event with the IDs of the runs | Each age boundary, a wrong list of runs, and the audit entry | 6 |
 | Repudiation | Someone without the authority vouches for an effect that nobody checked | Only admins and owners may acknowledge one, checked in the application and again in the transaction; the audit log names them | Editor and token are refused, and the refusal is recorded | 5 |
 | Information disclosure | Cross-tenant access | Membership check, composite keys, forced RLS; 404 for foreign IDs | Two-tenant suite, direct database tests | 2 |
 | Information disclosure | Tenant context leaks through the pool | Transaction-local setting | Pool reuse test | 2 |
-| Information disclosure | Secrets in logs, events or errors | References only; redaction before storage | Canary secret scan | 1, 6 |
+| Information disclosure | Secrets in logs, events or errors | Credentials come from files and are never written; errors are logged without the values of a row; inputs are stored only where their owner can see them | More than 25 made-up credentials and texts are searched in the logs, metrics and traces of the real programs, in PostgreSQL's log and in every column, after many kinds of errors. `scripts/scan.sh stack` searches the logs, settings and image layers of a real stack for its own passwords | 1, 6 |
+| Denial of service | Text that the database cannot store, such as half a character, causes errors that look like faults and raise alerts | Refused with 400 before anything is done | The same hostile texts: no answer may be 500 or above | 6 |
 | Information disclosure | Traces carry inputs, secrets or messages to another system | Only IDs, names and codes are recorded, never text from users, handlers or providers; the address of the collector must use HTTPS in production | Planted values are searched in everything a collector received | 6 |
 | Tampering | A caller joins the trace of others, or has everything recorded | `traceparent` from outside is ignored; the stored one is checked by the database | A made-up header, and invalid contexts | 6 |
 | Denial of service | A slow collector fills the memory or holds up a shutdown | At most 4,096 spans wait; time limits for sending and for the end | A collector that never answers | 6 |
@@ -51,9 +52,9 @@ flowchart LR
 | Denial of service | Large graphs or payloads | Limits checked before expensive work | Boundary tests | 2 |
 | Denial of service | Too many event streams, or clients that take nothing | 5 per person and 100 per replica; one batch of 256 events and small buffers per client, then a disconnect; few reads at the same time | Simultaneous requests, early disconnects and a client that never reads | 5 |
 | Information disclosure | A stream outlives a session, a token or a membership | All three are checked again every 60 s | Each one withdrawn while a stream is open | 5 |
-| Elevation | SSRF through an HTTP handler | Allowlist, resolved IP pinning, private-range rejection, redirect revalidation | Encoded and mapped addresses, DNS rebinding | 4, 6 |
+| Elevation | SSRF through an HTTP handler | **Not built, because no handler sends requests.** In the local stack, workers and schedulers have no way to the internet. A handler that sends requests needs an allowlist, a fixed resolved address, no private ranges and a check of each redirect | Needed with the first such handler: encoded and mapped addresses, DNS rebinding | With the handler |
 | Elevation | `SECURITY DEFINER` abuse | Fixed `search_path`, `EXECUTE` revoked from `PUBLIC`, non-login owner | Role privilege tests | 2, 3 |
-| Elevation | A viewer performs changes | Policy checked in the application layer | Role × endpoint matrix | 2 |
+| Elevation | A viewer performs changes | Policy checked in the application layer | Every route with every role and with a token of every permission; a route without an entry in the table fails the test | 2, 6 |
 | Elevation | Compromised dependency or CI action | Lockfile, pinned SHAs and digests, install scripts disabled, scans | CI checks | 1 |
 
 ## Abuse cases
@@ -77,7 +78,9 @@ flowchart LR
 | The demo provider is in every build | It has no external effect, stores only hashes of requests, and only workers can call it |
 | The collector learns IDs of tenants, runs, workers and requests, names of tasks and handlers, and when they ran | That is what a trace is for. It belongs in the same trusted network as the logs |
 | Prometheus, Tempo and the collector ask for no password | Prometheus is published on this computer only, and the others not at all. Any program in their network can read the numbers and send made-up traces. A real deployment must keep that network private |
-| The newest images of Grafana, Tempo and Prometheus contain libraries with known problems | Their vendors have not released an update yet. The programs are optional and published on this computer only. Scan them again before any deployment: `scripts/scan.sh image <name>` |
+| The newest images of Grafana, Tempo and Prometheus contain libraries with known problems | Their vendors have not released an update yet. The one critical entry and most of the high ones are in system packages of Grafana's image: zlib, curl and OpenSSL, which its programs do not use, and BusyBox, which only runs the start script and the health check. The others can make a program slow or end it, but only for someone who reaches it, and all three are optional and published on this computer only. Scan them again before any deployment: `scripts/scan.sh image <name>` |
+| The images of Relay and PostgreSQL contain Debian packages with known problems and no fix yet | Relay's five high entries need something that its programs do not do, for example a certificate check that accepts errors. PostgreSQL's three critical ones are in Perl, which the server does not load, and in reading XML, which Relay never asks for. Its high ones were not examined one by one. CI fails as soon as a fix for a high or critical entry exists |
+| An API that stops refuses new connections at once | Requests it already has are answered. The next ones must go to another replica, which is the task of the proxy in Phase 7. Until then a client has to repeat them; with the same key that is safe |
 | Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |
 | Database administrators can read payloads | No per-tenant encryption in v1 |
 | An `IDEMPOTENT` handler may be declared wrongly | Requires review and a provider test per handler |
