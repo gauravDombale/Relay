@@ -36,7 +36,7 @@ interface Container {
     SecurityOpt: string[];
     PortBindings: Ports;
   };
-  readonly NetworkSettings: { Ports: Ports };
+  readonly NetworkSettings: { Ports: Ports; Networks: Record<string, { IPAddress: string }> };
 }
 let containers: (Container & { service: string })[];
 const one = (service: string) =>
@@ -333,8 +333,18 @@ describe('when something goes wrong', () => {
       answers.push((await fetchStaging('/auth/login', { headers })).status);
     }
     assert.equal(answers.at(-1), 429);
-    const text = await logs(since);
-    assert.match(text, /"address":"(?!172\.31\.25[23]\.)/, 'and not as one of the proxies');
+    // Docker passes a line on a moment after the program wrote it.
+    let text = await logs(since);
+    for (let tries = 0; tries < 50 && !text.includes('"address":'); tries += 1) {
+      await delay(100);
+      text = await logs(since);
+    }
+    const counted = [...text.matchAll(/"address":"([^"]*)"/g)].map(([, value]) => value);
+    assert.equal(counted.length, 1, `counted: ${counted.join()}`);
+    const programs = containers.flatMap(({ NetworkSettings }) =>
+      Object.values(NetworkSettings.Networks).map(({ IPAddress }) => IPAddress),
+    );
+    assert.ok(!programs.includes(counted[0] ?? ''), `${String(counted[0])} is one of the programs`);
     assert.doesNotMatch(text, /203\.0\.113\./);
   });
 
