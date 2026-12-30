@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { request } from 'node:http';
 import { before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -287,6 +287,14 @@ describe('inside', () => {
     const plain = await ask('disable');
     assert.notEqual(plain.code, 0);
     assert.match(plain.text, /no encryption/);
+  });
+
+  it('every program may read the certificates, whoever it runs as', async () => {
+    // Docker on a Mac ignores these rights, Docker on Linux does not.
+    for (const name of ['database.crt', 'proxy.crt']) {
+      const { mode } = await stat(`${folder}/.state/${name}`);
+      assert.equal((mode & 0o777).toString(8), '644', name);
+    }
   });
 
   it('a program does not talk to a database with another certificate', async () => {

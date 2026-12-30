@@ -213,6 +213,24 @@ describe('without a mouse', () => {
     await visible(page.getByRole('table', { name: 'Runs' })).toBeVisible();
     await visible(table).toHaveCount(0);
   });
+
+  it('a wide table can be reached as soon as it is there', async () => {
+    const tenant = await engine.tenant();
+    await engine.runs(tenant, [{ id: 'only' }]);
+    const { page } = await ui.open({ width: 320 });
+    await ui.signIn(page, await ui.member(tenant, 'viewer'));
+    // As on a slow computer, where the browser reports sizes late.
+    await page.addInitScript(() => {
+      window.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    });
+    await page.goto(`${origin}/t/${tenant.id}/runs`);
+    await settled(page);
+    await visible(page.getByRole('region', { name: 'Runs' })).toBeVisible();
+  });
 });
 
 describe('a screen reader', () => {

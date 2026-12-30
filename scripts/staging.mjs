@@ -91,6 +91,9 @@ async function up(file) {
     await compose(['cp', source, `${folder}/.state/proxy.crt`], { quiet: true });
     return true;
   });
+  // Public, and read by programs that do not run as this user.
+  await chmod(`${folder}/.state/database.crt`, 0o644);
+  await chmod(`${folder}/.state/proxy.crt`, 0o644);
 
   console.log(await compose(['run', '--rm', 'migrate']));
   await compose(['up', '--detach', '--wait', '--wait-timeout', '180', '--remove-orphans']);
