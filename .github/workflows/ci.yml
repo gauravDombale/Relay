@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, cache: npm }
       - run: npm ci
-      - run: npm run test:integration
+      - run: scripts/ci-failures.sh npm run test:integration
 
   e2e:
     runs-on: ubuntu-24.04
@@ -50,7 +50,7 @@ jobs:
       - run: npm ci
       # The browser build belongs to the pinned Playwright version.
       - run: npx --no-install playwright install --with-deps --only-shell chromium
-      - run: npm run test:e2e
+      - run: scripts/ci-failures.sh npm run test:e2e
 
   stack:
     runs-on: ubuntu-24.04
