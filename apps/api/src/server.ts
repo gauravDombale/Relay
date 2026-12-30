@@ -11,10 +11,11 @@ import type {
   ScheduleService,
   WorkflowService,
 } from '@relay/application';
-import type { Logger, Metrics, ReadinessProbe } from '@relay/telemetry';
+import { Tracing, type Logger, type Metrics, type ReadinessProbe } from '@relay/telemetry';
 import { registerAuth, type AuthOptions, type Sessions } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
 import { registerRequestLimits, type Ingress } from './request-limits.ts';
+import { registerRequestTraces } from './request-traces.ts';
 import { registerOpenApi } from './openapi.ts';
 import { registerProblems } from './problems.ts';
 import { registerAccessRoutes } from './routes/access.ts';
@@ -43,6 +44,7 @@ export interface ServerOptions {
   readonly logger: Logger;
   readonly probe: ReadinessProbe;
   readonly metrics?: Metrics;
+  readonly tracing?: Tracing;
   readonly ingress: Ingress;
   /** Everything beyond health. Left out only by tests of the server itself. */
   readonly api?: ApiOptions;
@@ -115,6 +117,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id).headers(headers);
   });
+  registerRequestTraces(app, options.tracing ?? new Tracing({ service: 'api' }));
   const observeRequest = options.metrics?.duration(
     'relay_api_request_seconds',
     'Time to answer a request',

@@ -12,7 +12,7 @@ export function createRecoveryQueue(pool: Pool): RecoveryQueue {
         pool.query<ExpiredLease>(
           `SELECT tenant_id AS "tenantId", run_id AS "runId", task_id AS "taskId",
              node_id AS "nodeId", attempt, fence, effect_class AS "effectClass", retry,
-             timed_out AS "timedOut"
+             timed_out AS "timedOut", trace_context AS trace, started_ms AS "startedAt"
            FROM relay.expired_leases($1)`,
           [limit],
         ),

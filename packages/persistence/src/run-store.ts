@@ -204,16 +204,18 @@ async function create(
 }
 
 export const startRun = (pool: Pool, command: StartRunCommand): Promise<StartedRun> =>
-  create(pool, 'relay.start_run($1, $2, $3, $4, $5, $6, $7, $8, $9)', command, [
+  create(pool, 'relay.start_run($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', command, [
     command.versionId,
     JSON.stringify(command.input),
+    command.trace ?? null,
   ]);
 
 export const rerun = (pool: Pool, command: RerunCommand): Promise<StartedRun> =>
-  create(pool, 'relay.rerun_run($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', command, [
+  create(pool, 'relay.rerun_run($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)', command, [
     command.sourceRunId,
     command.mode,
     command.acknowledged,
+    command.trace ?? null,
   ]);
 
 /** One statement, for the same reason. */

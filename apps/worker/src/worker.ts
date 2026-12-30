@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, WorkQueue } from '@relay/application';
 import type { HandlerRegistry } from '@relay/task-sdk';
-import { Metrics, type Logger } from '@relay/telemetry';
+import { Metrics, Tracing, type Logger } from '@relay/telemetry';
 import { runAttempt } from './attempt.ts';
 import { Reporter } from './reporter.ts';
 
@@ -22,12 +22,14 @@ export interface WorkerOptions {
   readonly reportMs?: number;
   readonly random?: () => number;
   readonly metrics?: Metrics;
+  readonly tracing?: Tracing;
 }
 
 /** Claims tasks while it has free slots, and runs them. */
 export class Worker {
   readonly #options: WorkerOptions;
   readonly #random: () => number;
+  readonly #tracing: Tracing;
   readonly #claimSeconds: (seconds: number, labels: { readonly result: string }) => void;
   readonly #countAttempt: (labels: { readonly result: string }) => void;
   readonly #reporter: Reporter;
@@ -40,6 +42,7 @@ export class Worker {
   constructor(options: WorkerOptions) {
     this.#options = options;
     this.#random = options.random ?? Math.random;
+    this.#tracing = options.tracing ?? new Tracing({ service: 'worker' });
     const { queue, workerId, registry, concurrency, logger, reportMs = 10_000 } = options;
     this.#reporter = new Reporter({
       queue,
@@ -126,6 +129,7 @@ export class Worker {
       ...this.#options,
       shutdown: this.#abandon.signal,
       random: this.#random,
+      tracing: this.#tracing,
     }).then((result) => {
       this.#countAttempt({ result });
       this.#running.delete(attempt);

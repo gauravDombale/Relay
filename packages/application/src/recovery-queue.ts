@@ -13,6 +13,10 @@ export interface ExpiredLease {
   readonly retry: RetryPolicy;
   /** The attempt used all its time. Otherwise its worker disappeared. */
   readonly timedOut: boolean;
+  /** The `traceparent` of what started the run. Null for runs of an earlier version. */
+  readonly trace: string | null;
+  /** Milliseconds since 1970, by the database's clock. */
+  readonly startedAt: number;
 }
 
 export type Recovery = Exclude<Completion, { readonly next: 'SUCCEEDED' }>;

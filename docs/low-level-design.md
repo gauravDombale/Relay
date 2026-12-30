@@ -167,7 +167,7 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | Function | Called by | Locks |
 |---|---|---|
 | `start_run` and `rerun_run`, which both call `create_run` | api | idempotency key, tenant, new rows. A rerun also reads the earlier run without a lock, because an ended run never changes |
-| `claim_tasks` | worker | one tenant, runs by id, tasks by id |
+| `claim_tasks`, which calls `take_tasks` | worker | one tenant, runs by id, tasks by id |
 | `heartbeat_task` | worker | one task only |
 | `report_worker` | worker | its own row in `worker_instances`; a new worker also removes up to 100 rows older than a day |
 | `load_task_input` | worker | none; requires the current fence |
@@ -499,3 +499,25 @@ Every 60 s each scheduler removes what is too old. The database checks each age 
 - **Storage** is given back with `run_bytes` in the same transaction. The size is read before the tenant's lock is taken, because a finished run cannot change.
 - **Audit:** each step writes `run.purge` with the IDs of the runs, and `audit.purge` with the number and time range of the removed events. The actor is the system.
 - **Afterwards:** the run answers 404, a stream that asks for removed events gets `resync`, and a rerun that imported its outputs keeps them.
+
+## 10. Tracing
+
+One trace shows a run from what started it to its last attempt ([ADR 0012](adr/0012-tracing-through-stored-context.md)).
+
+| Span | Begins with | Parent | Facts beyond the IDs |
+|---|---|---|---|
+| `POST /api/v1/...`, the pattern of the route | The request | None; one from outside is ignored | Status, request ID. The run, if one was started |
+| `schedule` | Each try to start a scheduled run | None | What came of it |
+| `attempt <handler>` | The attempt | What started the run | Number, handler, worker, result, error code |
+| `attempt lost` | The attempt, by the database's clock | What started the run | Number, what follows, error code |
+
+- **Storage:** `start_run`, `rerun_run`, `fire_schedule` and `retry_firing` take the trace as their last argument. They set it for their own transaction, and the column's default picks it up, so `create_run` does not know about it. A CHECK accepts only a W3C `traceparent`. `claim_tasks` calls `take_tasks`, which is the claim itself, and then reads each run's context in a new statement. In the same statement, a run committed while the claim waited would seem to have none.
+- **Logs:** `traceId` is in every line about a request, an attempt, a recovery and a schedule.
+- **Not traced:** health checks, event streams, refused floods, unknown addresses and database statements.
+- **Sampling:** the first span decides for the whole trace, and the decision is stored with the run.
+- **Failure of the collector:** nothing waits for it. The number of spans in memory is limited, a warning appears at most once a minute, and `relay_trace_spans_total` counts what was sent, failed or dropped. At the end, a process gives the last spans a tenth of its shutdown time, and at most 1 s.
+
+| Setting | Default |
+|---|---|
+| `TRACES_ENDPOINT` | None, so nothing is sent. The full address, such as `https://collector.example/v1/traces`. Production requires HTTPS |
+| `TRACE_SAMPLE_PERCENT` | 100 |

@@ -11,7 +11,7 @@ import {
   type ScheduleQueue,
 } from '@relay/application';
 import { decideRetry, findTimeZone, parseCron, planFiring } from '@relay/domain';
-import { Metrics, type Labels, type Logger } from '@relay/telemetry';
+import { Metrics, Tracing, type Labels, type Logger } from '@relay/telemetry';
 
 export interface SchedulerOptions {
   readonly queue: RecoveryQueue;
@@ -27,6 +27,7 @@ export interface SchedulerOptions {
   readonly retention: RetentionLimits;
   readonly random?: () => number;
   readonly metrics?: Metrics;
+  readonly tracing?: Tracing;
 }
 
 const batch = 100;
@@ -76,6 +77,7 @@ export function inBatches(runs: readonly OldRun[], maxTasks: number): string[][]
 export class Scheduler {
   readonly #options: SchedulerOptions;
   readonly #random: () => number;
+  readonly #tracing: Tracing;
   readonly #stopping = new AbortController();
   readonly #passSeconds: (seconds: number, labels: Labels) => void;
   readonly #countRecovered: (labels: Labels) => void;
@@ -90,6 +92,7 @@ export class Scheduler {
   constructor(options: SchedulerOptions) {
     this.#options = options;
     this.#random = options.random ?? Math.random;
+    this.#tracing = options.tracing ?? new Tracing({ service: 'scheduler' });
     const metrics = options.metrics ?? new Metrics();
     this.#passSeconds = metrics.duration('relay_scheduler_pass_seconds', 'Time for one pass', [
       'pass',
@@ -210,11 +213,26 @@ export class Scheduler {
       // Waiting for the same lock once per task would delay every other tenant.
       if (busyTenants.has(lease.tenantId)) continue;
       const { tenantId, runId, taskId, nodeId, attempt } = lease;
-      const log = logger.child({ tenantId, runId, taskId, nodeId, attempt });
+      // The worker may be gone, so nobody else can show that this attempt existed.
+      const span = this.#tracing.start('attempt lost', {
+        parent: lease.trace,
+        startedAt: lease.startedAt,
+        attributes: {
+          'relay.tenant_id': tenantId,
+          'relay.run_id': runId,
+          'relay.task_id': taskId,
+          'relay.node_id': nodeId,
+          'relay.attempt': attempt,
+        },
+      });
+      const { traceId } = span;
+      const log = logger.child({ tenantId, runId, taskId, nodeId, attempt, traceId });
       try {
         const recovery = recoveryFor(lease, this.#random);
         if (await queue.settleExpired(lease, recovery)) {
           this.#countRecovered({ code: recovery.error.code });
+          span.set({ 'relay.result': recovery.next, 'relay.code': recovery.error.code });
+          span.end({ failed: true });
           log.warn({ next: recovery.next, code: recovery.error.code }, 'attempt recovered');
         }
       } catch (error) {
@@ -245,12 +263,12 @@ export class Scheduler {
     try {
       await this.#eachSchedule(
         () => schedules.schedulesWithBacklog(batch),
-        ({ tenantId, id }) => schedules.retryFiring(tenantId, id),
+        ({ tenantId, id }, trace) => schedules.retryFiring(tenantId, id, trace),
       );
     } finally {
       await this.#eachSchedule(
         () => schedules.dueSchedules(batch),
-        async (due) => {
+        async (due, trace) => {
           const cron = parseCron(due.cron);
           const plan =
             cron.ok && findTimeZone(due.timeZone) !== undefined
@@ -258,7 +276,7 @@ export class Scheduler {
               : undefined;
           // Both were checked when they were stored, so this needs a person to look at it.
           if (plan === undefined) throw new Error('The schedule cannot be read any more');
-          return schedules.fire(due, plan);
+          return schedules.fire(due, plan, trace);
         },
       );
     }
@@ -266,7 +284,7 @@ export class Scheduler {
 
   async #eachSchedule<T extends { readonly tenantId: string; readonly id: string }>(
     find: () => Promise<readonly T[]>,
-    handle: (schedule: T) => Promise<FiringResult | undefined>,
+    handle: (schedule: T, trace: string) => Promise<FiringResult | undefined>,
   ): Promise<void> {
     const { logger } = this.#options;
     const busyTenants = new Set<string>();
@@ -277,16 +295,23 @@ export class Scheduler {
         if (this.#stopping.signal.aborted) return;
         const { tenantId, id } = schedule;
         if (busyTenants.has(tenantId)) continue;
+        const span = this.#tracing.start('schedule', {
+          attributes: { 'relay.tenant_id': tenantId, 'relay.schedule_id': id },
+        });
+        const { traceId } = span;
         try {
-          const result = await handle(schedule);
+          const result = await handle(schedule, span.context);
           if (result === undefined) continue;
+          span.set({ 'relay.result': result });
+          span.end({ failed: result === 'BACKLOG_FULL' });
           handled += 1;
           this.#countFiring({ result });
           const level = result === 'BACKLOG_FULL' ? 'error' : 'info';
-          logger[level]({ tenantId, scheduleId: id, result }, 'schedule fired');
+          logger[level]({ tenantId, scheduleId: id, result, traceId }, 'schedule fired');
         } catch (error) {
           if (isTemporary(error)) busyTenants.add(tenantId);
-          logger.error({ err: error, tenantId, scheduleId: id }, 'cannot fire a schedule');
+          span.end({ failed: true });
+          logger.error({ err: error, tenantId, scheduleId: id, traceId }, 'cannot fire a schedule');
         }
       }
       // Without progress, the next look would find the same schedules again.

@@ -17,7 +17,7 @@ import {
   type JsonObject,
 } from '@relay/domain';
 import { TaskError, type HandlerRegistry } from '@relay/task-sdk';
-import { redactText, type Logger } from '@relay/telemetry';
+import { redactText, type Logger, type Span, type Tracing } from '@relay/telemetry';
 
 export interface AttemptOptions {
   readonly workerId: string;
@@ -29,6 +29,7 @@ export interface AttemptOptions {
   /** Aborted when the process gives up waiting for running tasks. */
   readonly shutdown: AbortSignal;
   readonly random: () => number;
+  readonly tracing: Tracing;
 }
 
 /** ABANDONED and LOST attempts are recovered by the scheduler. */
@@ -246,9 +247,12 @@ async function whileHeld<T>(
   return undefined;
 }
 
+const reached: ReadonlySet<AttemptResult> = new Set(['SUCCEEDED', 'CANCELLED']);
+
 /**
- * Runs one claimed task to its end, and tells what became of it. Never throws. The returned promise settles only when the
- * handler has really stopped, so a handler that ignores its signal keeps its slot.
+ * Runs one claimed task to its end, and tells what became of it. Never throws. The returned promise
+ * settles only when the handler has really stopped, so a handler that ignores its signal keeps its
+ * slot. Every attempt is one span in the trace of the request that started the run.
  */
 export async function runAttempt(
   task: ClaimedTask,
@@ -256,9 +260,35 @@ export async function runAttempt(
   parent: AttemptOptions,
 ): Promise<AttemptResult> {
   const { tenantId, runId, taskId, nodeId, attempt } = task;
-  const logger = parent.logger.child({ tenantId, runId, taskId, nodeId, attempt });
-  const options = { ...parent, logger };
-  const { queue, workerId } = options;
+  const span = parent.tracing.start(`attempt ${task.handlerType}`, {
+    parent: task.trace,
+    kind: 'consumer',
+    attributes: {
+      'relay.tenant_id': tenantId,
+      'relay.run_id': runId,
+      'relay.task_id': taskId,
+      'relay.node_id': nodeId,
+      'relay.attempt': attempt,
+      'relay.handler': `${task.handlerType}@${task.handlerVersion}`,
+      'relay.worker_id': parent.workerId,
+    },
+  });
+  const { traceId } = span;
+  const logger = parent.logger.child({ tenantId, runId, taskId, nodeId, attempt, traceId });
+  const result = await attemptOnce(task, claimedAt, { ...parent, logger }, span);
+  span.set({ 'relay.result': result });
+  span.end({ failed: !reached.has(result) });
+  return result;
+}
+
+async function attemptOnce(
+  task: ClaimedTask,
+  claimedAt: number,
+  options: AttemptOptions,
+  span: Span,
+): Promise<AttemptResult> {
+  const { tenantId, runId, taskId, nodeId, attempt } = task;
+  const { queue, workerId, logger } = options;
   const lease = new Lease(task, claimedAt, options);
   const heartbeats = lease.keepAlive();
   try {
@@ -298,6 +328,7 @@ export async function runAttempt(
           ? stoppedByCancel(task, started)
           : completionFor(task, loaded, error, started, options.random);
     }
+    if (completion.next !== 'SUCCEEDED') span.set({ 'relay.code': completion.error.code });
     const interrupted = lease.stopped === 'SHUTDOWN' && completion.next !== 'SUCCEEDED';
     if (lease.stopped === 'LEASE_ENDED' || interrupted) {
       // Whether the work happened is unknown here. The scheduler recovers it by effect class.

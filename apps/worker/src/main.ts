@@ -14,6 +14,7 @@ import {
   Metrics,
   runService,
   startHealthServer,
+  Tracing,
 } from '@relay/telemetry';
 import { demoHandlers, providerHandlers } from './handlers/index.ts';
 import { Worker } from './worker.ts';
@@ -40,6 +41,7 @@ try {
       );
       const metrics = new Metrics();
       metrics.observeProcess();
+      const tracing = new Tracing({ service: 'worker', ...config.traces, logger, metrics });
       observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       const health = await startHealthServer({ ...config.http, probe: readiness.probe, metrics });
@@ -49,6 +51,7 @@ try {
         workerId,
         logger,
         metrics,
+        tracing,
         queue: createWorkQueue(pool),
         registry: createRegistry([
           ...demoHandlers,
@@ -63,6 +66,7 @@ try {
           await health.close();
           await providerPool.end();
           await pool.end();
+          await tracing.stop();
         },
       };
     },

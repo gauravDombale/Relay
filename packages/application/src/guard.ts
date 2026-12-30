@@ -6,6 +6,8 @@ export interface RequestContext {
   readonly identity: Identity;
   readonly tenantId: string;
   readonly requestId: string;
+  /** The W3C `traceparent` of the request. A run that it starts continues this trace. */
+  readonly trace?: string | undefined;
 }
 
 export interface Operation {

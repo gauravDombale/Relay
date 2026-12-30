@@ -43,5 +43,6 @@ Handlers are deterministic. The node's `config` selects a delay and failures to 
 | F19 | A graceful shutdown exceeds its drain deadline | Remaining tasks are aborted and later reclaimed | 4 |
 | F20 | The event stream disconnects | The client resumes from its last event, without gaps or duplicates | 5 |
 | F21 | **Added:** a run passes its deadline, also while paused or without a worker | It is cancelled once, with the reason `RUN_TIMEOUT`; nothing further starts | 4 |
+| F22 | **Added:** the trace collector is away, hangs or refuses | Runs finish as before and every process stops in time; the loss is counted and logged | 6 |
 
 Every engine test also checks that no accepted run is missing, counters match the rows, event sequences have no gaps, and each task has at most one terminal event. Tests use explicit barriers and bounded waits, not arbitrary sleeps.

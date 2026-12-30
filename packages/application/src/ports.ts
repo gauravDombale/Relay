@@ -245,6 +245,8 @@ export interface StartRunCommand {
   readonly requestHash: Buffer;
   readonly versionId: string;
   readonly input: JsonObject;
+  /** Stored with the run, so that its attempts can continue the trace. */
+  readonly trace?: string | undefined;
 }
 
 export interface RerunCommand extends Omit<StartRunCommand, 'versionId' | 'input'> {

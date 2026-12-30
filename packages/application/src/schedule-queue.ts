@@ -21,11 +21,14 @@ export type FiringResult = 'STARTED' | 'PENDING' | 'MISSED' | 'OVERLAP' | 'BACKL
 /** How a scheduler fires schedules. Each method is one short transaction. */
 export interface ScheduleQueue {
   dueSchedules(limit: number): Promise<readonly DueSchedule[]>;
-  /** Undefined means that another scheduler or an edit was first, and that nothing was changed. */
-  fire(due: DueSchedule, plan: FiringPlan): Promise<FiringResult | undefined>;
+  /**
+   * Undefined means that another scheduler or an edit was first, and that nothing was changed.
+   * A run that starts keeps `trace`, a W3C `traceparent`.
+   */
+  fire(due: DueSchedule, plan: FiringPlan, trace?: string): Promise<FiringResult | undefined>;
   schedulesWithBacklog(
     limit: number,
   ): Promise<readonly { readonly tenantId: string; readonly id: string }[]>;
   /** Tries the oldest firing that waits. Undefined means that there was nothing to do. */
-  retryFiring(tenantId: string, id: string): Promise<FiringResult | undefined>;
+  retryFiring(tenantId: string, id: string, trace?: string): Promise<FiringResult | undefined>;
 }

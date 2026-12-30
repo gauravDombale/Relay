@@ -56,7 +56,7 @@ All have rolling support unless noted. Source: npm registry.
 | Database | `pg` 8.23.1, `node-pg-migrate` 9.0.1 |
 | Auth | `openid-client` 6.9.1, `jose` 6.3.1 |
 | Engine | `canonicalize` 5.1.0. **Dropped in slice 4.7:** `cron-parser`, see below |
-| Telemetry | `pino` 10.4.0, `@prometheus-io/client` 0.16.1, `@opentelemetry/api` 1.10.0, `@opentelemetry/sdk-node` 0.303.0, `@opentelemetry/exporter-trace-otlp-http` 0.303.0 |
+| Telemetry | `pino` 10.4.0, `@prometheus-io/client` 0.16.1, `@opentelemetry/api` 1.10.0, `@opentelemetry/exporter-trace-otlp-http` 0.303.0, **added in slice 6.3:** `@opentelemetry/sdk-trace` 3.2.0 and `@opentelemetry/resources` 3.2.0. **Not installed:** `@opentelemetry/sdk-node`, see below |
 | Web | `next` 16.5.3 (LTS to 2027-10-22; start upgrade by 2027-07-24), `react` and `react-dom` 19.3.1, `openapi-fetch` 0.17.0. **Not needed in slice 5.2:** `@xyflow/react`, see below |
 | Development | `openapi-typescript` 7.13.0, `eslint` 10.17.0, `typescript-eslint` 8.77.0, `prettier` 3.10.3, `fast-check` 5.0.1, `testcontainers` and `@testcontainers/postgresql` 12.2.4, `@playwright/test` 1.66.1, `@types/node` 26.6.12, `@types/pg` 8.23.1, **added in slice 5.1:** `@types/react` 19.3.4 and `@types/react-dom` 19.3.0 |
 
@@ -71,6 +71,7 @@ All have rolling support unless noted. Source: npm registry.
 | `cron-parser` 5.12.0 does not follow the approved clock-change rules. It moves a skipped 02:30 to 03:30, and runs a local time twice if the clocks repeat it. It also needs `luxon` (4.5 MB) | Not installed. Our own parser in `domain` uses Node's `Temporal`. Both gave the same times for 3,000 random simple expressions away from clock changes |
 | `@xyflow/react` was in the plan "if needed". The console shows a graph and changes it through a form, so it needs a layout but no canvas for dragging | Not installed. About 200 lines of our own place the tasks, with tests that no two overlap. Drawing connections with the mouse would be a reason to look at it again |
 | `@fastify/helmet` and `@fastify/cors` were in the plan. The API answers only with data and needs five fixed headers. Console and API share one origin, so no other origin is ever allowed | Not installed in slice 6.1. Tests check the headers, and that no CORS header is sent |
+| `@opentelemetry/sdk-node` was in the plan. It installs 68 packages (40 MB), one with an install script | Not installed in slice 6.3. The approved exporter with two of its own parts, `sdk-trace` and `resources`, does what Relay needs with 10 packages (19 MB). Naming those two directly needs the owner's review ([ADR 0012](adr/0012-tracing-through-stored-context.md)) |
 | `prom-client` is deprecated | Use its named replacement, `@prometheus-io/client`. It is pre-1.0, so keep it behind the `telemetry` package |
 | Pre-1.0 packages: OpenTelemetry SDK, `openapi-fetch`, `@prometheus-io/client` | Exact pins; expect breaking changes in minor releases |
 | The original specification named Compose v2; 5.8.1 is installed | v5 agreed on 2026-12-27. Docker documents [both as supported](https://docs.docker.com/compose/intro/history/), using the same Compose Specification |

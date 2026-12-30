@@ -27,7 +27,15 @@ export interface BaseConfig {
   readonly database: DatabaseConfig;
 }
 
+export interface TracesConfig {
+  /** The collector's full address for traces. Without it, no trace leaves the process. */
+  readonly endpoint: string | undefined;
+  readonly samplePercent: number;
+  readonly limits: { readonly stopMs: number };
+}
+
 export interface ServiceConfig extends BaseConfig {
+  readonly traces: TracesConfig;
   readonly http: { readonly host: string; readonly port: number };
   readonly shutdownTimeoutMs: number;
 }
@@ -95,18 +103,40 @@ export function loadMigrateConfig(source: Env): BaseConfig {
   return config;
 }
 
-function readService(env: EnvReader, service: Exclude<ServiceName, 'migrate'>): ServiceConfig {
+function readTraces(
+  env: EnvReader,
+  environment: Environment,
+  shutdownTimeoutMs: number,
+): TracesConfig {
+  const endpoint = env.has('TRACES_ENDPOINT')
+    ? readUrl(env, 'TRACES_ENDPOINT', environment)
+    : undefined;
+  if (endpoint !== undefined && URL.parse(endpoint)?.pathname === '/') {
+    env.problem('TRACES_ENDPOINT must include the path, which is usually /v1/traces');
+  }
   return {
-    ...readBase(env, service),
+    endpoint,
+    samplePercent: env.integer('TRACE_SAMPLE_PERCENT', { fallback: 100, min: 0, max: 100 }),
+    // A worker uses most of its shutdown for running tasks, and must keep to the rest.
+    limits: { stopMs: Math.min(1_000, Math.floor(shutdownTimeoutMs / 10)) },
+  };
+}
+
+function readService(env: EnvReader, service: Exclude<ServiceName, 'migrate'>): ServiceConfig {
+  const base = readBase(env, service);
+  const shutdownTimeoutMs = env.integer('SHUTDOWN_TIMEOUT_MS', {
+    fallback: 10_000,
+    min: 100,
+    max: 300_000,
+  });
+  return {
+    ...base,
     http: {
       host: env.string('HTTP_HOST', '127.0.0.1'),
       port: env.integer('HTTP_PORT', { fallback: 3000, min: 0, max: 65_535 }),
     },
-    shutdownTimeoutMs: env.integer('SHUTDOWN_TIMEOUT_MS', {
-      fallback: 10_000,
-      min: 100,
-      max: 300_000,
-    }),
+    shutdownTimeoutMs,
+    traces: readTraces(env, base.environment, shutdownTimeoutMs),
   };
 }
 

@@ -204,3 +204,34 @@ test('the API trusts no proxy and limits each address unless told otherwise', ()
     );
   }
 });
+
+test('traces go nowhere until a collector is named, by an address that can be right', () => {
+  assert.deepEqual(loadWorkerConfig(valid).traces, {
+    endpoint: undefined,
+    samplePercent: 100,
+    limits: { stopMs: 1_000 },
+  });
+  const endpoint = 'http://collector:4318/v1/traces';
+  assert.partialDeepStrictEqual(
+    loadWorkerConfig({
+      ...valid,
+      TRACES_ENDPOINT: endpoint,
+      TRACE_SAMPLE_PERCENT: '5',
+      SHUTDOWN_TIMEOUT_MS: '2000',
+    }).traces,
+    { endpoint, samplePercent: 5, limits: { stopMs: 200 } },
+  );
+  const wrong = { 'http://collector:4318': /include the path/, 'ftp://x/v1': /http or https/ };
+  for (const [value, message] of Object.entries(wrong)) {
+    assert.match(problems({ ...valid, TRACES_ENDPOINT: value }).join(), message);
+  }
+  assert.match(
+    problems({ ...valid, TRACES_ENDPOINT: 'http://user:secret@collector/v1/traces' }).join(),
+    /without credentials/,
+  );
+  assert.match(problems({ ...valid, TRACE_SAMPLE_PERCENT: '101' }).join(), /0 to 100/);
+  assert.match(
+    problems({ ...valid, NODE_ENV: 'production', TRACES_ENDPOINT: endpoint }).join(),
+    /TRACES_ENDPOINT must use https in production/,
+  );
+});

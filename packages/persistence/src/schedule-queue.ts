@@ -18,11 +18,11 @@ export function createScheduleQueue(pool: Pool): ScheduleQueue {
       );
       return result.rows;
     },
-    fire: async ({ tenantId, id, revision, dueAt }, { fireAt, nextAt }) => {
+    fire: async ({ tenantId, id, revision, dueAt }, { fireAt, nextAt }, trace) => {
       const result = await translated(
         retryConflicts(() =>
           pool.query<{ result: FiringResult | null }>(
-            'SELECT relay.fire_schedule($1, $2, $3, $4, $5, $6) AS result',
+            'SELECT relay.fire_schedule($1, $2, $3, $4, $5, $6, $7) AS result',
             [
               tenantId,
               id,
@@ -30,6 +30,7 @@ export function createScheduleQueue(pool: Pool): ScheduleQueue {
               timestamp(dueAt),
               fireAt === undefined ? null : timestamp(fireAt),
               timestamp(nextAt),
+              trace ?? null,
             ],
           ),
         ),
@@ -45,12 +46,12 @@ export function createScheduleQueue(pool: Pool): ScheduleQueue {
       );
       return result.rows;
     },
-    retryFiring: async (tenantId, id) => {
+    retryFiring: async (tenantId, id, trace) => {
       const result = await translated(
         retryConflicts(() =>
           pool.query<{ result: FiringResult | null }>(
-            'SELECT relay.retry_firing($1, $2) AS result',
-            [tenantId, id],
+            'SELECT relay.retry_firing($1, $2, $3) AS result',
+            [tenantId, id, trace ?? null],
           ),
         ),
       );

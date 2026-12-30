@@ -15,6 +15,8 @@ export interface ClaimedTask {
   /** Time left when the claim was made, measured by the database. */
   readonly leaseMs: number;
   readonly deadlineMs: number;
+  /** The `traceparent` of what started the run. Null for runs of an earlier version. */
+  readonly trace: string | null;
 }
 
 export interface ClaimRequest {

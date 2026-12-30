@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 and 6.2 are built.
+**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 to 6.3 are built.
 
 ## Phase 0 checklist
 
@@ -597,8 +597,38 @@ The first row was measured with steps of 100 tasks. They are half as large now.
 
 **Limits:** old runs disappear without being exported anywhere. A failed task that nobody reviewed goes with its run after 30 days. Audit events are not archived. The notes of the demo provider are never removed. PostgreSQL uses the freed space again, but does not make its files smaller.
 
+### Slice 6.3, 2026-12-30
+
+- **One trace per run:** the request or schedule that starts a run is stored with it, and every attempt continues from there, on any worker and after any time. See [tracing](low-level-design.md#10-tracing).
+- **Lost workers are visible:** a killed worker cannot report its attempt, so the scheduler adds it when it recovers the attempt.
+- **Logs:** the lines about a request, an attempt, a recovery and a schedule all carry `traceId`.
+- **Nothing depends on it:** without `TRACES_ENDPOINT`, nothing is sent. With a collector that is away, runs go on and the loss is counted.
+- **Dependencies, for the owner's review at the gate:** instead of the approved `@opentelemetry/sdk-node` (68 packages), Relay uses the approved exporter and two of its parts by name, `sdk-trace` and `resources` (10 packages). [ADR 0012](adr/0012-tracing-through-stored-context.md) is **proposed**.
+
+| Risk | Control | Proof |
+|---|---|---|
+| The collector is away, hangs or refuses | Sent in the background, with limits for memory and time | Real programs finish a run and stop with code 0 in all three cases |
+| Traces carry content or secrets | Only IDs, names and codes are recorded | A planted input, output and token are searched in everything the collector received |
+| A caller chooses the trace | `traceparent` from outside is ignored, and the database checks what is stored | A made-up header, and five invalid contexts |
+| A claim misses the trace of a run that was just committed | The context is read in a second statement | Test with a claim that waits for exactly that commit |
+| The last traces delay a shutdown | A tenth of the shutdown time, at most 1 s | Unit test with a collector that never answers |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 178 unit, 17 contract, 502 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code | 26 of 27 caught. The other one removed a check that the library also makes, so our copy is gone |
+| Previous version on the new schema | 489 of 490 integration tests pass. The other one only expects 0019 to be the newest migration |
+| Load check, 50 tenants, 3 runs each | No slowdown: a claim takes 2.6 to 3.6 ms before, 2.4 to 2.9 ms now, and 2.6 to 3.2 ms when every trace is sent. 40 KB of write-ahead log per run in all cases |
+| Size of a trace | About 830 bytes per span as sent, and 6 spans for a run of 5 tasks |
+| Secret and dependency scans | Clean; 0 known vulnerabilities |
+| Local stack | Upgraded with its data; all 24 runs are still there |
+
+**One failure, explained:** the first run of the previous version's tests also failed in a rerun test, with a 503 for "busy", while a scan ran beside it. That file then passed 3 times, and the whole suite passed there when nothing else was running.
+
+**Limits:** no real collector or trace viewer has been tried yet, only a stand-in that reads the same protocol; slice 6.4 brings them. Database statements have no spans. The console's own server is not traced. Attempts of runs that were started before the upgrade each have a trace of their own. The start of a lost attempt comes from the database's clock, so it can seem to begin slightly before its request. Spans that wait in memory are lost if a process is killed.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Slice 6.3: tracing through stored context, and the same IDs in the logs.
+1. Slice 6.4: the missing metrics, the optional monitoring stack, dashboards and alerts. It also brings the collector that receives the traces.

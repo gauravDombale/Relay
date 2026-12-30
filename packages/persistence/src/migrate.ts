@@ -7,7 +7,7 @@ import { connectionOptions, type Pool } from './pool.ts';
 const migrationsDirectory = fileURLToPath(new URL('../migrations', import.meta.url));
 
 /** The newest migration this version of the code relies on. */
-export const requiredMigration = '0019_retention';
+export const requiredMigration = '0020_tracing';
 
 /**
  * Applies pending migrations in one transaction. Concurrent callers wait for each other,

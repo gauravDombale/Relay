@@ -103,6 +103,7 @@ async function claimedAs(run: string, node: string): Promise<ClaimedTask> {
     fence: '1',
     leaseMs: 0,
     deadlineMs: 0,
+    trace: null,
   };
 }
 const complete = async (run: string, node: string, completion: Completion) => {

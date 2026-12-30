@@ -48,6 +48,8 @@ flowchart TD
 
 **Who is asking.** The API limits requests per address. Browsers reach it through the console, so the console reports the address it really sees, and the API believes only the proxies in `TRUSTED_PROXIES`. In the local stack the two share a network of their own, and the console cannot reach the database ([ADR 0011](adr/0011-request-limits-per-address.md)).
 
+**Following a run.** Each run stores the trace of what started it, so the API's request and every worker's attempt appear in one trace, and their logs carry its ID. Spans go straight from each process to a collector, if one is configured. Nothing waits for it ([ADR 0012](adr/0012-tracing-through-stored-context.md)).
+
 Scheduler replicas are all active. They coordinate with row locks and unique constraints, so no leader election is needed.
 
 ## Components
