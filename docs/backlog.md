@@ -75,9 +75,19 @@ The demo originally asked to *show the rejected stale result in the timeline*. T
 
 The specification also asks for an outgoing allowlist for an HTTP handler. Relay has no handler that sends requests, so there is nothing to restrict yet. Adding one requires that control and its tests first.
 
+### Phase 7: delivery and recovery
+| ID | Slice | Accepted when |
+|---|---|---|
+| 7.1 | Releases: all images built once from a commit, a file with their exact IDs, and the version in logs, metrics and traces | Something that was not committed cannot get in; a replaced image is refused; no release contains the development login |
+| 7.2 | A local staging stack with production settings: HTTPS in front, encrypted database connections, a real sign-in, private networks | It is set up by one command from a release, and a smoke test passes; nothing but the HTTPS address can be reached |
+| 7.3 | Upgrade and rollback of a running system, with the migration as a separate step | The previous version works on the new schema; under load, no accepted run is lost and no request is refused because of the change |
+| 7.4 | Backups with continuous archiving, encrypted, and a restore into an empty system | RPO and RTO are measured in a restore that was really done; a broken or old backup is noticed |
+| 7.5 | Design and costs for high availability, runbooks for upgrade and restore, review of the threat model | The gate's list is complete, and nothing on one computer is called highly available |
+
+7.2 needs a program that ends HTTPS, and 7.4 probably one for backups. Each is a new part of the architecture, so it needs a decision record and the owner's approval first. Paid resources and a public deployment are not part of this phase without a separate decision.
+
 ### Later phases
 | Phase | Slices |
 |---|---|
-| 7 | Images and delivery pipeline; rolling upgrade and rollback; backup and measured restore |
 | 8 | Benchmark hardware choice; 1, 2 and 4 worker comparison; full failure matrix; tuning report |
 | 9 | License, documentation, recorded demo, tagged release |

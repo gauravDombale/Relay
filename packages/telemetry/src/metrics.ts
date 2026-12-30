@@ -12,9 +12,12 @@ const durationBuckets = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5
 export class Metrics {
   readonly #registry = new Registry();
 
-  /** Adds memory, CPU and event loop numbers. */
-  observeProcess(): void {
+  /** Adds the version, and memory, CPU and event loop numbers. */
+  observeProcess(version: string): void {
     collectDefaultMetrics({ register: this.#registry });
+    this.gauges('relay_build_info', 'Always 1. The label names the release', 'version', () => ({
+      [version]: 1,
+    }));
   }
 
   /**

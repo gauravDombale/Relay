@@ -22,6 +22,8 @@ export interface DatabaseConfig {
 
 export interface BaseConfig {
   readonly service: ServiceName;
+  /** The release that the image was built for, or `development`. */
+  readonly version: string;
   readonly environment: Environment;
   readonly logLevel: LogLevel;
   readonly database: DatabaseConfig;
@@ -85,11 +87,26 @@ function readDatabase(
   };
 }
 
+const unreleased = 'development';
+
+function readVersion(env: EnvReader, environment: Environment): string {
+  const version = env.string('RELAY_VERSION', unreleased);
+  if (!/^[\w.-]{1,64}$/.test(version)) {
+    env.problem('RELAY_VERSION must have 1 to 64 letters, digits, dots, dashes or underscores');
+  }
+  // The image sets it. Without it, nobody could say what is running.
+  if (environment === 'production' && version === unreleased) {
+    env.problem('RELAY_VERSION must name a release in production');
+  }
+  return version;
+}
+
 function readBase(env: EnvReader, service: ServiceName): BaseConfig {
   // Deliberately has no default: an unset environment must not become a permissive one.
   const environment = env.oneOf('NODE_ENV', ['development', 'test', 'production']);
   return {
     service,
+    version: readVersion(env, environment),
     environment,
     logLevel: env.oneOf('LOG_LEVEL', ['info', 'debug', 'warn', 'error'], 'info'),
     database: readDatabase(env, service, environment),

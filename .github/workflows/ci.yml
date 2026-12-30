@@ -68,14 +68,27 @@ jobs:
       - if: failure()
         run: docker compose -f infra/compose.yaml logs --no-color
       - run: npm run dev:down
+
+  # What would be deployed: images without the development login, built from this commit.
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version }
+      - run: scripts/ci-failures.sh npm run test:release
+      - run: npm run release
       - name: Scan every image
         run: |
           # The first scan downloads the vulnerability data that the others reuse.
           status=0
-          scripts/scan.sh image relay/api:dev || status=1
+          version="$(git rev-parse HEAD | cut -c1-12)"
+          scripts/scan.sh image "relay/api:$version" || status=1
           pids=()
           for image in scheduler worker migrate web; do
-            scripts/scan.sh image "relay/$image:dev" >"$RUNNER_TEMP/$image.txt" 2>&1 &
+            scripts/scan.sh image "relay/$image:$version" >"$RUNNER_TEMP/$image.txt" 2>&1 &
             pids+=($!)
           done
           postgres="$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' infra/compose.yaml)"

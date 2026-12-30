@@ -26,6 +26,7 @@ try {
   const logger = createLogger({
     service: 'worker',
     level: config.logLevel,
+    version: config.version,
     instanceId: workerId,
   });
   await runService({
@@ -40,8 +41,14 @@ try {
         logger,
       );
       const metrics = new Metrics();
-      metrics.observeProcess();
-      const tracing = new Tracing({ service: 'worker', ...config.traces, logger, metrics });
+      metrics.observeProcess(config.version);
+      const tracing = new Tracing({
+        service: 'worker',
+        ...config.traces,
+        version: config.version,
+        logger,
+        metrics,
+      });
       observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       const health = await startHealthServer({ ...config.http, probe: readiness.probe, metrics });

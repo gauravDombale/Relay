@@ -29,15 +29,21 @@ import { buildServer } from './server.ts';
 
 try {
   const config = loadApiConfig(process.env);
-  const logger = createLogger({ service: 'api', level: config.logLevel });
+  const logger = createLogger({ service: 'api', level: config.logLevel, version: config.version });
   await runService({
     logger,
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     start: async () => {
       const pool = createPool(config.database, 'relay-api', logger);
       const metrics = new Metrics();
-      metrics.observeProcess();
-      const tracing = new Tracing({ service: 'api', ...config.traces, logger, metrics });
+      metrics.observeProcess(config.version);
+      const tracing = new Tracing({
+        service: 'api',
+        ...config.traces,
+        version: config.version,
+        logger,
+        metrics,
+      });
       observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       // Loaded only on request, because production images do not contain the file.

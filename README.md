@@ -70,6 +70,8 @@ Open `http://localhost:3002` for the dashboard. The user is `admin`, and the pas
 | `npm run test:integration` | Tests against real PostgreSQL in Docker |
 | `npm run test:e2e` | Tests the console in a real browser. Run `npx playwright install chromium` once before |
 | `npm run test:alerts` | Pauses parts of the local stack, and checks that the alerts begin and end. Takes about 3 minutes and needs `dev:up:monitoring` |
+| `npm run release` | Builds production images from the last commit, and records exactly which they are |
+| `npm run test:release` | Checks such a build, and that changed images are refused. Takes about a minute |
 | `scripts/scan.sh secrets` | Searches the Git history for secrets |
 | `scripts/scan.sh stack` | Searches the logs, settings and images of the local stack for its own passwords; needs `dev:up` |
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |

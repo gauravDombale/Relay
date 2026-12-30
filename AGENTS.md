@@ -97,6 +97,8 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run demo:seed -- <name>` | Give a development user a workspace with example runs; needs `dev:up` |
 | `npm run test:e2e` | Builds the console and tests it in a real browser; needs Docker and `npx playwright install chromium` |
 | `npm run test:load` | Short load check on real processes; needs Docker |
+| `npm run release` | Build the production images of the last commit and record their IDs |
+| `npm run test:release` | Check that build in a separate copy; needs Docker |
 | `npm run openapi` | Rewrite `docs/api/openapi.json` and the console's types after changing routes |
 | `scripts/scan.sh` | Scans: secrets in Git, secrets in the running local stack, dependencies, SBOM and images |
 

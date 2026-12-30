@@ -546,6 +546,7 @@ Each process offers its numbers at `/metrics`, for Prometheus. The API does so o
 | How do attempts end? | `relay_worker_attempts_total` |
 | Does the scheduler do its work? | `relay_scheduler_last_sweep_timestamp_seconds`, `relay_scheduler_late_seconds` for runs, leases, retries and schedules, `relay_scheduler_pass_seconds` |
 | What did it repair or find? | `relay_scheduler_recovered_attempts_total`, `relay_scheduler_firings_total`, `relay_scheduler_inconsistencies_total` |
+| Which release runs? | `relay_build_info`, always 1, with the label `version`. Logs and traces name it too |
 | Is there room? | `relay_worker_slots`, `relay_worker_running_tasks`, `relay_database_connections` and its `_idle` and `_max`, processor and memory |
 
 - **Queue numbers:** each scheduler calls `queue_status` every 5 s. It returns one row for the whole system. If it fails, the numbers are missing instead of old.

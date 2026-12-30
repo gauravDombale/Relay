@@ -3,6 +3,7 @@ import { createServer, type ServerResponse } from 'node:http';
 
 export interface ReceivedSpan {
   readonly service: string;
+  readonly version: unknown;
   readonly name: string;
   readonly traceId: string;
   readonly spanId: string;
@@ -79,10 +80,12 @@ export class TestCollector {
 
   #keep(body: Body): void {
     for (const { resource, scopeSpans } of body.resourceSpans) {
-      const service = String(read(resource.attributes)['service.name']);
+      const facts = read(resource.attributes);
+      const service = String(facts['service.name']);
       for (const span of scopeSpans.flatMap(({ spans }) => spans)) {
         this.spans.push({
           service,
+          version: facts['service.version'],
           name: span.name,
           traceId: span.traceId,
           spanId: span.spanId,

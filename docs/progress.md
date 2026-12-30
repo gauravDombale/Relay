@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them.
+**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1 is built.
 
 ## Phase 0 checklist
 
@@ -721,8 +721,36 @@ CI passed on commit `0a03cbf`, from a clean checkout: checks, integration, brows
 4. The monitoring images with known problems stay, as an optional part of the local stack only.
 5. Alerts are shown, but sent to nobody. Who should receive them can wait until Phase 7.
 
+## Phase 7 progress
+
+The [backlog](backlog.md) splits the phase into five slices.
+
+### Slice 7.1, 2026-12-30
+
+- **Releases:** `npm run release` builds all five images from one commit and records exactly which images they are. See [releases](architecture.md#deployment).
+- **Versions:** every log line, the metrics and the traces name the version. In production, a program without one refuses to start.
+- **CI** builds a release for each push and scans those images instead of the development ones. It publishes nothing.
+- **Failed tests in CI** are now named where everybody can read them, without a login.
+
+| Risk | Control | Proof |
+|---|---|---|
+| Something gets in that nobody committed | The source is taken from the commit | A planted file in the folder is not in the image |
+| Another image is started than the one that was checked | The release file holds the content IDs | A swapped, a missing and a foreign image are refused |
+| A release has a login without a password | The contents of each image are read before it is accepted | A planted login is found, also when the release file was changed with it |
+| The same version means two different things | A release is never built twice | Test |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and release tests | Pass; 179 unit, 17 contract, 524 integration and 6 release tests, none skipped |
+| Browser tests | 52 pass, four times in a row, once with ten busy programs beside them |
+| Deliberate mistakes in the release build | 7 of 7 caught |
+
+**Open:** the browser tests failed once in CI, on the merge to `main` (`3ddf8be`). The same code had passed there before and passed again afterwards, and it could not be made to fail on this computer. The name of the failed test is unknown, because the log needs a login. If it happens again, CI names it.
+
+**Limits:** a release stays on the computer that built it, and its file is not signed. Building a commit again on another computer gives images with other IDs. The images have not yet run with production settings; that is slice 7.2.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Split Phase 7 into slices in the [backlog](backlog.md), then build the first one.
+1. The owner's decision on [ADR 0013](adr/0013-https-proxy.md), which adds Caddy to end HTTPS. Then slice 7.2.

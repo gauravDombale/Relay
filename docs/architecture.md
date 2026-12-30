@@ -108,6 +108,14 @@ Package boundaries are enforced by lint rules and TypeScript project references 
 
 The core stack with two workers needs about 1.8 GB. Running both optional profiles at once needs about 3.3 GB and will not fit. These are budgets to verify in Phase 1. The console used 156 MB when measured in slice 5.1, and the four monitoring programs 237 MB in slice 6.4.
 
+**Releases:** `npm run release` builds the five images from one commit and writes `artifacts/releases/<version>.json` with the content ID of each. The version is the first 12 characters of the commit.
+
+- The source comes from the commit, not from the folder. A change that nobody committed cannot get in.
+- `node scripts/release.mjs verify <file>` refuses an image that is missing, was replaced, comes from another commit, runs as root, or contains the development login, a shell or test code.
+- A release never changes. Building the same commit again returns the existing one after checking it.
+- The programs name their version in every log line, in `relay_build_info` and in traces. In production, they refuse to start without one.
+- The images stay on the computer that built them. Relay uses no registry yet. CI builds, checks and scans a release for each push, but does not publish it.
+
 **HA reference (design only, not deployed):**
 
 ```mermaid

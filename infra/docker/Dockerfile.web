@@ -24,4 +24,7 @@ COPY --from=assemble /out/ /
 WORKDIR /relay/apps/web
 USER nonroot
 ENV HOSTNAME=0.0.0.0 PORT=3000 NEXT_TELEMETRY_DISABLED=1
+# Last, so that a new version does not build everything again.
+ARG RELAY_VERSION=development
+ENV RELAY_VERSION=${RELAY_VERSION}
 ENTRYPOINT ["/usr/local/bin/node", "server.js"]

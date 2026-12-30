@@ -14,6 +14,7 @@ export type { Logger } from 'pino';
 export interface LoggerOptions {
   readonly service: string;
   readonly level: 'debug' | 'info' | 'warn' | 'error';
+  readonly version?: string;
   readonly instanceId?: string;
   readonly destination?: DestinationStream;
 }
@@ -36,7 +37,11 @@ export function createLogger(options: LoggerOptions): Logger {
   const logger = pino(
     {
       level: options.level,
-      base: { service: options.service, instanceId: options.instanceId ?? randomUUID() },
+      base: {
+        service: options.service,
+        ...(options.version !== undefined && { version: options.version }),
+        instanceId: options.instanceId ?? randomUUID(),
+      },
       timestamp: stdTimeFunctions.isoTime,
       formatters: {
         level: (label) => ({ level: label }),

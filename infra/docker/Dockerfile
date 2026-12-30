@@ -47,4 +47,7 @@ WORKDIR /relay
 USER nonroot
 ENV HTTP_HOST=0.0.0.0
 # NODE_ENV is not set on purpose: every deployment must choose it.
+# Last, so that a new version does not build everything again.
+ARG RELAY_VERSION=development
+ENV RELAY_VERSION=${RELAY_VERSION}
 ENTRYPOINT ["/usr/local/bin/node", "--enable-source-maps", "/relay/entry.js"]
