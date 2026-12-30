@@ -1,10 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   ApplicationError,
+  firingResults,
+  inconsistencies,
   type ExpiredLease,
   type Recovery,
   type FiringResult,
   type OldRun,
+  type QueueStatus,
   type RecoveryQueue,
   type Retention,
   type RetentionLimits,
@@ -24,6 +27,8 @@ export interface SchedulerOptions {
   readonly reconcileMs: number;
   /** Pause between looking for data that is too old. */
   readonly retentionMs: number;
+  /** Pause between measuring the queue. */
+  readonly measureMs?: number;
   readonly retention: RetentionLimits;
   readonly random?: () => number;
   readonly metrics?: Metrics;
@@ -87,6 +92,8 @@ export class Scheduler {
   readonly #countFiring: (labels: Labels) => void;
   readonly #countPurged: (labels: Labels, by: number) => void;
   #lastSweepAt = 0;
+  /** Undefined if the last attempt to measure failed. An old number would look like a good one. */
+  #status: QueueStatus | undefined;
   #loops: Promise<unknown> | undefined;
 
   constructor(options: SchedulerOptions) {
@@ -102,6 +109,7 @@ export class Scheduler {
       'relay_scheduler_recovered_attempts_total',
       'Attempts ended because their lease expired',
       ['code'],
+      [{ code: 'LEASE_EXPIRED' }, { code: 'TIMEOUT' }, { code: 'REVIEW_REQUIRED' }],
     );
     this.#countTimeout = metrics.counter(
       'relay_scheduler_run_timeouts_total',
@@ -115,11 +123,13 @@ export class Scheduler {
       'relay_scheduler_inconsistencies_total',
       'Problems found by reconciliation. Anything above 0 is a bug',
       ['problem'],
+      inconsistencies.map((problem) => ({ problem })),
     );
     this.#countFiring = metrics.counter(
       'relay_scheduler_firings_total',
       'What happened at the times of schedules. BACKLOG_FULL means that runs were lost to a limit',
       ['result'],
+      firingResults.map((result) => ({ result })),
     );
     this.#countPurged = metrics.counter(
       'relay_scheduler_purged_total',
@@ -131,15 +141,46 @@ export class Scheduler {
       'When the last complete sweep ended. An old value means that recovery has stopped',
       () => this.#lastSweepAt,
     );
+    const measured = (read: (status: QueueStatus) => number) => () =>
+      this.#status === undefined ? NaN : read(this.#status);
+    metrics.gauge(
+      'relay_queue_ready_tasks',
+      'Tasks that are ready, in the whole system',
+      measured(({ ready }) => ready),
+    );
+    metrics.gauge(
+      'relay_queue_active_tasks',
+      'Tasks that are running, in the whole system',
+      measured(({ active }) => active),
+    );
+    metrics.gauge(
+      'relay_queue_oldest_seconds',
+      'Age of the oldest task that a worker could take now. Waiting for a limit does not count',
+      measured(({ oldestMs }) => oldestMs / 1_000),
+    );
+    const late = (kind: keyof QueueStatus['lateMs']) =>
+      measured(({ lateMs }) => lateMs[kind] / 1_000)();
+    metrics.gauges(
+      'relay_scheduler_late_seconds',
+      'How long the scheduler has left the most overdue work of each kind undone',
+      'work',
+      () => ({
+        runs: late('runs'),
+        leases: late('leases'),
+        retries: late('retries'),
+        schedules: late('schedules'),
+      }),
+    );
   }
 
   start(): void {
-    const { sweepMs, reconcileMs, retentionMs } = this.#options;
+    const { sweepMs, reconcileMs, retentionMs, measureMs = 5_000 } = this.#options;
     this.#loops ??= Promise.all([
       this.#repeat('sweep', sweepMs, () => this.sweep()),
       this.#repeat('schedules', sweepMs, () => this.fireSchedules()),
       this.#repeat('reconciliation', reconcileMs, () => this.reconcile()),
       this.#repeat('retention', retentionMs, () => this.purge()),
+      this.#repeat('measurement', measureMs, () => this.measure()),
     ]);
   }
 
@@ -354,6 +395,14 @@ export class Scheduler {
     }
     if (total > 0) logger.info({ tenantId, runs: total }, 'old runs removed');
     return true;
+  }
+
+  /** Reads the numbers for the metrics. */
+  async measure(): Promise<void> {
+    this.#status = await this.#options.queue.status().catch((error: unknown) => {
+      this.#status = undefined;
+      throw error;
+    });
   }
 
   /** Compares counters with rows for every tenant. Reports problems, and repairs nothing. */

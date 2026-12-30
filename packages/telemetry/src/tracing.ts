@@ -173,6 +173,7 @@ export class Tracing {
       'relay_trace_spans_total',
       'Spans sent to the collector, refused by it, or dropped because too many were waiting',
       ['result'],
+      [{ result: 'sent' }, { result: 'failed' }, { result: 'dropped' }],
     );
     this.#provider = new TracerProvider({
       resource: resourceFromAttributes({ 'service.name': `relay-${service}` }),

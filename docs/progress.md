@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 to 6.3 are built.
+**Current phase:** 6, hardening. **State:** Phases 0 to 5 are complete and approved; R1 is part of them. Phase 6 has five slices; 6.1 to 6.4 are built.
 
 ## Phase 0 checklist
 
@@ -627,8 +627,48 @@ The first row was measured with steps of 100 tasks. They are half as large now.
 
 **Limits:** no real collector or trace viewer has been tried yet, only a stand-in that reads the same protocol; slice 6.4 brings them. Database statements have no spans. The console's own server is not traced. Attempts of runs that were started before the upgrade each have a trace of their own. The start of a lost attempt comes from the database's clock, so it can seem to begin slightly before its request. Spans that wait in memory are lost if a process is killed.
 
+### Slice 6.4, 2026-12-30
+
+- **New numbers:** how much waits, how long the oldest task that could run has waited, how long tasks waited before they started, how late the scheduler is, and how often the API fails. See [metrics and alerts](low-level-design.md#11-metrics-and-alerts).
+- **Monitoring stack:** `npm run dev:up:monitoring` adds Prometheus, Grafana, Tempo and a collector to the local stack. Without it, nothing changes.
+- **Alerts:** 13, each with a test in which it fires, ends and stays quiet. `npm run test:alerts` breaks the real local stack in two ways.
+
+| Gate requirement | Result |
+|---|---|
+| An injected failure raises its alert | Scheduler paused: `RelayServiceDown` after 77 s. Database paused: `RelaySchedulerStuck` after 60 s. No other alert fired |
+| The alert ends after the repair | After 9 s in both cases |
+| The stack stays within 768 MB | The limits add up to 768 MB, and a test checks that. In normal use the four programs took 237 MB. None was killed in a flood of traces |
+
+| Risk | Control | Proof |
+|---|---|---|
+| A workspace at its own limit wakes people | Such tasks do not count as waiting | Tests for the limits of workspace, run and task type, and for a paused run |
+| Measuring slows down a long queue | One index step per workspace and task type | About 15 blocks are read for 100 and for 3,000 waiting tasks |
+| Old numbers look good after a failure | They are missing instead | Test with a failing database call |
+| A chart or an alert uses a name that does not exist | Every name is compared with what the three real programs offer | Test; it also covers the design document |
+| A flood of traces ends the monitoring | Limits for the collector's queue and for Tempo's intake | Flooded for 45 s; more is refused with 503 |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 178 unit, 17 contract, 516 integration and 52 browser tests, none skipped |
+| Deliberate mistakes in the new code | 21 of 21 caught. Three were missed at first and led to better tests |
+| Previous version on the new schema | 501 of 502 integration tests pass. The other one only expects 0020 to be the newest migration |
+| Load check, 3 runs each | No slowdown: a claim takes 2.0 to 2.7 ms before and 1.8 to 2.0 ms now. 40 KB of write-ahead log per run in both cases |
+| A whole run in the real Tempo | One trace holds the request and all 5 attempts |
+| Secret and npm scans | Clean; 0 known vulnerabilities |
+| Local stack | Upgraded with its data; all 24 runs are still there. It runs without monitoring |
+
+**Problems the checks found, now fixed:**
+
+- `RelayPassFailing` stayed on for up to 10 minutes after the repair. It now ends with the first success.
+- The collector was killed for lack of memory when Tempo was away and many traces came. Tempo itself was killed at about 5,000 spans per second.
+- The dashboard kept showing the last good value of a scheduler that had stopped.
+
+**For the owner's review at the gate:** the newest releases of three monitoring images contain libraries with known problems that their vendors have not yet updated: Grafana 1 critical and 63 high entries, Tempo 12 high, Prometheus 9 high; the collector has none. They were not examined one by one. The programs are optional and published on this computer only. They need newer releases, or a decision, before any deployment.
+
+**Limits:** alerts are shown but sent to nobody; who should receive them, and how, is the owner's decision. Nothing watches Prometheus itself. An alert for old backups must wait for the backups of Phase 7. The numbers of PostgreSQL itself, such as its disk, are not collected. Tempo shows a trace about 30 s after it arrived. The two failures of the live check prove two alerts on a real system; the other 11 are proven only with made-up numbers until slice 6.5.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Slice 6.4: the missing metrics, the optional monitoring stack, dashboards and alerts. It also brings the collector that receives the traces.
+1. Slice 6.5: a runbook for each alert, followed once; stopping under load; a search for planted secrets; the review of the threat model. Then the Phase 6 gate.

@@ -29,6 +29,8 @@
     "check": "scripts/check.sh",
     "dev:up": "scripts/dev.sh up",
     "dev:up:keycloak": "scripts/dev.sh up --keycloak",
+    "dev:up:monitoring": "scripts/dev.sh up --monitoring",
+    "test:alerts": "node scripts/check-alerts.mjs",
     "test:sign-in": "node scripts/check-sign-in.mjs",
     "dev:down": "scripts/dev.sh down",
     "dev:reset": "scripts/dev.sh reset",

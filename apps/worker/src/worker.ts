@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { ClaimedTask, WorkQueue } from '@relay/application';
 import type { HandlerRegistry } from '@relay/task-sdk';
 import { Metrics, Tracing, type Logger } from '@relay/telemetry';
-import { runAttempt } from './attempt.ts';
+import { attemptResults, runAttempt } from './attempt.ts';
 import { Reporter } from './reporter.ts';
 
 export interface WorkerOptions {
@@ -25,12 +25,16 @@ export interface WorkerOptions {
   readonly tracing?: Tracing;
 }
 
+/** The target is 2 s. The long ones show how bad it is. */
+const waitBuckets = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 300];
+
 /** Claims tasks while it has free slots, and runs them. */
 export class Worker {
   readonly #options: WorkerOptions;
   readonly #random: () => number;
   readonly #tracing: Tracing;
   readonly #claimSeconds: (seconds: number, labels: { readonly result: string }) => void;
+  readonly #waitSeconds: (seconds: number) => void;
   readonly #countAttempt: (labels: { readonly result: string }) => void;
   readonly #reporter: Reporter;
   readonly #running = new Set<Promise<void>>();
@@ -54,9 +58,18 @@ export class Worker {
     this.#claimSeconds = metrics.duration('relay_worker_claim_seconds', 'Time to claim tasks', [
       'result',
     ]);
-    this.#countAttempt = metrics.counter('relay_worker_attempts_total', 'Attempts by result', [
-      'result',
-    ]);
+    this.#waitSeconds = metrics.duration(
+      'relay_worker_dispatch_seconds',
+      'Time from ready to started. Includes waiting for a limit',
+      [],
+      waitBuckets,
+    );
+    this.#countAttempt = metrics.counter(
+      'relay_worker_attempts_total',
+      'Attempts by result',
+      ['result'],
+      attemptResults.map((result) => ({ result })),
+    );
     metrics.gauge('relay_worker_running_tasks', 'Tasks running now', () => this.#running.size);
     metrics.gauge('relay_worker_slots', 'Tasks that may run at once', () => options.concurrency);
   }
@@ -120,7 +133,10 @@ export class Worker {
     } finally {
       this.#claimSeconds((performance.now() - claimedAt) / 1_000, { result });
     }
-    for (const task of tasks) this.#execute(task, claimedAt);
+    for (const task of tasks) {
+      this.#waitSeconds(task.waitedMs / 1_000);
+      this.#execute(task, claimedAt);
+    }
     return tasks.length;
   }
 

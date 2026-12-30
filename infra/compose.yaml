@@ -19,6 +19,8 @@ x-environment: &environment
   LOG_LEVEL: ${LOG_LEVEL:-info}
   DB_HOST: postgres
   DB_TLS: disable
+  # Set by `npm run dev:up:monitoring`. Without it, no trace leaves the processes.
+  TRACES_ENDPOINT: ${TRACES_ENDPOINT:-}
 
 x-healthcheck: &healthcheck
   test:
@@ -31,6 +33,17 @@ x-healthcheck: &healthcheck
   retries: 6
   start_period: 20s
   start_interval: 1s
+
+x-monitor: &monitor
+  profiles: [monitoring]
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 200
+  networks: [monitoring]
 
 services:
   postgres:
@@ -101,6 +114,7 @@ services:
     healthcheck: *healthcheck
     networks:
       private: {}
+      monitoring: {}
       edge: {}
       console: { ipv4_address: 172.31.250.3, aliases: [relay-api] }
     ports: ['127.0.0.1:${RELAY_API_PORT:-3000}:3000']
@@ -143,6 +157,7 @@ services:
       DB_PASSWORD_FILE: /run/secrets/relay_scheduler_password
     secrets: [relay_scheduler_password]
     healthcheck: *healthcheck
+    networks: [private, monitoring]
 
   worker:
     <<: *service
@@ -157,6 +172,7 @@ services:
       DB_PASSWORD_FILE: /run/secrets/relay_worker_password
     secrets: [relay_worker_password]
     healthcheck: *healthcheck
+    networks: [private, monitoring]
 
   # Optional: a real OpenID provider for local use. It needs up to 768 MB of memory.
   keycloak:
@@ -190,6 +206,78 @@ services:
       start_period: 60s
       start_interval: 2s
 
+  # Optional: numbers, alerts and traces. The four need up to 768 MB of memory together.
+  prometheus:
+    <<: *monitor
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=512MB
+    environment: { GOMEMLIMIT: 160MiB }
+    mem_limit: 192m
+    volumes:
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./monitoring/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - metrics:/prometheus
+    networks: [monitoring, operations]
+    # It has no sign-in, so it is published on this computer only.
+    ports: ['127.0.0.1:${RELAY_PROMETHEUS_PORT:-9090}:9090']
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:9090/-/ready']
+
+  grafana:
+    <<: *monitor
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    environment:
+      GOMEMLIMIT: 240MiB
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/relay/dashboards/relay.json
+      # The rules are Prometheus's own, so that they can be tested without Grafana.
+      GF_UNIFIED_ALERTING_ENABLED: 'false'
+      # Nothing is sent to or fetched from the internet.
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: 'false'
+      GF_LOG_LEVEL: warn
+    secrets: [grafana_admin_password]
+    mem_limit: 256m
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/relay/dashboards:ro
+      - dashboards:/var/lib/grafana
+    networks: [monitoring, operations]
+    ports: ['127.0.0.1:${RELAY_GRAFANA_PORT:-3002}:3000']
+    healthcheck:
+      <<: *healthcheck
+      start_period: 60s
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:3000/api/health']
+
+  collector:
+    <<: *monitor
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+    environment: { GOMEMLIMIT: 88MiB }
+    mem_limit: 128m
+    volumes: ['./monitoring/collector.yaml:/etc/otelcol/config.yaml:ro']
+
+  tempo:
+    <<: *monitor
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+    command: [-config.file=/etc/tempo/tempo.yaml]
+    environment: { GOMEMLIMIT: 160MiB }
+    mem_limit: 192m
+    volumes:
+      - ./monitoring/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - traces:/var/tempo
+
 networks:
   # No route to the internet or the host.
   private: { internal: true }
@@ -197,10 +285,17 @@ networks:
   console:
     internal: true
     ipam: { config: [{ subnet: 172.31.250.0/29 }] }
+  # The monitoring tools and what they read. No route to the internet, the host or the database.
+  monitoring: { internal: true }
+  # Lets this computer open Grafana and Prometheus.
+  operations: {}
   edge: {}
 
 volumes:
   data:
+  metrics:
+  dashboards:
+  traces:
 
 secrets:
   postgres_superuser_password: { file: .secrets/postgres_superuser_password }
@@ -211,3 +306,4 @@ secrets:
   oidc_client_password: { file: .secrets/oidc_client_password }
   keycloak_admin_password: { file: .secrets/keycloak_admin_password }
   keycloak_demo_password: { file: .secrets/keycloak_demo_password }
+  grafana_admin_password: { file: .secrets/grafana_admin_password }

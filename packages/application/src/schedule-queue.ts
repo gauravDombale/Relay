@@ -16,7 +16,8 @@ export interface DueSchedule {
  * PENDING means that a limit refused the run for now. MISSED, OVERLAP and BACKLOG_FULL mean that
  * no run starts for this time.
  */
-export type FiringResult = 'STARTED' | 'PENDING' | 'MISSED' | 'OVERLAP' | 'BACKLOG_FULL';
+export const firingResults = ['STARTED', 'PENDING', 'MISSED', 'OVERLAP', 'BACKLOG_FULL'] as const;
+export type FiringResult = (typeof firingResults)[number];
 
 /** How a scheduler fires schedules. Each method is one short transaction. */
 export interface ScheduleQueue {

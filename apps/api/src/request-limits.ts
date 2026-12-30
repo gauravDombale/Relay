@@ -41,6 +41,7 @@ export async function registerRequestLimits(
     'relay_api_limited_total',
     'Requests refused because their address sent too many',
     ['limit'],
+    [{ limit: 'requests' }, { limit: 'sign-in' }],
   );
   let warnedAboutProxy = ingress.trustedProxies.length > 0;
 

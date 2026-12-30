@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { migrate } from '@relay/persistence';
@@ -65,6 +66,7 @@ it('readiness follows the database, and SIGTERM stops every process cleanly', as
   await migrate(database.config('migrator'), createLogger({ service: 'test', level: 'error' }));
   await all('ready', 200);
 
+  let offered = '';
   for (const { service, url } of running) {
     const own = url.replace('/health', '');
     if (service === 'api') {
@@ -72,6 +74,7 @@ it('readiness follows the database, and SIGTERM stops every process cleanly', as
       assert.equal((await fetch(`${own}/metrics`)).status, 404); // Users can reach this port.
     }
     const text = await (await fetch(`${service === 'api' ? metricsOrigin : own}/metrics`)).text();
+    offered += text;
     assert.match(text, /^relay_database_connections \d+$/m, service);
     assert.match(text, /^process_cpu_seconds_total/m, service);
     assert.ok(!text.includes('3f0c1c1e'), 'metrics never contain an ID');
@@ -82,6 +85,21 @@ it('readiness follows the database, and SIGTERM stops every process cleanly', as
     }[service];
     assert.ok(text.includes(specific), text);
   }
+  // An alert or a chart with a wrong name would be silent, not broken.
+  const design = await readFile('docs/low-level-design.md', 'utf8');
+  const users = {
+    'the alerts': await readFile('infra/monitoring/alerts.yaml', 'utf8'),
+    'the dashboard': await readFile('infra/monitoring/grafana/dashboards/relay.json', 'utf8'),
+    'the design': design.slice(design.indexOf('## 11. Metrics and alerts')),
+  };
+  for (const [user, text] of Object.entries(users)) {
+    const used = text.match(/\b(relay_[a-z_]+|process_[a-z_]+|nodejs_[a-z_]+)\b/g);
+    assert.ok(used && used.length > 10);
+    for (const name of new Set(used)) {
+      const family = name.replace(/_(bucket|count)$/, '');
+      assert.match(offered, new RegExp(`^# TYPE (${name}|${family}) `, 'm'), `${user}: ${name}`);
+    }
+  }
 
   await database.admin('ALTER ROLE relay_api NOLOGIN');
   await database.admin(
@@ -91,6 +109,15 @@ it('readiness follows the database, and SIGTERM stops every process cleanly', as
   assert.ok(api);
   await waitForStatus(`${api.url}/ready`, 503);
   await waitForStatus(`${api.url}/live`, 200); // Still alive, and not restarted needlessly.
+  const failing = await fetch(`${api.url.replace('/health', '')}/api/v1/me`, {
+    headers: { cookie: `relay_session=${'a'.repeat(43)}` },
+  });
+  assert.equal(failing.status, 500); // A refused login is a wrong setting, not a busy database.
+  // The health checks failed too, and do not count.
+  assert.match(
+    await (await fetch(`${metricsOrigin}/metrics`)).text(),
+    /^relay_api_failures_total 1$/m,
+  );
   await database.admin('ALTER ROLE relay_api LOGIN');
   await waitForStatus(`${api.url}/ready`, 200);
 

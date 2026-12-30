@@ -1,0 +1,28 @@
+# Receives the traces of all processes and passes them on, so that Relay knows only one address.
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318, max_request_body_size: 1048576 }
+
+processors:
+  # Refuses new traces before the memory limit of the container ends the process.
+  memory_limiter: { check_interval: 1s, limit_mib: 64, spike_limit_mib: 24 }
+
+exporters:
+  otlp_http:
+    endpoint: http://tempo:4318
+    sending_queue:
+      sizer: items
+      queue_size: 10000
+      batch: { flush_timeout: 1s, min_size: 512, max_size: 1024 }
+    retry_on_failure: { max_elapsed_time: 60s }
+
+service:
+  telemetry:
+    logs: { level: warn }
+    metrics: { level: none }
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http]

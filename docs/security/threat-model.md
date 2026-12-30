@@ -38,6 +38,7 @@ flowchart LR
 | Information disclosure | Traces carry inputs, secrets or messages to another system | Only IDs, names and codes are recorded, never text from users, handlers or providers; the address of the collector must use HTTPS in production | Planted values are searched in everything a collector received | 6 |
 | Tampering | A caller joins the trace of others, or has everything recorded | `traceparent` from outside is ignored; the stored one is checked by the database | A made-up header, and invalid contexts | 6 |
 | Denial of service | A slow collector fills the memory or holds up a shutdown | At most 4,096 spans wait; time limits for sending and for the end | A collector that never answers | 6 |
+| Information disclosure | Metrics or dashboards show the load or the names of tenants | No label holds an ID; the API offers its metrics on a second port that is not published; Grafana needs a password, and both pages are published on this computer only | Metrics are searched for a planted ID; Grafana refuses a visitor | 6 |
 | Information disclosure | XSS through names, reasons, events or task output | Escaped rendering, a strict CSP with a new nonce per page, no raw HTML | Hostile text in a real browser. Task output is not shown yet | 5 |
 | Information disclosure | A new token's secret stays in the browser | Shown once, kept only in the memory of the page, never in its address or storage | Page and storage are searched after it was put away | 5 |
 | Information disclosure | Adding a member reveals who has an account | Members are added by user ID, which cannot be guessed; there is no search by name or address | Unknown ID in a real browser | 5 |
@@ -75,6 +76,8 @@ flowchart LR
 | The console itself does not limit how many of its pages are requested | Pages are small and read nothing from the database. Everything that does passes the API's limits |
 | The demo provider is in every build | It has no external effect, stores only hashes of requests, and only workers can call it |
 | The collector learns IDs of tenants, runs, workers and requests, names of tasks and handlers, and when they ran | That is what a trace is for. It belongs in the same trusted network as the logs |
+| Prometheus, Tempo and the collector ask for no password | Prometheus is published on this computer only, and the others not at all. Any program in their network can read the numbers and send made-up traces. A real deployment must keep that network private |
+| The newest images of Grafana, Tempo and Prometheus contain libraries with known problems | Their vendors have not released an update yet. The programs are optional and published on this computer only. Scan them again before any deployment: `scripts/scan.sh image <name>` |
 | Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |
 | Database administrators can read payloads | No per-tenant encryption in v1 |
 | An `IDEMPOTENT` handler may be declared wrongly | Requires review and a provider test per handler |

@@ -33,8 +33,17 @@ export interface AttemptOptions {
 }
 
 /** ABANDONED and LOST attempts are recovered by the scheduler. */
-export type AttemptResult =
-  'SUCCEEDED' | 'RETRY_WAIT' | 'FAILED' | 'CANCELLED' | 'STALE' | 'ABANDONED' | 'LOST' | 'ERROR';
+export const attemptResults = [
+  'SUCCEEDED',
+  'RETRY_WAIT',
+  'FAILED',
+  'CANCELLED',
+  'STALE',
+  'ABANDONED',
+  'LOST',
+  'ERROR',
+] as const;
+export type AttemptResult = (typeof attemptResults)[number];
 
 /** Why the handler was told to stop. */
 type StopReason = 'LEASE_ENDED' | 'CANCELLED' | 'SHUTDOWN';

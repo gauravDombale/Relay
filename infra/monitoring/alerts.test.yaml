@@ -1,0 +1,463 @@
+# Every alert must begin, end, and stay quiet for what is normal. Run by the integration tests.
+# A value is one scrape, 10 s apart: `0x5` is six times 0, `0+10x5` grows by 10 each time.
+rule_files: [alerts.yaml]
+evaluation_interval: 10s
+tests:
+  - name: the last api disappears and comes back
+    interval: 10s
+    input_series:
+      - series: 'up{job="relay-scheduler", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-worker", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-api", instance="a"}'
+        values: '1x5 0x5 _x11 1x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 3m30s
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayServiceDown", alertstate="firing", severity="critical", job="relay-api"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 5m
+
+  - name: the last scheduler disappears and comes back
+    interval: 10s
+    input_series:
+      - series: 'up{job="relay-api", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-worker", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-scheduler", instance="a"}'
+        values: '1x5 0x5 _x11 1x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 3m30s
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayServiceDown", alertstate="firing", severity="critical", job="relay-scheduler"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 5m
+
+  - name: the last worker disappears and comes back
+    interval: 10s
+    input_series:
+      - series: 'up{job="relay-api", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-scheduler", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-worker", instance="a"}'
+        values: '1x5 0x5 _x11 1x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 3m30s
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayServiceDown", alertstate="firing", severity="critical", job="relay-worker"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 5m
+
+  - name: one of two workers disappears
+    interval: 10s
+    input_series:
+      - series: 'up{job="relay-api", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-scheduler", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-worker", instance="x"}'
+        values: '1x60'
+      - series: 'up{job="relay-worker", instance="y"}'
+        values: '1x5 0x55'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayServiceDown", alertstate="firing"}
+        eval_time: 8m
+
+  - name: sweeps stop and go on
+    interval: 10s
+    input_series:
+      - series: 'relay_scheduler_last_sweep_timestamp_seconds{instance="a"}'
+        values: '0+10x12 120x12 250+10x20'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelaySchedulerStuck", alertstate="firing"}
+        eval_time: 2m
+      - expr: ALERTS{alertname="RelaySchedulerStuck", alertstate="firing"}
+        eval_time: 3m30s
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelaySchedulerStuck", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelaySchedulerStuck", alertstate="firing"}
+        eval_time: 4m20s
+
+  - name: one of two schedulers is enough
+    interval: 10s
+    input_series:
+      - series: 'relay_scheduler_last_sweep_timestamp_seconds{instance="a"}'
+        values: '0x60'
+      - series: 'relay_scheduler_last_sweep_timestamp_seconds{instance="b"}'
+        values: '0+10x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelaySchedulerStuck", alertstate="firing"}
+        eval_time: 8m
+
+  - name: retries are left undone for a while
+    interval: 10s
+    input_series:
+      - series: 'relay_scheduler_late_seconds{instance="a", work="retries"}'
+        values: '0x5 40x12 0x40'
+      - series: 'relay_scheduler_late_seconds{instance="a", work="leases"}'
+        values: '2x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelaySchedulerLate", alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertname="RelaySchedulerLate", alertstate="firing"}
+        eval_time: 2m30s
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelaySchedulerLate", alertstate="firing", severity="warning", work="retries"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelaySchedulerLate", alertstate="firing"}
+        eval_time: 4m
+
+  - name: one pass keeps failing
+    interval: 10s
+    input_series:
+      # Fails from 1m40s to 11m40s, and works before and after.
+      - series: 'relay_scheduler_pass_seconds_count{result="failed", pass="retention"}'
+        values: '0x10 1+1x59 60x60'
+      - series: 'relay_scheduler_pass_seconds_count{result="succeeded", pass="retention"}'
+        values: '0+1x10 10x59 11+1x60'
+      # Fails now and then.
+      - series: 'relay_scheduler_pass_seconds_count{result="failed", pass="schedules"}'
+        values: '0+1x130'
+      - series: 'relay_scheduler_pass_seconds_count{result="succeeded", pass="schedules"}'
+        values: '0+1x130'
+      # Has an alert of its own.
+      - series: 'relay_scheduler_pass_seconds_count{result="failed", pass="sweep"}'
+        values: '0+1x130'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayPassFailing", alertstate="firing"}
+        eval_time: 5m
+      - expr: ALERTS{alertname="RelayPassFailing", alertstate="firing"}
+        eval_time: 8m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayPassFailing", alertstate="firing", severity="warning", pass="retention"}',
+              value: 1,
+            },
+          ]
+      # The failures are still in the last 10 minutes.
+      - expr: ALERTS{alertname="RelayPassFailing", alertstate="firing"}
+        eval_time: 12m10s
+
+  - name: a task waits too long
+    interval: 10s
+    input_series:
+      - series: 'relay_queue_oldest_seconds{instance="a"}'
+        values: '0+10x15 0x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayQueueOld", alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertname="RelayQueueOld", alertstate="firing"}
+        eval_time: 2m30s
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayQueueOld", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayQueueOld", alertstate="firing"}
+        eval_time: 3m
+
+  - name: the queue could not be measured
+    interval: 10s
+    input_series:
+      - series: 'relay_queue_oldest_seconds{instance="a"}'
+        values: 'NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayQueueOld", alertstate="firing"}
+        eval_time: 2m
+
+  - name: tasks start late for a while
+    interval: 10s
+    input_series:
+      - series: 'relay_worker_dispatch_seconds_bucket{le="1"}'
+        values: '0x120'
+      - series: 'relay_worker_dispatch_seconds_bucket{le="5"}'
+        values: '0+10x60 600x60'
+      - series: 'relay_worker_dispatch_seconds_bucket{le="+Inf"}'
+        values: '0+10x60 600x60'
+      - series: 'relay_queue_oldest_seconds'
+        values: '4x60 0x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayDispatchSlow", alertstate="firing"}
+        eval_time: 4m
+      - expr: ALERTS{alertname="RelayDispatchSlow", alertstate="firing"}
+        eval_time: 8m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayDispatchSlow", alertstate="firing", severity="warning"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayDispatchSlow", alertstate="firing"}
+        eval_time: 11m
+
+  - name: tasks wait only for a limit of their workspace
+    interval: 10s
+    input_series:
+      - series: 'relay_worker_dispatch_seconds_bucket{le="1"}'
+        values: '0x120'
+      - series: 'relay_worker_dispatch_seconds_bucket{le="5"}'
+        values: '0+10x120'
+      - series: 'relay_worker_dispatch_seconds_bucket{le="+Inf"}'
+        values: '0+10x120'
+      - series: 'relay_queue_oldest_seconds'
+        values: '0x120'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayDispatchSlow", alertstate="firing"}
+        eval_time: 15m
+
+  - name: the API fails for a while
+    interval: 10s
+    input_series:
+      - series: 'relay_api_request_seconds_count{route="/api/v1/me", status="200"}'
+        values: '0+10x200'
+      - series: 'relay_api_request_seconds_count{route="/api/v1/me", status="503"}'
+        values: '0x5 0+5x24 120x170'
+      - series: 'relay_api_failures_total'
+        values: '0x5 0+5x24 120x170'
+      - series: 'relay_api_request_seconds_count{route="/health/ready", status="200"}'
+        values: '0+1000x200'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayApiFailing", alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertname="RelayApiFailing", alertstate="firing"}
+        eval_time: 4m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayApiFailing", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayApiFailing", alertstate="firing"}
+        eval_time: 10m30s
+
+  - name: a few failures among many requests
+    interval: 10s
+    input_series:
+      - series: 'relay_api_request_seconds_count{route="/api/v1/me", status="200"}'
+        values: '0+100x100'
+      - series: 'relay_api_failures_total'
+        values: '0+1x100'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayApiFailing", alertstate="firing"}
+        eval_time: 10m
+
+  - name: two failures and nothing else
+    interval: 10s
+    input_series:
+      - series: 'relay_api_request_seconds_count{route="/api/v1/me", status="503"}'
+        values: '0x5 2x95'
+      - series: 'relay_api_failures_total'
+        values: '0x5 2x95'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayApiFailing", alertstate="firing"}
+        eval_time: 3m
+
+  - name: a provider is down for a while
+    interval: 10s
+    input_series:
+      - series: 'relay_worker_attempts_total{result="SUCCEEDED"}'
+        values: '0+5x200'
+      - series: 'relay_worker_attempts_total{result="RETRY_WAIT"}'
+        values: '0+4x60 240x140'
+      - series: 'relay_worker_attempts_total{result="FAILED"}'
+        values: '0+1x60 60x140'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayAttemptsFailing", alertstate="firing"}
+        eval_time: 4m
+      - expr: ALERTS{alertname="RelayAttemptsFailing", alertstate="firing"}
+        eval_time: 9m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayAttemptsFailing", alertstate="firing", severity="warning"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayAttemptsFailing", alertstate="firing"}
+        eval_time: 16m
+
+  - name: some attempts fail, as usual
+    interval: 10s
+    input_series:
+      - series: 'relay_worker_attempts_total{result="SUCCEEDED"}'
+        values: '0+9x100'
+      - series: 'relay_worker_attempts_total{result="RETRY_WAIT"}'
+        values: '0+1x100'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayAttemptsFailing", alertstate="firing"}
+        eval_time: 15m
+
+  - name: a worker is killed
+    interval: 10s
+    input_series:
+      - series: 'relay_scheduler_recovered_attempts_total{code="LEASE_EXPIRED"}'
+        values: '0x5 6x100'
+      - series: 'relay_scheduler_recovered_attempts_total{code="REVIEW_REQUIRED"}'
+        values: '0x105'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayLeasesLost", alertstate="firing"}
+        eval_time: 40s
+      - expr: ALERTS{alertname="RelayLeasesLost", alertstate="firing"}
+        eval_time: 2m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayLeasesLost", alertstate="firing", severity="warning"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayLeasesLost", alertstate="firing"}
+        eval_time: 12m
+
+  - name: tasks exceed their own time limit
+    interval: 10s
+    input_series:
+      - series: 'relay_scheduler_recovered_attempts_total{code="TIMEOUT"}'
+        values: '0+1x100'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayLeasesLost", alertstate="firing"}
+        eval_time: 10m
+
+  - name: counters are wrong once
+    interval: 10s
+    input_series:
+      - series: 'relay_scheduler_inconsistencies_total{problem="RUN_COUNTERS"}'
+        values: '0x5 1x100'
+      - series: 'relay_scheduler_inconsistencies_total{problem="TENANT_COUNTERS"}'
+        values: '0x105'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayInconsistent", alertstate="firing"}
+        eval_time: 40s
+      - expr: ALERTS{alertname="RelayInconsistent", alertstate="firing"}
+        eval_time: 2m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayInconsistent", alertstate="firing", severity="critical", problem="RUN_COUNTERS"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayInconsistent", alertstate="firing"}
+        eval_time: 12m
+
+  - name: a schedule loses runs
+    interval: 10s
+    input_series:
+      - series: 'relay_scheduler_firings_total{result="BACKLOG_FULL"}'
+        values: '0x5 1x100'
+      - series: 'relay_scheduler_firings_total{result="STARTED"}'
+        values: '0+1x105'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayScheduledRunsLost", alertstate="firing"}
+        eval_time: 40s
+      - expr: ALERTS{alertname="RelayScheduledRunsLost", alertstate="firing"}
+        eval_time: 2m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayScheduledRunsLost", alertstate="firing", severity="warning"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayScheduledRunsLost", alertstate="firing"}
+        eval_time: 12m
+
+  - name: all connections are in use for a while
+    interval: 10s
+    input_series:
+      - series: 'relay_database_connections{job="relay-api", instance="a"}'
+        values: '10x100'
+      - series: 'relay_database_connections_max{job="relay-api", instance="a"}'
+        values: '10x100'
+      - series: 'relay_database_connections_idle{job="relay-api", instance="a"}'
+        values: '0x40 9x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayPoolBusy", alertstate="firing"}
+        eval_time: 4m
+      - expr: ALERTS{alertname="RelayPoolBusy", alertstate="firing"}
+        eval_time: 6m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayPoolBusy", alertstate="firing", severity="warning", job="relay-api", instance="a"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayPoolBusy", alertstate="firing"}
+        eval_time: 8m
+
+  - name: all connections are open but unused
+    interval: 10s
+    input_series:
+      - series: 'relay_database_connections{job="relay-api", instance="a"}'
+        values: '10x60'
+      - series: 'relay_database_connections_max{job="relay-api", instance="a"}'
+        values: '10x60'
+      - series: 'relay_database_connections_idle{job="relay-api", instance="a"}'
+        values: '10x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayPoolBusy", alertstate="firing"}
+        eval_time: 10m
+
+  - name: the collector is away for a while
+    interval: 10s
+    input_series:
+      - series: 'relay_trace_spans_total{result="failed"}'
+        values: '0x5 5x100'
+      - series: 'relay_trace_spans_total{result="sent"}'
+        values: '0+9x105'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayTracesLost", alertstate="firing"}
+        eval_time: 40s
+      - expr: ALERTS{alertname="RelayTracesLost", alertstate="firing"}
+        eval_time: 2m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayTracesLost", alertstate="firing", severity="info"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayTracesLost", alertstate="firing"}
+        eval_time: 12m

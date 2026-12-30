@@ -123,8 +123,16 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     'Time to answer a request',
     ['method', 'route', 'status'],
   );
+  const countFailure = options.metrics?.counter(
+    'relay_api_failures_total',
+    'Answers that say that Relay is at fault or overloaded, with a status of 500 or more',
+    [],
+    [{}],
+  );
   app.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions.url ?? 'unmatched';
+    // Whoever asks for the health every few seconds would drown the users.
+    if (reply.statusCode >= 500 && !route.startsWith('/health/')) countFailure?.();
     // A stream stays open for as long as someone watches, which says nothing about speed.
     const timed = request.routeOptions.config.stream !== true;
     // The route's pattern, not its URL, so that no ID and no unlimited set of values gets in.

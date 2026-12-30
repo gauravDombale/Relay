@@ -4,7 +4,7 @@ import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@pro
  * Values must come from a small, fixed set, because each combination is stored separately.
  * Never use tenant, run or task IDs: they also must not leave through a metrics page.
  */
-export type Labels = Readonly<Record<string, string>>;
+export type Labels<T = string> = Readonly<Record<string, T>>;
 
 const durationBuckets = [0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 
@@ -17,11 +17,15 @@ export class Metrics {
     collectDefaultMetrics({ register: this.#registry });
   }
 
-  /** Returns a function that counts one event, or `by` events. */
+  /**
+   * Returns a function that counts one event, or `by` events. Name the labels in `known` that are
+   * known from the start. They begin at 0, so that the first event is already seen as an increase.
+   */
   counter(
     name: string,
     help: string,
     labelNames: readonly string[] = [],
+    known: readonly Labels[] = [],
   ): (labels?: Labels, by?: number) => void {
     const counter = new Counter({
       name,
@@ -29,6 +33,7 @@ export class Metrics {
       labelNames: [...labelNames],
       registers: [this.#registry],
     });
+    for (const labels of known) counter.inc({ ...labels }, 0);
     return (labels = {}, by = 1) => {
       counter.inc({ ...labels }, by);
     };
@@ -39,12 +44,13 @@ export class Metrics {
     name: string,
     help: string,
     labelNames: readonly string[] = [],
+    buckets: readonly number[] = durationBuckets,
   ): (seconds: number, labels?: Labels) => void {
     const histogram = new Histogram({
       name,
       help,
       labelNames: [...labelNames],
-      buckets: durationBuckets,
+      buckets: [...buckets],
       registers: [this.#registry],
     });
     return (seconds, labels = {}) => {
@@ -60,6 +66,19 @@ export class Metrics {
       registers: [this.#registry],
       collect() {
         this.set(read());
+      },
+    });
+  }
+
+  /** As `gauge`, for several values that differ in one label. */
+  gauges(name: string, help: string, label: string, read: () => Labels<number>): void {
+    new Gauge({
+      name,
+      help,
+      labelNames: [label],
+      registers: [this.#registry],
+      collect() {
+        for (const [key, value] of Object.entries(read())) this.set({ [label]: key }, value);
       },
     });
   }

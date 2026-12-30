@@ -50,6 +50,8 @@ flowchart TD
 
 **Following a run.** Each run stores the trace of what started it, so the API's request and every worker's attempt appear in one trace, and their logs carry its ID. Spans go straight from each process to a collector, if one is configured. Nothing waits for it ([ADR 0012](adr/0012-tracing-through-stored-context.md)).
 
+**Watching the system.** With the profile `monitoring`, Prometheus reads the numbers of every process and decides about [alerts](low-level-design.md#11-metrics-and-alerts), the collector passes traces to Tempo, and Grafana shows both. These programs share a network with the API, the schedulers and the workers, but not with the database or the console. Relay works the same without them.
+
 Scheduler replicas are all active. They coordinate with row locks and unique constraints, so no leader election is needed.
 
 ## Components
@@ -104,7 +106,7 @@ Package boundaries are enforced by lint rules and TypeScript project references 
 | Keycloak (profile `auth`) | 768 MB |
 | Prometheus, Grafana, Tempo, Collector (profile `monitoring`) | 768 MB in total |
 
-The core stack with two workers needs about 1.8 GB. Running both optional profiles at once needs about 3.3 GB and will not fit. These are budgets to verify in Phase 1. The console used 156 MB when measured in slice 5.1.
+The core stack with two workers needs about 1.8 GB. Running both optional profiles at once needs about 3.3 GB and will not fit. These are budgets to verify in Phase 1. The console used 156 MB when measured in slice 5.1, and the four monitoring programs 237 MB in slice 6.4.
 
 **HA reference (design only, not deployed):**
 

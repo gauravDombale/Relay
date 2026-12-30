@@ -26,14 +26,26 @@ export interface OverdueRun {
   readonly runId: string;
 }
 
+export const inconsistencies = [
+  'RUN_COUNTERS',
+  'RUN_CANNOT_PROGRESS',
+  'TASKS_HELD_BACK',
+  'PENDING_PARENTS',
+  'TENANT_COUNTERS',
+] as const;
+
 export interface Inconsistency {
-  readonly problem:
-    | 'RUN_COUNTERS'
-    | 'RUN_CANNOT_PROGRESS'
-    | 'TASKS_HELD_BACK'
-    | 'PENDING_PARENTS'
-    | 'TENANT_COUNTERS';
+  readonly problem: (typeof inconsistencies)[number];
   readonly runId: string | null;
+}
+
+/** The whole system in numbers. Times are how long ago something should have happened, or 0. */
+export interface QueueStatus {
+  readonly ready: number;
+  readonly active: number;
+  /** Of the tasks that a worker could take now. Those that wait for a limit do not count. */
+  readonly oldestMs: number;
+  readonly lateMs: Readonly<Record<'runs' | 'leases' | 'retries' | 'schedules', number>>;
 }
 
 /** What a scheduler may do. Each method is one short transaction, for at most one tenant. */
@@ -51,4 +63,5 @@ export interface RecoveryQueue {
   /** Pages through all tenants. Starts at the beginning without `after`. */
   tenants(limit: number, after?: string): Promise<readonly string[]>;
   findInconsistencies(tenantId: string): Promise<readonly Inconsistency[]>;
+  status(): Promise<QueueStatus>;
 }

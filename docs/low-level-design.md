@@ -174,7 +174,7 @@ Lock order, for every transaction ([ADR 0004](adr/0004-lock-order-and-transition
 | `complete_task` | worker | tenant, run, task, children by id |
 | `control_run`, which calls `cancel_run` or `pause_run` | api | tenant, run, tasks by id |
 | `settle_expired`, `promote_retries`, `expire_run`, which calls `cancel_run` | scheduler | one tenant: tenant, runs by id, tasks by id |
-| `overdue_runs`, `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies` | scheduler | none; read only |
+| `overdue_runs`, `expired_leases`, `tenants_with_due_retries`, `tenants_after`, `find_inconsistencies`, `queue_status` | scheduler | none; read only |
 | `fire_schedule`, `retry_firing` | scheduler | schedule, tenant, new rows |
 | `due_schedules`, `schedules_with_backlog` | scheduler | none; read only |
 
@@ -521,3 +521,43 @@ One trace shows a run from what started it to its last attempt ([ADR 0012](adr/0
 |---|---|
 | `TRACES_ENDPOINT` | None, so nothing is sent. The full address, such as `https://collector.example/v1/traces`. Production requires HTTPS |
 | `TRACE_SAMPLE_PERCENT` | 100 |
+
+## 11. Metrics and alerts
+
+Each process offers its numbers at `/metrics`, for Prometheus. The API does so on a port of its own, `METRICS_PORT`, because users reach its main port. No label holds the ID of a tenant, run or worker.
+
+| Question | Metric |
+|---|---|
+| How is the API? | `relay_api_request_seconds`, `relay_api_failures_total` (status 500 or more, without health checks), `relay_api_limited_total` |
+| How much waits, and for how long? | `relay_queue_ready_tasks`, `relay_queue_active_tasks`, `relay_queue_oldest_seconds` |
+| How long did tasks wait? | `relay_worker_dispatch_seconds`, from the moment a task was ready until it was claimed. Includes waiting for limits |
+| How do attempts end? | `relay_worker_attempts_total` |
+| Does the scheduler do its work? | `relay_scheduler_last_sweep_timestamp_seconds`, `relay_scheduler_late_seconds` for runs, leases, retries and schedules, `relay_scheduler_pass_seconds` |
+| What did it repair or find? | `relay_scheduler_recovered_attempts_total`, `relay_scheduler_firings_total`, `relay_scheduler_inconsistencies_total` |
+| Is there room? | `relay_worker_slots`, `relay_worker_running_tasks`, `relay_database_connections` and its `_idle` and `_max`, processor and memory |
+
+- **Queue numbers:** each scheduler calls `queue_status` every 5 s. It returns one row for the whole system. If it fails, the numbers are missing instead of old.
+- **The oldest waiting task** counts only if a worker could take it now. A task that waits for a limit of its own workspace, workflow or type is as it should be, and wakes nobody. The function reads one task per workspace and type through the index for claims, so a long queue costs no more than a short one.
+- **Counters start at 0** for every known label. Otherwise the first error would not look like an increase.
+
+The rules are in [alerts.yaml](../infra/monitoring/alerts.yaml).
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `RelayServiceDown` | No API, scheduler or worker answers for 1 min | critical |
+| `RelaySchedulerStuck` | No sweep has finished for 30 s, for another 30 s | critical |
+| `RelaySchedulerLate` | Work has been overdue by more than 30 s for 1 min | warning |
+| `RelayPassFailing` | One kind of the scheduler's work has failed more than 3 times, and has not succeeded for 5 min | warning |
+| `RelayQueueOld` | A task that could run has waited for more than 30 s, for 1 min | critical |
+| `RelayDispatchSlow` | p95 of the waiting time is above 2 s for 5 min, and a task that could run is waiting | warning |
+| `RelayApiFailing` | More than 5% of the requests fail, and more than 5 in 5 min | critical |
+| `RelayAttemptsFailing` | More than 25% of the attempts fail for 5 min, and more than 10 | warning |
+| `RelayLeasesLost` | Workers lost more than 3 attempts in 10 min | warning |
+| `RelayInconsistent` | A stored counter disagrees with the rows | critical |
+| `RelayScheduledRunsLost` | Scheduled runs were skipped because too many waited | warning |
+| `RelayPoolBusy` | A process uses more than 80% of its connections for 5 min | warning |
+| `RelayTracesLost` | Spans did not reach the collector | info |
+
+**Limits of the monitoring stack:** Prometheus 192 MB, Grafana 256 MB, Tempo 192 MB and the collector 128 MB. A flood of traces must not end these programs: the collector holds at most 10,000 spans and then answers 503, and Tempo takes at most 1 MB per second, about four times what Relay sends at its highest measured speed. Relay counts what was refused. Numbers are kept for 7 days or 512 MB, and traces for 2 days.
+
+Each rule has a test with made-up numbers in which it fires, ends and stays quiet. `npm run test:alerts` also breaks the real local stack in two ways. The alerts about something that happened, such as a lost attempt, end 10 minutes after the last time; the others end when the state is good again. Alerts are shown, but **not sent to anybody**. An alert for old backups comes with the backups in Phase 7.

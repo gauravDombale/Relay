@@ -90,6 +90,8 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run format` | Fix formatting |
 | `npm run dev:up`, `dev:down` | Start or stop the local stack; data is kept |
 | `npm run dev:up:keycloak` | Start the local stack with a real sign-in provider |
+| `npm run dev:up:monitoring` | Start the local stack with dashboards, alerts and traces |
+| `npm run test:alerts` | Break the local stack for some minutes and check its alerts; needs `dev:up:monitoring` |
 | `npm run test:sign-in` | Check a real sign-in; needs `dev:up:keycloak` |
 | `npm run db:migrate` | Apply migrations to the local stack |
 | `npm run demo:seed -- <name>` | Give a development user a workspace with example runs; needs `dev:up` |

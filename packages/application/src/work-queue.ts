@@ -17,6 +17,8 @@ export interface ClaimedTask {
   readonly deadlineMs: number;
   /** The `traceparent` of what started the run. Null for runs of an earlier version. */
   readonly trace: string | null;
+  /** Since the task became ready, or its retry was due. Includes waiting for a limit. */
+  readonly waitedMs: number;
 }
 
 export interface ClaimRequest {

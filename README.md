@@ -54,6 +54,14 @@ Send the token as `x-csrf-token` with `POST`, `PUT`, `PATCH` and `DELETE`. All r
 
 To sign in through a real OpenID provider instead, start the stack with `npm run dev:up:keycloak` and open `http://localhost:3001`. The user is `demo`, and the password is in `infra/.secrets/keycloak_demo_password`. `npm run test:sign-in` checks the whole flow. Keycloak needs about 768 MB more memory.
 
+## Watch it
+
+```sh
+npm run dev:up:monitoring      # the same stack and data, with Prometheus, Grafana, Tempo and a collector
+```
+
+Open `http://localhost:3002` for the dashboard. The user is `admin`, and the password is in `infra/.secrets/grafana_admin_password`. Alerts are at `http://localhost:9090/alerts`. They are shown, but not sent to anybody. The four programs may use up to 768 MB together, so do not run them beside Keycloak on a small computer. `npm run dev:down` stops them too.
+
 ## Check it
 
 | Command | What it does |
@@ -61,6 +69,7 @@ To sign in through a real OpenID provider instead, start the stack with `npm run
 | `npm run check` | Format, lint, types, unit and contract tests, in parallel |
 | `npm run test:integration` | Tests against real PostgreSQL in Docker |
 | `npm run test:e2e` | Tests the console in a real browser. Run `npx playwright install chromium` once before |
+| `npm run test:alerts` | Pauses parts of the local stack, and checks that the alerts begin and end. Takes about 3 minutes and needs `dev:up:monitoring` |
 | `scripts/scan.sh secrets` | Searches the Git history for secrets |
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |
 | `scripts/scan.sh image relay/api:dev` | Scans a built image |

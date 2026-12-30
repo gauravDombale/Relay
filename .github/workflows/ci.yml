@@ -82,6 +82,22 @@ jobs:
           cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web}.txt
           exit "$status"
 
+  monitoring:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version }
+      - run: npm run dev:up:monitoring
+      - name: Grafana refuses a visitor
+        run: test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3002/api/datasources)" = 401
+      - run: npm run test:alerts
+      - if: failure()
+        run: docker compose -f infra/compose.yaml --profile monitoring logs --no-color
+      - run: npm run dev:down
+
   supply-chain:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
