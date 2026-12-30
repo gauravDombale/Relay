@@ -711,6 +711,8 @@ The first row was measured with steps of 100 tasks. They are half as large now.
 | Graceful drain works | Pass, under load |
 | No public exposure before this | Kept; every port of the local stack is open on this computer only |
 
+CI passed on commit `0a03cbf`, from a clean checkout: checks, integration, browser tests, the full stack, monitoring and the supply-chain scans.
+
 **For the owner to decide with this gate:**
 
 1. [ADR 0011](adr/0011-request-limits-per-address.md), limits per address, is proposed.
