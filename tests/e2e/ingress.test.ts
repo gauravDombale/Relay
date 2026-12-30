@@ -33,7 +33,7 @@ describe('misuse through the console', { concurrency: true }, () => {
   });
 
   /** Its own API and console, so that one test does not use up the limit of another. */
-  async function start() {
+  async function start(consoleSettings: NodeJS.ProcessEnv = {}) {
     const [apiPort, webPort] = [await freePort(), await freePort()];
     const origin = `http://127.0.0.1:${webPort}`;
     const api = startProcess('api', {
@@ -43,7 +43,7 @@ describe('misuse through the console', { concurrency: true }, () => {
       TRUSTED_PROXIES: '127.0.0.1',
       SIGN_INS_PER_MINUTE: String(signIns),
     });
-    running.push(api, startConsole(webPort, `http://127.0.0.1:${apiPort}`));
+    running.push(api, startConsole(webPort, `http://127.0.0.1:${apiPort}`, consoleSettings));
     await waitFor('the console and the API', async () => {
       const url = `${origin}/api/v1/me`;
       const answer = await fetch(url).catch(() => undefined);
@@ -75,6 +75,20 @@ describe('misuse through the console', { concurrency: true }, () => {
     assert.equal(page.status, 200);
     assert.match(page.url, /\/sign-in\?problem=TOO_MANY_REQUESTS$/);
     assert.match(await page.text(), /Too many attempts to sign in/);
+  });
+
+  it('counts what a named proxy reports, and nothing that stands before it', async () => {
+    const { origin, api } = await start({ TRUSTED_PROXIES: '127.0.0.1' });
+    const from = (address: string, claim: number) =>
+      signIn(origin, { 'x-forwarded-for': `203.0.113.${claim}, ${address}` });
+    const statuses: number[] = [];
+    for (let index = 0; index < signIns + 1; index += 1) {
+      statuses.push((await from('198.51.100.7', index)).status);
+    }
+    assert.deepEqual(statuses, [...Array<number>(signIns).fill(204), 429]);
+    assert.equal((await from('198.51.100.8', 0)).status, 204, 'another visitor is not affected');
+    assert.match(api.output(), /"address":"198\.51\.100\.7"/);
+    assert.ok(!api.output().includes('203.0.113.'));
   });
 
   it('refuses a body that is too large, with and without an announced length', async () => {

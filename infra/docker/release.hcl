@@ -3,7 +3,7 @@ variable "VERSION" {}
 variable "COMMIT" {}
 
 group "default" {
-  targets = ["api", "scheduler", "worker", "migrate", "web"]
+  targets = ["api", "scheduler", "worker", "migrate", "web", "proxy"]
 }
 
 target "image" {
@@ -45,4 +45,11 @@ target "web" {
   dockerfile = "infra/docker/Dockerfile.web"
   args       = { RELAY_VERSION = VERSION }
   tags       = ["relay/web:${VERSION}"]
+}
+
+target "proxy" {
+  inherits   = ["image"]
+  dockerfile = "infra/docker/Dockerfile.proxy"
+  args       = { RELAY_VERSION = VERSION }
+  tags       = ["relay/proxy:${VERSION}"]
 }

@@ -10,7 +10,9 @@ import { text } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 
-const names = ['api', 'scheduler', 'worker', 'migrate', 'web'];
+const names = ['api', 'scheduler', 'worker', 'migrate', 'web', 'proxy'];
+/** The program of an image. It must be there, or the image was not read completely. */
+const programOf = (name) => `usr/local/bin/${name === 'proxy' ? 'caddy' : 'node'}`;
 const run = promisify(execFile);
 const output = async (program, args, options = {}) =>
   (await run(program, args, { maxBuffer: 64 * 1024 * 1024, ...options })).stdout.trim();
@@ -24,7 +26,7 @@ async function inspect(image) {
 }
 
 /** The paths in an image, read without starting it. */
-async function filesIn(image) {
+async function filesIn(image, program) {
   const container = await output('docker', ['create', '--network', 'none', image]);
   try {
     const copy = spawn('docker', ['export', container], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -34,7 +36,7 @@ async function filesIn(image) {
     const [names, [code]] = await Promise.all([text(list.stdout), once(list, 'exit')]);
     const paths = names.trim().split('\n');
     // An image that was read in part would look clean.
-    if (code !== 0 || !paths.includes('usr/local/bin/node')) refuse(`cannot read ${image}`);
+    if (code !== 0 || !paths.includes(program)) refuse(`cannot read ${image}`);
     return paths;
   } finally {
     await run('docker', ['rm', container]);
@@ -71,7 +73,7 @@ async function contentProblems(name, release) {
     problems.push(`${name}: does not know its version`);
   }
   if (user !== 'nonroot') problems.push(`${name}: runs as ${user || 'root'}`);
-  const files = await filesIn(id);
+  const files = await filesIn(id, programOf(name));
   for (const [pattern, what] of forbidden) {
     const file = files.find((path) => pattern.test(path));
     if (file !== undefined) problems.push(`${name}: contains ${what} (${file})`);
@@ -79,14 +81,14 @@ async function contentProblems(name, release) {
   return problems;
 }
 
-async function verify(release) {
+export async function verify(release) {
   for (const check of [identityProblems, contentProblems]) {
     const problems = (await Promise.all(names.map((name) => check(name, release)))).flat();
     if (problems.length > 0) refuse(`release refused:\n  ${problems.join('\n  ')}`);
   }
 }
 
-async function build(revision) {
+export async function build(revision) {
   const commit = await output('git', [
     'rev-parse',
     '--verify',
@@ -135,19 +137,24 @@ async function build(revision) {
   return file;
 }
 
-const [command, argument] = process.argv.slice(2);
-try {
+export const load = async (file) => JSON.parse(await readFile(file, 'utf8'));
+
+async function main([command, argument]) {
   if (command === 'build') {
     console.log(await build(argument ?? 'HEAD'));
   } else if (command === 'verify' && argument !== undefined) {
-    const release = JSON.parse(await readFile(argument, 'utf8'));
+    const release = await load(argument);
     await verify(release);
     console.log(`release ${release.version}: all ${names.length} images are the released ones`);
   } else {
     console.error('usage: node scripts/release.mjs build [commit] | verify <release file>');
     process.exitCode = 2;
   }
-} catch (error) {
-  console.error(error.stderr?.trim() || error.message);
-  process.exitCode = 1;
+}
+
+if (import.meta.main) {
+  await main(process.argv.slice(2)).catch((error) => {
+    console.error(error.stderr?.trim() || error.message);
+    process.exitCode = 1;
+  });
 }

@@ -1,0 +1,24 @@
+# The HTTPS proxy of staging: Caddy and its settings, and nothing else.
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+ARG GO_IMAGE=golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
+
+# Built here, because the official program contains a Go version and libraries with known problems.
+# go.sum holds a checksum for everything that is downloaded.
+FROM ${GO_IMAGE} AS build
+WORKDIR /src
+COPY infra/docker/caddy ./
+RUN go mod download && go mod verify
+RUN mkdir -p /out/usr/local/bin /state \
+  && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/usr/local/bin/caddy .
+COPY infra/staging/Caddyfile /out/etc/caddy/Caddyfile
+
+FROM ${RUNTIME_IMAGE} AS runtime
+COPY --from=build /out/ /
+# A new volume takes over this owner, so the program can write there without being root.
+COPY --from=build --chown=nonroot:nonroot /state /data
+USER nonroot
+ENV XDG_DATA_HOME=/data
+# Last, so that a new version does not build everything again.
+ARG RELAY_VERSION=development
+ENV RELAY_VERSION=${RELAY_VERSION}
+ENTRYPOINT ["/usr/local/bin/caddy", "run", "--config", "/etc/caddy/Caddyfile"]

@@ -1,0 +1,66 @@
+# The only program that is reachable in staging (ADR 0013). It ends HTTPS.
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	log {
+		# Addresses can carry sign-in codes, and headers can carry sessions.
+		format filter {
+			request>uri delete
+			request>headers delete
+		}
+	}
+	servers {
+		protocols h1 h2
+		max_header_size 16KB
+		timeouts {
+			read_header 10s
+			read_body 15s
+			idle 2m
+		}
+	}
+}
+
+(upstream) {
+	# Tries again until a program that is starting accepts connections.
+	lb_try_duration 5s
+	lb_try_interval 200ms
+	# Never repeats a request that may change something: only the client knows whether that is
+	# safe. Failed connections are not affected, because nothing was sent yet. A GET can still be
+	# repeated once, if a connection that was kept open breaks.
+	lb_retry_match {
+		method NEVER
+	}
+	transport http {
+		dial_timeout 1s
+	}
+}
+
+{$RELAY_ORIGIN} {
+	# "internal" lets Caddy issue the certificate itself. An e-mail address here would ask a public
+	# authority, which needs a real domain.
+	tls {$TLS_ISSUER:internal}
+	header {
+		-Server
+		-Via
+	}
+	# Above the console's own limit, so that people get Relay's explanation and not an empty page.
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy {$CONSOLE:web:3000} {
+		import upstream
+	}
+}
+
+# Stands in for a sign-in provider that somebody else would run.
+{$PROVIDER_ORIGIN} {
+	tls {$TLS_ISSUER:internal}
+	header {
+		-Server
+		-Via
+	}
+	reverse_proxy {$PROVIDER:keycloak:8080} {
+		import upstream
+	}
+}

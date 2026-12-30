@@ -72,7 +72,7 @@ jobs:
   # What would be deployed: images without the development login, built from this commit.
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -87,7 +87,7 @@ jobs:
           version="$(git rev-parse HEAD | cut -c1-12)"
           scripts/ci-failures.sh scripts/scan.sh image "relay/api:$version" || status=1
           pids=()
-          for image in scheduler worker migrate web; do
+          for image in scheduler worker migrate web proxy; do
             scripts/ci-failures.sh scripts/scan.sh image "relay/$image:$version" >"$RUNNER_TEMP/$image.txt" 2>&1 &
             pids+=($!)
           done
@@ -96,8 +96,16 @@ jobs:
           scripts/ci-failures.sh scripts/scan.sh image "$postgres" >"$RUNNER_TEMP/postgres.txt" 2>&1 &
           pids+=($!)
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
-          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,postgres}.txt
+          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,proxy,postgres}.txt
           exit "$status"
+      - run: npm run staging:up
+      - run: scripts/ci-failures.sh npm run test:staging
+      # A second start keeps the data and the certificates.
+      - run: npm run staging:up
+      - run: scripts/ci-failures.sh npm run test:staging
+      - if: failure()
+        run: docker ps --all --quiet --filter label=com.docker.compose.project=relay-staging | xargs --max-args=1 docker logs --tail 100
+      - run: npm run staging:down
 
   monitoring:
     runs-on: ubuntu-24.04

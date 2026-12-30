@@ -17,7 +17,7 @@ Until now anyone who reached Relay could send any number of requests and sign-in
 - `@fastify/rate-limit`, from the approved list, counts in the memory of each API process. Defaults: 6,000 requests and 60 sign-in requests per address and minute. Both can be changed but not switched off. An IPv6 customer counts as one /64 network.
 - The counts are not state in the sense of the first invariant. Losing them only starts a new minute.
 - The API believes `x-forwarded-for` only from the addresses in `TRUSTED_PROXIES`. The default is nobody. Ranges larger than an IPv4 /8 or an IPv6 /16 are refused at the start.
-- The console replaces `x-forwarded-for` with the address that is really connected, before its framework sees the request.
+- The console replaces `x-forwarded-for` with the address that is really connected, before its framework sees the request. Since slice 7.2 it can name proxies of its own in `TRUSTED_PROXIES`. From those it takes the last entry, which the proxy added; everything before it came from the visitor.
 - In the local stack, console and API share a network of their own with fixed addresses. The console left the network of the database.
 
 ## Consequences

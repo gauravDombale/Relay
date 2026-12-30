@@ -1,0 +1,215 @@
+# A release with production settings, on this computer. Start it with `npm run staging:up`.
+# It shares nothing with the development stack. One computer is not highly available.
+name: relay-staging
+
+x-service: &service
+  init: true
+  # The exact images of a release, by content. They are never downloaded or built here.
+  pull_policy: never
+  # Longer than SHUTDOWN_TIMEOUT_MS, so that a program can end by itself.
+  stop_grace_period: 15s
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  mem_limit: 192m
+  pids_limit: 100
+  networks: [database]
+
+x-environment: &environment
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_HOST: postgres
+  DB_TLS: verify-full
+  DB_TLS_CA_FILE: /run/certificates/database.crt
+
+x-healthcheck: &healthcheck
+  test:
+    - CMD
+    - /usr/local/bin/node
+    - -e
+    - "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(Number(!r.ok)), () => process.exit(1))"
+  interval: 5s
+  timeout: 4s
+  retries: 6
+  start_period: 30s
+  start_interval: 1s
+
+services:
+  # The only program with a published port.
+  proxy:
+    <<: *service
+    image: ${IMAGE_PROXY:?start this stack with npm run staging:up}
+    environment:
+      RELAY_ORIGIN: ${RELAY_ORIGIN}
+      PROVIDER_ORIGIN: ${PROVIDER_ORIGIN}
+      GOMEMLIMIT: 100MiB
+    volumes: ['certificates:/data']
+    ports: ['127.0.0.1:${STAGING_PORT}:${STAGING_PORT}']
+    networks:
+      edge: {}
+      front: { ipv4_address: 172.31.252.2 }
+      provider: {}
+      # The API reaches the sign-in provider here, at the same address as a browser.
+      sign-in: { aliases: ['${PROVIDER_HOST}'] }
+
+  postgres:
+    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    restart: unless-stopped
+    command: [postgres, -c, shared_buffers=192MB, -c, max_connections=100]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
+    secrets:
+      - postgres_superuser_password
+      - relay_migrator_password
+      - relay_api_password
+      - relay_scheduler_password
+      - relay_worker_password
+    volumes:
+      - data:/var/lib/postgresql
+      - ../docker/postgres/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - ./postgres/20-tls.sh:/docker-entrypoint-initdb.d/20-tls.sh:ro
+    networks: [database]
+    mem_limit: 768m
+    shm_size: 128m
+    healthcheck:
+      # Over TCP, so the temporary server used during first setup does not count as ready.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=relay_api, --dbname=relay]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  migrate:
+    <<: *service
+    restart: 'no'
+    profiles: [migrate]
+    image: ${IMAGE_MIGRATE}
+    environment:
+      <<: *environment
+      DB_PASSWORD_FILE: /run/secrets/relay_migrator_password
+    secrets: [relay_migrator_password]
+    volumes: ['./.state/database.crt:/run/certificates/database.crt:ro']
+
+  api:
+    <<: *service
+    image: ${IMAGE_API}
+    environment:
+      <<: *environment
+      DB_PASSWORD_FILE: /run/secrets/relay_api_password
+      PUBLIC_ORIGIN: ${RELAY_ORIGIN}
+      # The console. It reports which address each request came from.
+      TRUSTED_PROXIES: 172.31.253.2
+      OIDC_ISSUER: ${PROVIDER_ORIGIN}/realms/relay
+      OIDC_CLIENT_ID: relay
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_password
+      # The local authority that signed the proxy's certificate.
+      NODE_EXTRA_CA_CERTS: /run/certificates/proxy.crt
+    secrets: [relay_api_password, oidc_client_password]
+    volumes:
+      - ./.state/database.crt:/run/certificates/database.crt:ro
+      - ./.state/proxy.crt:/run/certificates/proxy.crt:ro
+    healthcheck: *healthcheck
+    networks:
+      database: {}
+      sign-in: {}
+      console: { ipv4_address: 172.31.253.3 }
+
+  web:
+    <<: *service
+    image: ${IMAGE_WEB}
+    mem_limit: 256m
+    environment:
+      API_ORIGIN: http://api:3000
+      TRUSTED_PROXIES: 172.31.252.2
+    healthcheck:
+      <<: *healthcheck
+      test:
+        - CMD
+        - /usr/local/bin/node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/live').then((r) => process.exit(Number(!r.ok)), () => process.exit(1))"
+    networks:
+      front: { ipv4_address: 172.31.252.3 }
+      console: { ipv4_address: 172.31.253.2 }
+
+  scheduler:
+    <<: *service
+    image: ${IMAGE_SCHEDULER}
+    environment:
+      <<: *environment
+      DB_PASSWORD_FILE: /run/secrets/relay_scheduler_password
+    secrets: [relay_scheduler_password]
+    volumes: ['./.state/database.crt:/run/certificates/database.crt:ro']
+    healthcheck: *healthcheck
+
+  worker:
+    <<: *service
+    image: ${IMAGE_WORKER}
+    scale: 2
+    environment:
+      <<: *environment
+      DB_PASSWORD_FILE: /run/secrets/relay_worker_password
+    secrets: [relay_worker_password]
+    volumes: ['./.state/database.crt:/run/certificates/database.crt:ro']
+    healthcheck: *healthcheck
+
+  # Stands in for a sign-in provider that somebody else would run. Not part of a release.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 768m
+    pids_limit: 300
+    entrypoint: [/bin/bash, /relay/start.sh, start]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_HOSTNAME: ${PROVIDER_ORIGIN}
+      KC_DB: dev-file
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: 'true'
+      RELAY_ORIGIN: ${RELAY_ORIGIN}
+    secrets: [keycloak_admin_password, keycloak_demo_password, oidc_client_password]
+    volumes:
+      - ../docker/keycloak/start.sh:/relay/start.sh:ro
+      - ../docker/keycloak/healthy.sh:/relay/healthy.sh:ro
+      - ../docker/keycloak/relay-realm.json:/opt/keycloak/data/import/relay-realm.json:ro
+    networks: [provider]
+    healthcheck:
+      test: [CMD, /bin/bash, /relay/healthy.sh]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+      start_period: 120s
+      start_interval: 2s
+
+# `internal` networks have no way out of this computer. Only the proxy is in one that has.
+networks:
+  edge: {}
+  front:
+    internal: true
+    ipam: { config: [{ subnet: 172.31.252.0/29 }] }
+  console:
+    internal: true
+    ipam: { config: [{ subnet: 172.31.253.0/29 }] }
+  database: { internal: true }
+  provider: { internal: true }
+  sign-in: { internal: true }
+
+volumes:
+  data: {}
+  certificates: {}
+
+secrets:
+  postgres_superuser_password: { file: ./.secrets/postgres_superuser_password }
+  relay_migrator_password: { file: ./.secrets/relay_migrator_password }
+  relay_api_password: { file: ./.secrets/relay_api_password }
+  relay_scheduler_password: { file: ./.secrets/relay_scheduler_password }
+  relay_worker_password: { file: ./.secrets/relay_worker_password }
+  oidc_client_password: { file: ./.secrets/oidc_client_password }
+  keycloak_admin_password: { file: ./.secrets/keycloak_admin_password }
+  keycloak_demo_password: { file: ./.secrets/keycloak_demo_password }

@@ -54,7 +54,14 @@ describe('a release', () => {
     const head = await run('git', ['rev-parse', 'HEAD'], folder);
     assert.equal(release.commit, head.text.trim());
     assert.equal(release.version, release.commit.slice(0, 12));
-    assert.deepEqual(Object.keys(release.images), ['api', 'scheduler', 'worker', 'migrate', 'web']);
+    assert.deepEqual(Object.keys(release.images), [
+      'api',
+      'scheduler',
+      'worker',
+      'migrate',
+      'web',
+      'proxy',
+    ]);
     const verified = await verify();
     assert.equal(verified.code, 0, verified.text);
   });

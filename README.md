@@ -62,6 +62,16 @@ npm run dev:up:monitoring      # the same stack and data, with Prometheus, Grafa
 
 Open `http://localhost:3002` for the dashboard. The user is `admin`, and the password is in `infra/.secrets/grafana_admin_password`. Alerts are at `http://localhost:9090/alerts`. They are shown, but not sent to anybody. The four programs may use up to 768 MB together, so do not run them beside Keycloak on a small computer. `npm run dev:down` stops them too.
 
+## Run it like production
+
+```sh
+npm run staging:up       # builds the last commit as a release, and starts it with production settings
+npm run test:staging     # checks it from outside, through HTTPS
+npm run staging:down     # stops it; data is kept
+```
+
+Open `https://relay.localhost:8443`. The user is `demo`, and the password is in `infra/staging/.secrets/keycloak_demo_password`. The browser warns about the certificate, because only this stack trusts it. Staging can run beside the development stack.
+
 ## Check it
 
 | Command | What it does |

@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1 is built.
+**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1 and 7.2 are built.
 
 ## Phase 0 checklist
 
@@ -749,8 +749,37 @@ The [backlog](backlog.md) splits the phase into five slices.
 
 **Limits:** a release stays on the computer that built it, and its file is not signed. Building a commit again on another computer gives images with other IDs. The images have not yet run with production settings; that is slice 7.2.
 
+### Slice 7.2, 2026-12-30
+
+- **Staging:** `npm run staging:up` starts a release with production settings on this computer. Relay had never run with them before. See [deployment](architecture.md#deployment).
+- **HTTPS:** Caddy is the only program with an open port ([ADR 0013](adr/0013-https-proxy.md), approved by the owner on 2026-12-30).
+- **Closed networks:** no program of Relay can reach the internet any more. This closes the limit from slice 6.5, in staging.
+- **Real addresses behind a proxy:** the console can name a proxy that it believes.
+
+| Risk | Control | Proof |
+|---|---|---|
+| Something else than HTTPS can be reached | One published port, on this computer only | The test lists every port, and tries HTTP and an old protocol |
+| Database traffic is readable, or goes to an impostor | TLS 1.3 only, and the certificate is checked | A connection without encryption and one with a wrong certificate are refused |
+| Visitors invent addresses behind the new proxy | Only the entry that a named proxy added counts | Made-up addresses through the real proxy, and unit tests |
+| The proxy repeats a request that changes something | It never does | A program that breaks off after it received a request |
+| Sign-in codes get into the proxy's log | Addresses and headers are left out | A planted code, cookie and token |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 180 unit, 17 contract, 524 integration and 53 browser tests, none skipped |
+| Staging, from outside | 12 of 12 pass: a real sign-in, a run with live events, and what must not work |
+| Deliberate mistakes in staging and the console's address rule | 10 of 10 caught. One was missed at first and made the port test stricter |
+| Memory | About 570 MB for all programs without load, beside the development stack |
+
+**Problems the checks found, now fixed:**
+
+- The official Caddy 2.11.9 contains a Go version and libraries with at least six known high-severity problems. Relay builds the same version itself with corrected ones. **The owner approved Caddy, but not yet that it is built here.**
+- The first text of ADR 0013 promised that the proxy never repeats a request. A GET can be repeated once when a kept connection breaks; a request that changes something is not.
+
+**Limits:** Keycloak only stands in for a real provider, and forgets its sessions when it restarts. The database's certificate lasts two years and is not renewed. After a change to a network in `compose.yaml`, staging must be stopped once before it starts again. Docker hides the visitors' real addresses here, so all share one limit. Monitoring is not part of staging. There is one replica of each program except the worker, so an upgrade still interrupts; that is slice 7.3.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. The owner's decision on [ADR 0013](adr/0013-https-proxy.md), which adds Caddy to end HTTPS. Then slice 7.2.
+1. Slice 7.3: upgrade and rollback of the running staging stack under load.
