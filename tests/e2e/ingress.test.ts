@@ -92,7 +92,7 @@ describe('misuse through the console', { concurrency: true }, () => {
   });
 
   it('refuses a body that is too large, with and without an announced length', async () => {
-    const { origin } = await start();
+    const { origin, api } = await start();
     const body = JSON.stringify({ name: randomBytes(1_500_000).toString('hex') });
     for (const length of [{ 'content-length': body.length }, {}]) {
       const { status, text } = await new Promise<{ status?: number; text: string }>(
@@ -116,8 +116,26 @@ describe('misuse through the console', { concurrency: true }, () => {
       assert.equal(status, 413);
       assert.match(text, /PAYLOAD_TOO_LARGE/);
     }
+    // The console refuses an announced one itself. The API would close the connection on it.
+    assert.equal(api.output().split('"code":"PAYLOAD_TOO_LARGE"').length - 1, 1);
     // The console still works afterwards.
     assert.equal((await signIn(origin, {})).status, 204);
+  });
+
+  it('gives the reason of a refusal, also when the request is large', async () => {
+    const { origin } = await start();
+    const body = JSON.stringify({ name: randomBytes(550_000).toString('hex') });
+    // The API knows its answer before the body has arrived.
+    const statuses = new Map<number, number>();
+    for (let index = 0; index < 100; index += 1) {
+      const { status } = await fetch(`${origin}/api/v1/tenants`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        ...(index % 2 === 0 ? { body } : { body: new Blob([body]).stream(), duplex: 'half' }),
+      });
+      statuses.set(status, (statuses.get(status) ?? 0) + 1);
+    }
+    assert.deepEqual([...statuses], [[401, 100]]);
   });
 
   it('cuts off a request that never finishes', async () => {

@@ -766,7 +766,7 @@ The [backlog](backlog.md) splits the phase into five slices.
 
 | Check | Result |
 |---|---|
-| Unit, contract, integration and browser tests | Pass; 180 unit, 17 contract, 524 integration and 54 browser tests, none skipped |
+| Unit, contract, integration and browser tests | Pass; 180 unit, 19 contract, 524 integration and 55 browser tests, none skipped |
 | Staging, from outside | 13 of 13 pass: a real sign-in, a run with live events, and what must not work |
 | Deliberate mistakes in staging and the console's address rule | 10 of 10 caught. One was missed at first and made the port test stricter |
 | Memory | About 570 MB for all programs without load, beside the development stack |
@@ -776,6 +776,8 @@ The [backlog](backlog.md) splits the phase into five slices.
 - The official Caddy 2.11.9 contains a Go version and libraries with at least six known high-severity problems. Relay builds the same version itself with corrected ones. **The owner approved Caddy, but not yet that it is built here.**
 - The first text of ADR 0013 promised that the proxy never repeats a request. A GET can be repeated once when a kept connection breaks; a request that changes something is not.
 - On Linux, the API and the workers could not read the proxy's certificate, because Docker copies it with rights for one user only. Docker on a Mac ignores that, so only CI showed it. The rights are now set, and a test checks them on every system.
+- The test of invented addresses looked for a log line before Docker had passed it on. It now waits for the line, for a limited time, and compares the address with those of all programs.
+- A large request that the API refused early (401, 413, 415 or 429) sometimes became an error 500. The API closed the connection while the console was still sending. CI showed it once; on Linux it was 3 of 480 requests. The API now waits for the rest of the request, up to 1.3 MB, and the console refuses a request itself that announces too much. A test makes this happen every time, and failed before the fix.
 - A table wider than a phone could not be reached with the keyboard for a moment after it appeared. The page waited for the browser to report the size, which takes longer on a slow computer. It now measures before it shows the table. A new test turns the browser's report off, and failed before the fix.
 
 **Limits:** Keycloak only stands in for a real provider, and forgets its sessions when it restarts. The database's certificate lasts two years and is not renewed. After a change to a network in `compose.yaml`, staging must be stopped once before it starts again. Docker hides the visitors' real addresses here, so all share one limit. Monitoring is not part of staging. There is one replica of each program except the worker, so an upgrade still interrupts; that is slice 7.3.

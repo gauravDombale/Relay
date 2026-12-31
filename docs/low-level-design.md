@@ -201,8 +201,10 @@ Rules for all functions: one round trip, `READ COMMITTED`, `lock_timeout` 500 ms
 | Ready tasks in the whole system | 100,000 | Start and rerun, approximate | 503 `TEMPORARILY_UNAVAILABLE` |
 | Requests per address and minute | 6,000 | Every request, per API process ([ADR 0011](adr/0011-request-limits-per-address.md)) | 429 `TOO_MANY_REQUESTS` |
 | Sign-in requests per address and minute | 60 | `/auth/login` and `/auth/callback`, per API process | The same; a browser is led to the sign-in page |
-| Size of a request | 1.2 MB | API; the console holds at most 1.3 MB | 413 `PAYLOAD_TOO_LARGE` |
+| Size of a request | 1.2 MB | API, and the console if the size is announced; it holds at most 1.3 MB of any other | 413 `PAYLOAD_TOO_LARGE` |
 | Time to receive a request | 10 s | API within 1 s; console within 30 s, because Node looks that often | 408 or a closed connection |
+
+An answer that the API knows early, such as 401, 413 or 429, waits until the request has arrived, up to 1.3 MB. Otherwise the API would close the connection while the console still sends, and the visitor could get a 500 instead.
 
 - **Per run:** running and admitted tasks together never exceed the limit. `admit_tasks` lets the oldest waiting task through whenever an attempt ends, a retry becomes ready or a run resumes. The others stay out of the ready index, so a claim never reads past them. The reconciler reports `TASKS_HELD_BACK` if a task waits for no reason.
 - A run gives its places in order. If no worker supports the task that is next, or its type is at its limit, it still keeps its place.
