@@ -1,6 +1,6 @@
 # ADR 0014: A new release starts beside the old one
 
-Status: Proposed · 2026-12-31 · Refines [ADR 0007](0007-deployment-and-retention.md) and [ADR 0013](0013-https-proxy.md)
+Status: Accepted · 2026-12-31 · Refines [ADR 0007](0007-deployment-and-retention.md) and [ADR 0013](0013-https-proxy.md)
 
 ## Context
 An upgrade must lose no accepted run and refuse no request. A program that stops refuses new connections at once, so something must already have sent new requests elsewhere. Browsers also load a page and its scripts in several requests, which must not come from two versions.

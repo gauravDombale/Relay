@@ -17,7 +17,7 @@ With production settings, Relay refuses plain HTTP: the console's address and th
 - Locally, it issues its own certificates. The same file works with public ones, which would need a domain and a separate decision about exposure.
 - It replaces what a visitor claims about their address, and the console trusts only this proxy. The limits per address ([ADR 0011](0011-request-limits-per-address.md)) then see real addresses.
 - Its administration interface is off, and it runs without root, a shell or any special right.
-- **Built here from its source**, with every library fixed by a checksum. The official 2.11.9 contains a Go version and libraries with six known high-severity problems, some of them in handling HTTP. The same version built with Go 1.27.5 has none with a fix left. This was found while building slice 7.2, after the approval.
+- **Built here from its source**, with every library fixed by a checksum. The official 2.11.9 contains a Go version and libraries with six known high-severity problems, some of them in handling HTTP. The same version built with Go 1.27.5 has none with a fix left. This was found while building slice 7.2, after the approval; the owner approved it on 2026-12-31.
 
 ## Consequences
 - One more image to scan and update. Because it is built here, a new Go version is also our task, until an official release catches up. It is in the path of every browser request.

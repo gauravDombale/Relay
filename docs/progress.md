@@ -773,7 +773,7 @@ The [backlog](backlog.md) splits the phase into five slices.
 
 **Problems the checks found, now fixed:**
 
-- The official Caddy 2.11.9 contains a Go version and libraries with at least six known high-severity problems. Relay builds the same version itself with corrected ones. **The owner approved Caddy, but not yet that it is built here.**
+- The official Caddy 2.11.9 contains a Go version and libraries with at least six known high-severity problems. Relay builds the same version itself with corrected ones. The owner approved this on 2026-12-31.
 - The first text of ADR 0013 promised that the proxy never repeats a request. A GET can be repeated once when a kept connection breaks; a request that changes something is not.
 - On Linux, the API and the workers could not read the proxy's certificate, because Docker copies it with rights for one user only. Docker on a Mac ignores that, so only CI showed it. The rights are now set, and a test checks them on every system.
 - The test of invented addresses failed when it ran twice within a minute, as in CI, because Relay reports a refused address only once a minute. It now also accepts the report of the minute before, and compares the address with those of all programs. An earlier explanation, that Docker passes lines on late, was wrong.
@@ -785,7 +785,7 @@ The [backlog](backlog.md) splits the phase into five slices.
 
 ### Slice 7.3, 2026-12-31
 
-- **Upgrade:** `npm run staging:up` puts a new release in the place of a running one. It starts beside the old one, gets all new requests at once, and the old one stops after its open requests have ended ([ADR 0014](adr/0014-upgrades-beside-the-old-release.md), **proposed, not approved yet**).
+- **Upgrade:** `npm run staging:up` puts a new release in the place of a running one. It starts beside the old one, gets all new requests at once, and the old one stops after its open requests have ended ([ADR 0014](adr/0014-upgrades-beside-the-old-release.md), approved by the owner on 2026-12-31, after it was built).
 - **Rollback:** `npm run staging:rollback` does the same with the release before. The schema stays.
 - **The previous version on the new schema:** `npm run test:previous` runs the old version's own tests on today's schema, and refuses a published migration that changed. In CI for each push.
 
@@ -820,5 +820,5 @@ The [backlog](backlog.md) splits the phase into five slices.
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. The owner decides on ADR 0014, and on Caddy being built from source ([ADR 0013](adr/0013-https-proxy.md)).
-2. Slice 7.4: encrypted backups and a measured restore. A backup program would be a new dependency, so it needs a decision record and approval first.
+1. The owner decides on [ADR 0015](adr/0015-backups-with-pgbackrest.md): pgBackRest for backups. Nothing is installed yet.
+2. Then slice 7.4: encrypted backups and a measured restore.
