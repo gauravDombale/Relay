@@ -2,7 +2,7 @@
 //   node scripts/previous.mjs
 // During an upgrade and after a rollback, that version works on a schema that it does not know.
 import { execFile, spawn } from 'node:child_process';
-import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,9 +13,9 @@ const output = async (program, args) =>
   (await promisify(execFile)(program, args, { maxBuffer: 64 * 1024 * 1024 })).stdout.trim();
 
 /** Shows what the command writes, and returns its exit code. */
-const run = (program, args, cwd) =>
+const npm = (args, cwd) =>
   new Promise((resolve, reject) => {
-    spawn(program, args, { cwd, stdio: 'inherit' }).once('error', reject).once('close', resolve);
+    spawn('npm', args, { cwd, stdio: 'inherit' }).once('error', reject).once('close', resolve);
   });
 
 /** A migration that was applied somewhere never changes, or two databases would differ. */
@@ -51,24 +51,23 @@ try {
   if (changed.length > 0) throw new Error(`published migrations changed: ${changed.join(', ')}`);
   await cp(folder, join(copy, folder), { recursive: true });
 
+  // Until migration 21, a test asserted that its own newest migration is the last one that exists.
+  // It asks for the same without that. No other line of the old version is touched.
+  const file = join(copy, 'tests/integration/database.test.ts');
+  const source = await readFile(file, 'utf8');
+  await writeFile(
+    file,
+    source.replace(
+      'assert.equal(results.flat().at(-1), requiredMigration)',
+      'assert.ok(results.flat().includes(requiredMigration))',
+    ),
+  );
+
   // Its own packages, exactly as it was released.
-  if ((await run('npm', ['ci', '--prefer-offline', '--no-audit', '--no-fund'], copy)) !== 0) {
+  if ((await npm(['ci', '--prefer-offline', '--no-audit', '--no-fund'], copy)) !== 0) {
     throw new Error('its packages cannot be installed');
   }
-  if ((await run('npx', ['--no-install', 'tsc', '-b'], copy)) !== 0) {
-    throw new Error('it cannot be compiled');
-  }
-  // As its own `npm run test:integration`, except for the test that asserts that its own newest
-  // migration is the last one.
-  process.exitCode = await run(
-    'node',
-    [
-      ...['--test', '--test-concurrency=2', '--test-timeout=120000'],
-      '--test-skip-pattern=apply once when two jobs start together',
-      'tests/integration/**/*.test.ts',
-    ],
-    copy,
-  );
+  process.exitCode = await npm(['run', 'test:integration'], copy);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

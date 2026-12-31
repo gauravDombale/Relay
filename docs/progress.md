@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1 and 7.2 are built.
+**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1, 7.2 and 7.3 are built.
 
 ## Phase 0 checklist
 
@@ -780,10 +780,45 @@ The [backlog](backlog.md) splits the phase into five slices.
 - A large request that the API refused early (401, 413, 415 or 429) sometimes became an error 500. The API closed the connection while the console was still sending. CI showed it once; on Linux it was 3 of 480 requests. The API now waits for the rest of the request, up to 1.3 MB, and the console refuses a request itself that announces too much. A test makes this happen every time, and failed before the fix.
 - A table wider than a phone could not be reached with the keyboard for a moment after it appeared. The page waited for the browser to report the size, which takes longer on a slow computer. It now measures before it shows the table. A new test turns the browser's report off, and failed before the fix.
 
-**Limits:** Keycloak only stands in for a real provider, and forgets its sessions when it restarts. The database's certificate lasts two years and is not renewed. After a change to a network in `compose.yaml`, staging must be stopped once before it starts again. Docker hides the visitors' real addresses here, so all share one limit. Monitoring is not part of staging. There is one replica of each program except the worker, so an upgrade still interrupts; that is slice 7.3.
+**Limits:** Keycloak only stands in for a real provider, and forgets its sessions when it restarts. The database's certificate lasts two years and is not renewed. After a change to a network in `compose.yaml`, staging must be stopped once before it starts again. Docker hides the visitors' real addresses here, so all share one limit. Monitoring is not part of staging. There is one replica of each program except the worker, so an upgrade still interrupted; slice 7.3 changed that.
+
+
+### Slice 7.3, 2026-12-31
+
+- **Upgrade:** `npm run staging:up` puts a new release in the place of a running one. It starts beside the old one, gets all new requests at once, and the old one stops after its open requests have ended ([ADR 0014](adr/0014-upgrades-beside-the-old-release.md), **proposed, not approved yet**).
+- **Rollback:** `npm run staging:rollback` does the same with the release before. The schema stays.
+- **The previous version on the new schema:** `npm run test:previous` runs the old version's own tests on today's schema, and refuses a published migration that changed. In CI for each push.
+
+| Risk | Control | Proof |
+|---|---|---|
+| A request is lost or refused at the switch | New requests move at once; the old release waits 16 s for open ones | Starts, slow uploads, lists, pages and a session under load, without a single retry |
+| An accepted run is lost, or a task is done twice | Workers finish their tasks before they stop | Each accepted run succeeded with one attempt for each task |
+| A live stream misses an event | It goes on from the last event | One stream over the switch: no event missing or repeated |
+| The new release does not start | Nothing is switched before it is ready | A release with a refused setting: the same old containers go on, and nobody notices |
+| A migration breaks the version that still runs | Add first, remove later | The test upgrades to a real new migration and goes back; the old version's 502 tests pass on today's schema |
+| An open page meets another version | A console only reaches its own API; the switch is one step | A browser that stayed open over an upgrade of the console: the next click loads the page anew, without an error |
+
+| Check | Result |
+|---|---|
+| Unit and contract tests | Pass; 181 unit and 19 contract tests, none skipped |
+| Staging, from outside | 13 of 13 pass |
+| Version `8f119c9`, before migration 21, on today's schema | 502 of 502 pass |
+| Upgrade and rollback under load, in CI | Pass; see the job `release` |
+| Upgrade and rollback under load, on this computer | About 50 s each, of which 16 s are waiting. **Not reliable here:** see below |
+
+**Problems the checks found, now fixed:**
+
+- When all new programs started at once, the old release refused some requests with 503, because the tenant's lock was held for longer than 500 ms. The programs now start one after another.
+- The database was moved to disk when memory was short, while it held locks that everybody waited for. It is now never swapped. With the same shortage, no statement was slow any more.
+- Caddy kept unused connections longer than the console does, so a request could be sent on a connection that was just closing. It now gives them up first.
+- The sign-in provider gave the demo user a new ID at each start, so the workspaces of before seemed lost. The ID is now fixed.
+- The test itself waited for ever when an answer broke off. That is now a failure.
+
+**Limits:** On this computer, the test for refused requests is not reliable. It has 8 GB of memory, of which macOS had moved 4.5 GB to disk, also parts of Docker. Some runs passed completely; others had up to 1% refusals with 503, and one, while the computer was busy with other programs, had many more. The same load without an upgrade had none in 2.5 minutes. CI has 16 GB and is the judge. So an upgrade needs free memory for a second release, about 350 MB. The proxy, the database and the sign-in provider exist once; replacing them interrupts. Nothing here is highly available.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. Slice 7.3: upgrade and rollback of the running staging stack under load.
+1. The owner decides on ADR 0014, and on Caddy being built from source ([ADR 0013](adr/0013-https-proxy.md)).
+2. Slice 7.4: encrypted backups and a measured restore. A backup program would be a new dependency, so it needs a decision record and approval first.

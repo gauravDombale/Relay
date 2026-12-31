@@ -127,6 +127,11 @@ describe('from outside', () => {
     const person = new Visitor();
     const cookie = await person.signIn();
     assert.match(cookie, /__Host-\S+=\S+;.*HttpOnly.*Secure/);
+    // The provider keeps nothing. With a new ID after each start, this would be another person.
+    const realm = await readFile('infra/docker/keycloak/relay-realm.json', 'utf8');
+    const { id: subject } = (JSON.parse(realm) as { users: { id: string }[] }).users[0] ?? {};
+    const known = `SELECT count(*) FROM relay.users WHERE subject = '${String(subject)}'`;
+    assert.equal(await sql(known), '1');
     const page = await person.send('GET', '/sign-in');
     assert.match(String(page.headers['content-security-policy']), /'nonce-/);
     const me = await person.send('GET', '/api/v1/me');
