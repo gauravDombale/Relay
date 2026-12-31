@@ -814,7 +814,7 @@ The [backlog](backlog.md) splits the phase into five slices.
 - The sign-in provider gave the demo user a new ID at each start, so the workspaces of before seemed lost. The ID is now fixed.
 - The test itself waited for ever when an answer broke off. That is now a failure.
 
-**Limits:** On this computer, the test for refused requests is not reliable. It has 8 GB of memory, of which macOS had moved 4.5 GB to disk, also parts of Docker. Some runs passed completely; others had up to 1% refusals with 503, and one, while the computer was busy with other programs, had many more. The same load without an upgrade had none in 2.5 minutes. CI has 16 GB and is the judge. So an upgrade needs free memory for a second release, about 350 MB. The proxy, the database and the sign-in provider exist once; replacing them interrupts. Nothing here is highly available.
+**Limits:** On this computer, the test for refused requests is not reliable. It has 8 GB of memory, of which macOS had moved 4.5 GB to disk, also parts of Docker. Some runs passed completely; in others, up to 2% of the starts were refused with 503. In one, while the computer was busy with other programs, 12% of all requests were refused or got no answer. The same load without an upgrade had none in 2.5 minutes. CI has 16 GB and is the judge. So an upgrade needs free memory for a second release; one took about 300 MB without load. The proxy, the database and the sign-in provider exist once; replacing them interrupts. Nothing here is highly available. `npm run test:sign-in`, for the development stack, has not run since the demo user got a fixed ID; the same file is tested in staging.
 
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.

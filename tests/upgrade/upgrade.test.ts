@@ -325,7 +325,7 @@ async function replace(t: TestContext, args: string[]): Promise<void> {
 }
 
 describe('a running system', () => {
-  it('gets a new version and a new schema, and nobody notices', async (t) => {
+  it('gets a new version and a new schema, and nobody notices (F23)', async (t) => {
     await replace(t, ['up', secondFile]);
     assert.equal(await liveVersion(), second.version);
     assert.equal(await newColumn(), '1');
@@ -336,14 +336,14 @@ describe('a running system', () => {
     assert.deepEqual(images.sort(), expected.sort());
   });
 
-  it('goes back to the old version on the new schema, and nobody notices', async (t) => {
+  it('goes back to the old version on the new schema, and nobody notices (F24)', async (t) => {
     await replace(t, ['rollback']);
     assert.equal(await liveVersion(), first);
     assert.equal(await newColumn(), '1', 'the schema is not turned back');
     assert.equal((await programs()).length, 5);
   });
 
-  it('keeps the old version if the new one does not start', async (t) => {
+  it('keeps the old version if the new one does not start (F25)', async (t) => {
     const load = await Load.start(t);
     const before = await programs();
     // A setting that every program refuses.
