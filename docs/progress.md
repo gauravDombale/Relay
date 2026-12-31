@@ -803,7 +803,7 @@ The [backlog](backlog.md) splits the phase into five slices.
 | Unit and contract tests | Pass; 181 unit and 19 contract tests, none skipped |
 | Staging, from outside | 13 of 13 pass |
 | Version `8f119c9`, before migration 21, on today's schema | 502 of 502 pass |
-| Upgrade and rollback under load, in CI | Pass; see the job `release` |
+| Upgrade and rollback under load, in CI | Pass in both runs, on `c4853a4` and `af1dd53`: no refusal and no retry. All eight CI jobs passed on `af1dd53` |
 | Upgrade and rollback under load, on this computer | About 50 s each, of which 16 s are waiting. **Not reliable here:** see below |
 
 **Problems the checks found, now fixed:**
