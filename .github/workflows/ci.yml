@@ -103,9 +103,22 @@ jobs:
       # A second start keeps the data and the certificates.
       - run: npm run staging:up
       - run: scripts/ci-failures.sh npm run test:staging
+      # To a newer version with a new migration and back, under load.
+      - run: scripts/ci-failures.sh npm run test:upgrade
       - if: failure()
-        run: docker ps --all --quiet --filter label=com.docker.compose.project=relay-staging | xargs --max-args=1 docker logs --tail 100
+        run: docker ps --all --quiet --filter name=relay-staging | xargs --max-args=1 docker logs --tail 100
       - run: npm run staging:down
+
+  # The version before the newest migration must work on today's schema (ADR 0014).
+  previous:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version }
+      - run: scripts/ci-failures.sh npm run test:previous
 
   monitoring:
     runs-on: ubuntu-24.04

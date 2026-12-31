@@ -1,5 +1,5 @@
 // How the scripts and tests reach the staging stack: like a browser, through HTTPS only.
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { request } from 'node:https';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +10,13 @@ export const address = {
   relay: new URL(`https://relay.localhost:${port}`),
   provider: new URL(`https://id.relay.localhost:${port}`),
 };
+
+/** Which of the two places for a release gets the requests. The proxy looks at the same file. */
+export const liveColour = () =>
+  access(`${folder}/.state/live/green`).then(
+    () => 'green',
+    () => 'blue',
+  );
 
 /**
  * One request that trusts the local authority and nothing else. The name is not looked up, because

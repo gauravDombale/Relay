@@ -7,7 +7,8 @@ import { before, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { connect } from 'node:tls';
 import { promisify } from 'node:util';
-import { address, fetchStaging, folder, port } from '../../scripts/staging-client.mjs';
+import { address, fetchStaging, folder, liveColour, port } from '../../scripts/staging-client.mjs';
+import { Visitor } from '../support/visitor.ts';
 
 // Looks at the running staging stack from outside. Start it with `npm run staging:up`.
 
@@ -56,9 +57,14 @@ const logs = async (since = '0') => {
 };
 
 before(async () => {
-  const filter = `label=com.docker.compose.project=${project}`;
-  const { text } = await docker('ps', '--quiet', '--filter', filter);
-  const ids = text.trim().split('\n').filter(Boolean);
+  const filter = (name: string) => ['--filter', `label=com.docker.compose.project=${name}`];
+  // What stays, and the release that is live.
+  const listed = await Promise.all(
+    [project, `${project}-${await liveColour()}`].map((name) =>
+      docker('ps', '--quiet', ...filter(name)),
+    ),
+  );
+  const ids = listed.flatMap(({ text }) => text.trim().split('\n')).filter(Boolean);
   assert.ok(ids.length > 0, 'Staging does not run. Start it with: npm run staging:up');
   const found = JSON.parse((await docker('inspect', ...ids)).text) as Container[];
   containers = found.map((container) => ({
@@ -67,66 +73,6 @@ before(async () => {
   }));
   for (const service of [...own, 'postgres', 'keycloak']) one(service);
 });
-
-/** A visitor with cookies for each host, as in a browser. */
-class Visitor {
-  readonly #jars = new Map<string, Map<string, string>>();
-  csrfToken = '';
-
-  async send(method: string, target: string, body?: unknown, more: Record<string, string> = {}) {
-    const url = new URL(target, address.relay);
-    const jar = this.#jars.get(url.host) ?? new Map<string, string>();
-    this.#jars.set(url.host, jar);
-    const form = body instanceof URLSearchParams;
-    const answer = await fetchStaging(url.href, {
-      method,
-      headers: {
-        cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
-        ...(this.csrfToken !== '' && { 'x-csrf-token': this.csrfToken }),
-        ...(body !== undefined && {
-          'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json',
-        }),
-        ...more,
-      },
-      ...(body !== undefined && { body: form ? body.toString() : JSON.stringify(body) }),
-    });
-    for (const cookie of answer.headers['set-cookie'] ?? []) {
-      const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(cookie) ?? [];
-      if (value === '') jar.delete(name);
-      else jar.set(name, value);
-    }
-    return answer;
-  }
-
-  async json(method: string, path: string, body?: unknown, more?: Record<string, string>) {
-    const answer = await this.send(method, `/api/v1${path}`, body, more);
-    assert.ok(answer.status < 300, `${method} ${path}: ${answer.status} ${answer.text}`);
-    return (answer.text === '' ? {} : JSON.parse(answer.text)) as Record<string, unknown>;
-  }
-
-  /** Signs in at the provider, and returns the cookie that Relay set. */
-  async signIn(): Promise<string> {
-    let begin = await this.send('GET', '/auth/login');
-    if (begin.status === 429) {
-      // An earlier run of these tests used up the limit of this minute.
-      await delay(Number(begin.headers['retry-after']) * 1_000 + 500);
-      begin = await this.send('GET', '/auth/login');
-    }
-    assert.equal(begin.status, 303, begin.text);
-    const page = await this.send('GET', begin.headers.location ?? '');
-    const action = /action="([^"]+)"/.exec(page.text)?.[1]?.replaceAll('&amp;', '&');
-    assert.ok(action, `the provider showed no form: ${page.status} ${page.text.slice(0, 300)}`);
-    assert.equal(new URL(action).origin, address.provider.origin);
-    const password = await readFile(`${folder}/.secrets/keycloak_demo_password`, 'utf8');
-    const form = new URLSearchParams({ username: 'demo', password });
-    const accepted = await this.send('POST', action, form);
-    assert.equal(accepted.status, 302, accepted.text.slice(0, 300));
-    const callback = await this.send('GET', accepted.headers.location ?? '');
-    assert.equal(callback.status, 303, callback.text);
-    this.csrfToken = String((await this.json('GET', '/me'))['csrfToken']);
-    return (callback.headers['set-cookie'] ?? []).join('\n');
-  }
-}
 
 describe('from outside', () => {
   it('only the HTTPS address can be reached, and only on this computer', () => {
@@ -221,18 +167,23 @@ describe('from outside', () => {
 
 describe('inside', () => {
   it('exactly the images of the release run, without rights they do not need', async () => {
-    const release = JSON.parse(await readFile(`${folder}/.state/release.json`, 'utf8')) as {
+    const release = JSON.parse(
+      await readFile(`${folder}/.state/${await liveColour()}.json`, 'utf8'),
+    ) as {
       version: string;
       images: Record<string, { id: string }>;
     };
     for (const { service, Image, Config, HostConfig } of containers) {
       if (!own.includes(service)) continue;
-      assert.equal(Image, release.images[service]?.id, service);
+      // The proxy can be older, because an upgrade does not replace it.
+      if (service !== 'proxy') {
+        assert.equal(Image, release.images[service]?.id, service);
+        assert.ok(Config.Env.includes(`RELAY_VERSION=${release.version}`), service);
+      }
       assert.equal(Config.User, 'nonroot', service);
       assert.equal(HostConfig.ReadonlyRootfs, true, service);
       assert.deepEqual(HostConfig.CapDrop, ['ALL'], service);
       assert.ok(HostConfig.SecurityOpt.includes('no-new-privileges:true'), service);
-      assert.ok(Config.Env.includes(`RELAY_VERSION=${release.version}`), service);
     }
     for (const service of ['api', 'scheduler', 'worker']) {
       assert.ok(one(service).Config.Env.includes('NODE_ENV=production'), service);

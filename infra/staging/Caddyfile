@@ -33,6 +33,18 @@
 	}
 	transport http {
 		dial_timeout 1s
+		# Below the 5 s after which the console closes an unused connection. Otherwise a request
+		# could be sent on a connection that is just being closed.
+		keepalive 3s
+	}
+}
+
+# Two releases can run at the same time (ADR 0014). The file `green` decides which one gets new
+# requests. It is looked up for each request, so nothing restarts, and open requests go on.
+(green) {
+	@green file {
+		root /live
+		try_files /green
 	}
 }
 
@@ -48,8 +60,16 @@
 	request_body {
 		max_size 2MB
 	}
-	reverse_proxy {$CONSOLE:web:3000} {
-		import upstream
+	import green
+	handle @green {
+		reverse_proxy web-green:3000 {
+			import upstream
+		}
+	}
+	handle {
+		reverse_proxy {$CONSOLE:web-blue:3000} {
+			import upstream
+		}
 	}
 }
 
@@ -63,4 +83,11 @@
 	reverse_proxy {$PROVIDER:keycloak:8080} {
 		import upstream
 	}
+}
+
+# Not published. The script asks here which release the proxy sees as live.
+http://:2080 {
+	import green
+	respond @green green
+	respond blue
 }

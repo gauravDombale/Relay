@@ -67,6 +67,7 @@ Open `http://localhost:3002` for the dashboard. The user is `admin`, and the pas
 ```sh
 npm run staging:up       # builds the last commit as a release, and starts it with production settings
 npm run test:staging     # checks it from outside, through HTTPS
+npm run staging:rollback # goes back to the release before
 npm run staging:down     # stops it; data is kept
 ```
 
@@ -82,6 +83,8 @@ Open `https://relay.localhost:8443`. The user is `demo`, and the password is in 
 | `npm run test:alerts` | Pauses parts of the local stack, and checks that the alerts begin and end. Takes about 3 minutes and needs `dev:up:monitoring` |
 | `npm run release` | Builds production images from the last commit, and records exactly which they are |
 | `npm run test:release` | Checks such a build, and that changed images are refused. Takes about a minute |
+| `npm run test:upgrade` | Upgrades the running staging stack under load and goes back. Takes about 5 minutes |
+| `npm run test:previous` | Runs the tests of the previous version on today's schema. Takes about 3 minutes |
 | `scripts/scan.sh secrets` | Searches the Git history for secrets |
 | `scripts/scan.sh stack` | Searches the logs, settings and images of the local stack for its own passwords; needs `dev:up` |
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |

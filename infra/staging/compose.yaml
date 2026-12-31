@@ -1,50 +1,29 @@
-# A release with production settings, on this computer. Start it with `npm run staging:up`.
+# What stays while releases come and go: the HTTPS proxy, the database and the sign-in provider.
+# Start it with `npm run staging:up`. The programs of a release are in release.yaml.
 # It shares nothing with the development stack. One computer is not highly available.
 name: relay-staging
-
-x-service: &service
-  init: true
-  # The exact images of a release, by content. They are never downloaded or built here.
-  pull_policy: never
-  # Longer than SHUTDOWN_TIMEOUT_MS, so that a program can end by itself.
-  stop_grace_period: 15s
-  restart: unless-stopped
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ['no-new-privileges:true']
-  mem_limit: 192m
-  pids_limit: 100
-  networks: [database]
-
-x-environment: &environment
-  NODE_ENV: production
-  LOG_LEVEL: ${LOG_LEVEL:-info}
-  DB_HOST: postgres
-  DB_TLS: verify-full
-  DB_TLS_CA_FILE: /run/certificates/database.crt
-
-x-healthcheck: &healthcheck
-  test:
-    - CMD
-    - /usr/local/bin/node
-    - -e
-    - "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(Number(!r.ok)), () => process.exit(1))"
-  interval: 5s
-  timeout: 4s
-  retries: 6
-  start_period: 30s
-  start_interval: 1s
 
 services:
   # The only program with a published port.
   proxy:
-    <<: *service
+    init: true
+    # The exact image of a release, by content. It is never downloaded or built here.
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 192m
+    pids_limit: 100
     image: ${IMAGE_PROXY:?start this stack with npm run staging:up}
     environment:
       RELAY_ORIGIN: ${RELAY_ORIGIN}
       PROVIDER_ORIGIN: ${PROVIDER_ORIGIN}
       GOMEMLIMIT: 100MiB
-    volumes: ['certificates:/data']
+    volumes:
+      - certificates:/data
+      # Says which release gets the requests. The script changes it, and the proxy only reads it.
+      - ./.state/live:/live:ro
     ports: ['127.0.0.1:${STAGING_PORT}:${STAGING_PORT}']
     networks:
       edge: {}
@@ -71,6 +50,10 @@ services:
       - ./postgres/20-tls.sh:/docker-entrypoint-initdb.d/20-tls.sh:ro
     networks: [database]
     mem_limit: 768m
+    # The same as mem_limit, so the database is never moved to disk when memory is short. It may hold
+    # a lock that everybody waits for. The other programs never do.
+    memswap_limit: 768m
+    cpu_shares: 4096
     shm_size: 128m
     healthcheck:
       # Over TCP, so the temporary server used during first setup does not count as ready.
@@ -80,80 +63,6 @@ services:
       retries: 10
       start_period: 30s
       start_interval: 1s
-
-  migrate:
-    <<: *service
-    restart: 'no'
-    profiles: [migrate]
-    image: ${IMAGE_MIGRATE}
-    environment:
-      <<: *environment
-      DB_PASSWORD_FILE: /run/secrets/relay_migrator_password
-    secrets: [relay_migrator_password]
-    volumes: ['./.state/database.crt:/run/certificates/database.crt:ro']
-
-  api:
-    <<: *service
-    image: ${IMAGE_API}
-    environment:
-      <<: *environment
-      DB_PASSWORD_FILE: /run/secrets/relay_api_password
-      PUBLIC_ORIGIN: ${RELAY_ORIGIN}
-      # The console. It reports which address each request came from.
-      TRUSTED_PROXIES: 172.31.253.2
-      OIDC_ISSUER: ${PROVIDER_ORIGIN}/realms/relay
-      OIDC_CLIENT_ID: relay
-      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_password
-      # The local authority that signed the proxy's certificate.
-      NODE_EXTRA_CA_CERTS: /run/certificates/proxy.crt
-    secrets: [relay_api_password, oidc_client_password]
-    volumes:
-      - ./.state/database.crt:/run/certificates/database.crt:ro
-      - ./.state/proxy.crt:/run/certificates/proxy.crt:ro
-    healthcheck: *healthcheck
-    networks:
-      database: {}
-      sign-in: {}
-      console: { ipv4_address: 172.31.253.3 }
-
-  web:
-    <<: *service
-    image: ${IMAGE_WEB}
-    mem_limit: 256m
-    environment:
-      API_ORIGIN: http://api:3000
-      TRUSTED_PROXIES: 172.31.252.2
-    healthcheck:
-      <<: *healthcheck
-      test:
-        - CMD
-        - /usr/local/bin/node
-        - -e
-        - "fetch('http://127.0.0.1:3000/health/live').then((r) => process.exit(Number(!r.ok)), () => process.exit(1))"
-    networks:
-      front: { ipv4_address: 172.31.252.3 }
-      console: { ipv4_address: 172.31.253.2 }
-
-  scheduler:
-    <<: *service
-    image: ${IMAGE_SCHEDULER}
-    environment:
-      <<: *environment
-      DB_PASSWORD_FILE: /run/secrets/relay_scheduler_password
-    secrets: [relay_scheduler_password]
-    volumes: ['./.state/database.crt:/run/certificates/database.crt:ro']
-    healthcheck: *healthcheck
-
-  worker:
-    <<: *service
-    image: ${IMAGE_WORKER}
-    scale: 2
-    environment:
-      <<: *environment
-      DB_PASSWORD_FILE: /run/secrets/relay_worker_password
-    secrets: [relay_worker_password]
-    volumes: ['./.state/database.crt:/run/certificates/database.crt:ro']
-    healthcheck: *healthcheck
 
   # Stands in for a sign-in provider that somebody else would run. Not part of a release.
   keycloak:
@@ -167,6 +76,8 @@ services:
     entrypoint: [/bin/bash, /relay/start.sh, start]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      # By default it takes 384 MB at once. The rest of the limit is for the program itself.
+      JAVA_OPTS_KC_HEAP: -XX:InitialHeapSize=96m -XX:MaxHeapSize=256m
       KC_HOSTNAME: ${PROVIDER_ORIGIN}
       KC_DB: dev-file
       KC_HTTP_ENABLED: 'true'
@@ -193,9 +104,6 @@ networks:
   front:
     internal: true
     ipam: { config: [{ subnet: 172.31.252.0/29 }] }
-  console:
-    internal: true
-    ipam: { config: [{ subnet: 172.31.253.0/29 }] }
   database: { internal: true }
   provider: { internal: true }
   sign-in: { internal: true }

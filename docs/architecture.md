@@ -133,6 +133,29 @@ flowchart LR
 - All programs together took about 570 MB when measured without load. Monitoring is not part of staging yet.
 - This is one computer, so it is not highly available.
 
+**Upgrade and rollback in staging** ([ADR 0014](adr/0014-upgrades-beside-the-old-release.md)): `npm run staging:up` puts the release of the last commit in the place of a running one. `npm run staging:rollback` goes back to the one before.
+
+```mermaid
+flowchart LR
+  P[proxy] -->|all new requests| G
+  P -.->|open requests only, until they end| B
+  subgraph G[green: new release]
+    W2[web] --> A2[api]
+    S2[scheduler, workers]
+  end
+  subgraph B[blue: old release]
+    W1[web] --> A1[api]
+    S1[scheduler, workers]
+  end
+  G & B --> D[(Postgres, new schema)]
+```
+
+- The migration runs first. The new programs then start beside the old ones, one after another, and must be ready before the proxy switches.
+- If anything fails before the switch, the old release goes on untouched.
+- A rollback keeps the new schema. So a migration must never take away what the version before needs.
+- `npm run test:upgrade` does both under load, with a real new migration. `npm run test:previous` runs the tests of the version before the newest migration on today's schema.
+- An upgrade does not replace the proxy, the database or the sign-in provider, because each exists once. For these, run `npm run staging:down` and `staging:up`. That is an interruption; the data is kept.
+
 **HA reference (design only, not deployed):**
 
 ```mermaid

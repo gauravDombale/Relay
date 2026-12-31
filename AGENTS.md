@@ -100,6 +100,9 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run release` | Build the production images of the last commit and record their IDs |
 | `npm run staging:up`, `staging:down` | Run a release of the last commit with production settings, on this computer; data is kept |
 | `npm run test:staging` | Check the running staging stack from outside |
+| `npm run staging:rollback` | Give staging back to the release before, without an interruption |
+| `npm run test:upgrade` | Upgrade the running staging stack under load, and go back; needs `staging:up` |
+| `npm run test:previous` | Run the tests of the version before the newest migration on today's schema; needs Docker |
 | `npm run test:release` | Check that build in a separate copy; needs Docker |
 | `npm run openapi` | Rewrite `docs/api/openapi.json` and the console's types after changing routes |
 | `scripts/scan.sh` | Scans: secrets in Git, secrets in the running local stack, dependencies, SBOM and images |
