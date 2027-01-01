@@ -195,7 +195,7 @@ describe('the backups', () => {
         ['relay-staging_backups:/from:ro', `${name}:/to`],
         `cp -a /from/. /to && chown postgres /to && chmod 700 /to && cd /to
          log() { find archive -type f -name '*.zst' | sort; }
-         part() { find backup/relay/*F -type f -size +"$1" | sed -n 1p; }
+         part() { find backup/relay/*F/pg_data -type f -size +"$1" | sed -n 1p; }
          ${damage}`,
       );
       return name;
@@ -209,6 +209,12 @@ describe('the backups', () => {
       ['a changed file', `file="$(part 50k)"; ${change}`, /backup \S+: invalid/],
       ['a missing file', 'rm "$(part 50k)"', /backup \S+: invalid/],
       ['a missing backup', 'rm -r "$(ls -d backup/relay/*F | tail -1)"', /manifest missing/],
+      // pgBackRest keeps two copies of a backup's list of files, and one is enough for a restore.
+      [
+        'a changed list of files',
+        `for file in "$(ls -d backup/relay/*F | tail -1)"/backup.manifest{,.copy}; do ${change}; done`,
+        /backup \S+: invalid/,
+      ],
       ['a changed log', `file="$(log | tail -1)"; ${change}`, /the log: .*[1-9]/],
       ['a missing log', 'rm "$(log | tail -2 | sed -n 1p)"', /1 file\(s\) of the log are missing/],
     ];

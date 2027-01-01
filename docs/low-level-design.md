@@ -587,7 +587,7 @@ Staging only ([ADR 0015](adr/0015-backups-with-pgbackrest.md)). What to do in an
 
 - **The log of changes** goes to the backups as soon as 16 MB are full, and at least every 60 s. That bounds what can be lost.
 - **A full backup** is made every 24 h by a program of its own, `backup`. Every moment of the last 7 days can be restored; what is older is removed after the next backup.
-- **A check** follows each backup and is repeated every hour. It fails if pgBackRest finds a changed or missing file, if a listed backup is gone, if the log has a gap, or if the database had damaged pages. pgBackRest's own `verify` reports the last three as "ok" or not at all, so [check.sql](../infra/docker/postgres/check.sql) compares the lists itself.
+- **A check** follows each backup and is repeated every hour. It fails if pgBackRest finds a changed or missing file, if a listed backup is gone, if the log has a gap, or if the database had damaged pages. pgBackRest's own `verify` reports the last three as "ok" or not at all, so [check.sql](../infra/docker/postgres/check.sql) compares the lists itself. It does not notice if one of the two copies of a backup's list of files is damaged; the backup can then still be restored.
 - **The result** is one row in `relay.backup_state`, written by the administrator. The scheduler may only read it, through `backup_status`, and shows it as metrics.
 
 **A restore** writes into a new volume, and refuses one that is not empty. All programs must be stopped: an old worker could hold a fence that the restored database gives out again. Before Relay starts, `after_restore` does two things in one transaction:

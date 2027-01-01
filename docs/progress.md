@@ -839,7 +839,7 @@ The database had 117 MB, and the time includes no person who has to notice the l
 | Risk | Control | Proof |
 |---|---|---|
 | A good database is overwritten | A restore writes only into a new, empty volume, and only when staging is stopped | It refused a volume with a database, and a running stack |
-| A backup is broken and nobody knows | The check compares backups, files and the log every hour | A changed file, a missing file, a missing backup, a changed log and a gap in the log: each found, and shown in the metrics |
+| A backup is broken and nobody knows | The check compares backups, files and the log every hour | A changed file, a missing file, a missing backup, a changed list of files, a changed log and a gap in the log: each found, and shown in the metrics |
 | Somebody reads the backups | Encrypted; the key is a file of its own | Planted text and the key were searched in backups, database, logs and settings; a wrong key was refused |
 | A charge happens twice, because the restored database does not know of it | Runs with such a task are paused until a person decides | In a real restore, and against PostgreSQL in the integration tests |
 | A new, empty database writes into the backups of the old one | pgBackRest compares the identity of the database | Tried by hand: refused, nothing changed |
@@ -857,6 +857,7 @@ The database had 117 MB, and the time includes no person who has to notice the l
 
 - pgBackRest's `verify` says "ok" when every backup is gone, and nothing at all about a missing file of the log. Relay's own check finds both.
 - A system without any backup would have reported an age of 0 instead of an infinite one, so the alert would never have fired. In PostgreSQL, `greatest(0, NULL)` is 0. A test found it before it was used.
+- In CI, the test for a changed file failed at first, because Linux lists files in another order and the test had changed one of two copies of a backup's list of files. A restore still works then, tried by hand; with both copies changed, the check finds it. The test now changes a data file, and both copies as a case of its own.
 - A metric with a label kept its last value after the number was gone. It now disappears.
 
 **Limits:** The backups lie on the same computer, so they do not help if the computer is lost. The specification asks for storage elsewhere; that needs a decision about cost. Nobody has a second copy of the key unless the owner makes one. Staging has no Prometheus, so the new alerts are proven with made-up numbers and the metrics of the real scheduler, but not in one piece. A run that was accepted in the lost minute is gone, and a client that sends it again starts it a second time. Each restore leaves the old database behind, about 120 MB here.
