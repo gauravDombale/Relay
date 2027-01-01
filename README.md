@@ -102,7 +102,8 @@ Its backups are encrypted with `infra/staging/.secrets/backup_key`. **Keep a cop
 - [Specification](docs/specification.md) and [product requirements](docs/product.md)
 - [Architecture](docs/architecture.md) and [low-level design](docs/low-level-design.md)
 - [Decision records](docs/adr/) and [threat model](docs/security/threat-model.md)
-- [What to do when an alert fires](docs/runbooks/alerts.md), and [when the database is lost](docs/runbooks/restore.md)
+- [What to do when an alert fires](docs/runbooks/alerts.md), [when the database is lost](docs/runbooks/restore.md), and [how to upgrade, go back and replace a password](docs/runbooks/upgrade.md)
+- [What high availability would need and cost](docs/high-availability.md). Relay runs on one computer and is not highly available
 - [Backlog](docs/backlog.md)
 
 Tasks will execute at least once. Relay does not claim exactly-once external effects.

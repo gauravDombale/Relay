@@ -7,7 +7,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
   -keyout "$PGDATA/server.key" -out "$PGDATA/server.crt" 2>/dev/null
 chmod 600 "$PGDATA/server.key"
 
-# `local` is the socket inside this container, which only its administrator can reach.
+# `local` is the socket. Only this container and the backup program have it, and it gives full rights.
 cat >"$PGDATA/pg_hba.conf" <<'RULES'
 local   all all           trust
 hostssl all all all       scram-sha-256

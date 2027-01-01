@@ -1,6 +1,6 @@
 # Threat model
 
-Status: **Approved 2026-12-27.** Last reviewed on 2026-12-30, for the Phase 6 gate. Every control below is built and tested, except the one against SSRF: Relay has no handler that sends requests, so that row is a condition for adding one. Review it again before Relay is reachable for others (Phase 7).
+Status: **Approved 2026-12-27.** Last reviewed on 2027-01-01, for the Phase 7 gate: each row was compared with the code and its test. Every control below is built and tested, except the one against SSRF: Relay has no handler that sends requests, so that row is a condition for adding one. Relay is still reachable on one computer only. Review this again before that changes.
 
 ## Assets
 
@@ -27,9 +27,9 @@ flowchart LR
 | Spoofing | Development login used in production | Startup refusal; excluded from the image | Production-config start test | 2 |
 | Tampering | A stale worker overwrites state | Fence, lease and state checks in the database | Stale completion | 3 |
 | Tampering | CSRF on session cookies | `SameSite`, CSRF token, exact origin check | Cross-site request | 2, 5 |
-| Tampering | SQL injection | Parameters only; no dynamic SQL from input | Lint, and 9 hostile texts in every place of every route that takes text | 2, 6 |
+| Tampering | SQL injection | Parameters only; no dynamic SQL from input | A unit test refuses any statement with something other than a known constant in its text; 9 hostile texts in every place of every route that takes text | 2, 6 |
 | Tampering | Prototype pollution through references | Own-property lookup; blocked segments | Property tests | 2 |
-| Repudiation | A user denies an action | Audit event in the same transaction | Audit coverage test | 2 |
+| Repudiation | A user denies an action | Audit event in the same transaction | Every route that changes something is used once, and must leave one entry with its user; a new route without an entry fails the test | 2, 7 |
 | Repudiation | History disappears and nobody knows why | Only the scheduler removes it, through functions that check each age; every step leaves an audit event with the IDs of the runs | Each age boundary, a wrong list of runs, and the audit entry | 6 |
 | Repudiation | Someone without the authority vouches for an effect that nobody checked | Only admins and owners may acknowledge one, checked in the application and again in the transaction; the audit log names them | Editor and token are refused, and the refusal is recorded | 5 |
 | Information disclosure | Cross-tenant access | Membership check, composite keys, forced RLS; 404 for foreign IDs | Two-tenant suite, direct database tests | 2 |
@@ -59,7 +59,8 @@ flowchart LR
 | Information disclosure | Somebody copies the backups, which hold the data of every tenant | AES-256 by pgBackRest. The key is a file of its own, outside the backups, images, logs and settings | Restore: planted text and the key are searched in all of them; a wrong key is refused | 7 |
 | Tampering | A backup is changed or removed without anybody noticing | Checksums, and a check every hour that also finds gaps and missing backups; an alert | Restore: six kinds of damage, each found | 7 |
 | Repudiation, tampering | After a restore, access that was withdrawn is back, or a charge runs twice | All sessions end; runs with such a task wait for a person; the runbook names what to repeat | Integration and restore tests | 7 |
-| Elevation | A program that was taken over looks for a way out or further in | Separate networks without internet access; no root, no rights, no writable files, no shell | Staging: every program tries the internet, the sign-in provider and the database | 7 |
+| Elevation | A program that was taken over looks for a way out or further in | Separate networks without internet access; Relay's own programs also have no root, no rights, no writable files and no shell. The images of the database, the backups and the sign-in provider do have a shell | Staging: every program tries the internet, the sign-in provider and the database | 7 |
+| Information disclosure | The passwords of the database roles end up in PostgreSQL's log while they are created | The script turns that off, or refuses to start where it may not | Integration: an administrator who is not a superuser, with and without the right settings | 7 |
 | Tampering | An image is replaced between its build and its start, or contains something that nobody committed | Built from a commit; a release file names each image by its content; a check refuses any other | Swapped images, a planted login, shell and root user, and an uncommitted file | 7 |
 | Elevation | Compromised dependency or CI action | Lockfile, pinned SHAs and digests, install scripts disabled, scans | CI checks | 1 |
 
@@ -87,8 +88,11 @@ flowchart LR
 | The newest images of Grafana, Tempo and Prometheus contain libraries with known problems | Their vendors have not released an update yet. The one critical entry and most of the high ones are in system packages of Grafana's image: zlib, curl and OpenSSL, which its programs do not use, and BusyBox, which only runs the start script and the health check. The others can make a program slow or end it, but only for someone who reaches it, and all three are optional and published on this computer only. Scan them again before any deployment: `scripts/scan.sh image <name>` |
 | The images of Relay and PostgreSQL contain Debian packages with known problems and no fix yet | Relay's five high entries need something that its programs do not do, for example a certificate check that accepts errors. PostgreSQL's three critical ones are in Perl, which the server does not load, and in reading XML, which Relay never asks for. Its high ones were not examined one by one. CI fails as soon as a fix for a high or critical entry exists |
 | A release file is not signed | Someone who can change both the images and the file on the same computer can replace both. The check of the contents still refuses a login, a shell or root. Signing makes sense together with a registry |
-| An API that stops refuses new connections at once | Requests it already has are answered. The next ones must go to another replica, which is the task of the proxy in Phase 7. Until then a client has to repeat them; with the same key that is safe |
+| An API that stops refuses new connections at once | Requests it already has are answered. An upgrade first sends new ones to the new release, so nobody notices. If the only API crashes or is restarted, a client has to repeat its request; with the same key that is safe |
 | Whoever controls the computer of the database can read and delete all backups | The key must be there to make them. Backups elsewhere that the computer can only add to would prevent the deletion; that needs storage and a decision |
+| The backup program is an administrator of the database | It needs that to make backups, and reaches the database through a socket without a password. So it has no network, and no other program has that socket |
+| The certificate of staging's database ends in December 2028, and nothing warns about it | Programs would then refuse to connect, which is safe but stops Relay. The [runbook](../runbooks/upgrade.md) says how to see the date |
+| Alerts are sent to nobody | They are only shown, and only in the development stack. So an attack or a failure is seen when somebody looks. The owner decides who is told, and how |
 | The backups lie on the same computer, and the key has one copy unless the owner makes another | Staging holds no real data. This protects against a lost database, not a lost computer |
 | API tokens and roles that were withdrawn in the last minutes before a loss are back after a restore | Nobody can know them. The restore says from which moment, and the runbook asks to repeat what was withdrawn |
 | Registered handlers are fully trusted code | No sandbox in v1; only reviewed handlers are registered |

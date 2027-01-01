@@ -77,8 +77,27 @@ describe('the state of the backups', () => {
 });
 
 describe('after a restore', () => {
-  const restored = async () =>
-    (await admin('SELECT run_id FROM relay.after_restore()')).map((row) => String(row['run_id']));
+  // As the administrator of a managed database would. Row-level security applies to everybody but a
+  // superuser, and must not hide the runs from this call.
+  const restored = async () => {
+    const { exitCode, output } = await engine.api.database.container.exec([
+      ...['psql', '-U', 'provider_admin', '-d', 'relay', '-Atc'],
+      'SELECT run_id FROM relay.after_restore()',
+    ]);
+    assert.equal(exitCode, 0, output);
+    return output.trim().split('\n').filter(Boolean);
+  };
+  before(async () => {
+    await admin('CREATE ROLE provider_admin LOGIN IN ROLE relay_migrator');
+    await admin('CREATE ROLE stranger LOGIN');
+  });
+  it('only an administrator of Relay may say so, and others are told', async () => {
+    const { exitCode, output } = await engine.api.database.container.exec([
+      ...['psql', '-U', 'stranger', '-d', 'relay', '-Atc', 'SELECT relay.after_restore()'],
+    ]);
+    assert.notEqual(exitCode, 0);
+    assert.match(output, /permission denied/);
+  });
   const start = async (nodes: readonly TestNode[]): Promise<string> =>
     (await engine.runs(tenant, nodes))[0] ?? assert.fail();
   const charge = { id: 'charge', type: 'demo.charge' };

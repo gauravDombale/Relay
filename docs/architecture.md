@@ -173,6 +173,8 @@ flowchart TD
   PG -->|WAL archive + base backup| OBJ[Encrypted off-site storage]
 ```
 
+[The design](high-availability.md) says what each failure would do, what it would cost and what is still missing.
+
 Failover with an **asynchronous** standby can lose acknowledged runs. The zero-loss durability target therefore needs a synchronous standby, which adds commit latency and lengthens tenant lock holds.
 
 ## Connection budget
