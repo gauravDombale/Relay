@@ -81,6 +81,7 @@ export class Metrics {
       labelNames: [label],
       registers: [this.#registry],
       collect() {
+        this.reset(); // A label that is gone must not keep its last value.
         for (const [key, value] of Object.entries(read())) this.set({ [label]: key }, value);
       },
     });

@@ -48,6 +48,14 @@ export interface QueueStatus {
   readonly lateMs: Readonly<Record<'runs' | 'leases' | 'retries' | 'schedules', number>>;
 }
 
+/** Ages of the newest good backup, of the last check of all backups, and of the archived log. */
+export interface BackupStatus {
+  /** Infinite if there has never been one. */
+  readonly ageMs: Readonly<Record<'backup' | 'check' | 'archive', number>>;
+  /** The last check found a backup or a part of the log that cannot be restored. */
+  readonly damaged: boolean;
+}
+
 /** What a scheduler may do. Each method is one short transaction, for at most one tenant. */
 export interface RecoveryQueue {
   expiredLeases(limit: number): Promise<readonly ExpiredLease[]>;
@@ -64,4 +72,6 @@ export interface RecoveryQueue {
   tenants(limit: number, after?: string): Promise<readonly string[]>;
   findInconsistencies(tenantId: string): Promise<readonly Inconsistency[]>;
   status(): Promise<QueueStatus>;
+  /** Undefined if this system has no backups, as in development. */
+  backups(): Promise<BackupStatus | undefined>;
 }

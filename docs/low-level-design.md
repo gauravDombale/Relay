@@ -549,6 +549,7 @@ Each process offers its numbers at `/metrics`, for Prometheus. The API does so o
 | Does the scheduler do its work? | `relay_scheduler_last_sweep_timestamp_seconds`, `relay_scheduler_late_seconds` for runs, leases, retries and schedules, `relay_scheduler_pass_seconds` |
 | What did it repair or find? | `relay_scheduler_recovered_attempts_total`, `relay_scheduler_firings_total`, `relay_scheduler_inconsistencies_total` |
 | Which release runs? | `relay_build_info`, always 1, with the label `version`. Logs and traces name it too |
+| Could a lost database be restored? | `relay_backup_age_seconds` with the label `of`: `backup`, `check` or `archive`; `relay_backup_damaged`. Missing where there are no backups |
 | Is there room? | `relay_worker_slots`, `relay_worker_running_tasks`, `relay_database_connections` and its `_idle` and `_max`, processor and memory |
 
 - **Queue numbers:** each scheduler calls `queue_status` every 5 s. It returns one row for the whole system. If it fails, the numbers are missing instead of old.
@@ -571,8 +572,29 @@ The rules are in [alerts.yaml](../infra/monitoring/alerts.yaml).
 | `RelayInconsistent` | A stored counter disagrees with the rows | critical |
 | `RelayScheduledRunsLost` | Scheduled runs were skipped because too many waited | warning |
 | `RelayPoolBusy` | A process uses more than 80% of its connections for 5 min | warning |
+| `RelayBackupDamaged` | The last check found something that cannot be restored | critical |
+| `RelayBackupOld` | No good backup for 26 h, or no check for 3 h, for 10 min | critical |
+| `RelayArchiveLate` | No change has reached the backups for 5 min, for 1 min | critical |
 | `RelayTracesLost` | Spans did not reach the collector | info |
 
 **Limits of the monitoring stack:** Prometheus 192 MB, Grafana 256 MB, Tempo 192 MB and the collector 128 MB. A flood of traces must not end these programs: the collector holds at most 10,000 spans and then answers 503, and Tempo takes at most 1 MB per second, about four times what Relay sends at its highest measured speed. Relay counts what was refused. Numbers are kept for 7 days or 512 MB, and traces for 2 days.
 
-Each rule has a test with made-up numbers in which it fires, ends and stays quiet. `npm run test:alerts` also breaks the real local stack in two ways. The alerts about something that happened, such as a lost attempt, end 10 minutes after the last time; the others end when the state is good again. Alerts are shown, but **not sent to anybody**. An alert for old backups comes with the backups in Phase 7.
+Each rule has a test with made-up numbers in which it fires, ends and stays quiet. `npm run test:alerts` also breaks the real local stack in two ways. The alerts about something that happened, such as a lost attempt, end 10 minutes after the last time; the others end when the state is good again. Alerts are shown, but **not sent to anybody**. Only staging has backups, and it has no Prometheus yet, so there the numbers must be read with `npm run staging:check-backups`.
+
+## 12. Backups and restore
+
+Staging only ([ADR 0015](adr/0015-backups-with-pgbackrest.md)). What to do in an emergency is in [restore.md](runbooks/restore.md).
+
+- **The log of changes** goes to the backups as soon as 16 MB are full, and at least every 60 s. That bounds what can be lost.
+- **A full backup** is made every 24 h by a program of its own, `backup`. Every moment of the last 7 days can be restored; what is older is removed after the next backup.
+- **A check** follows each backup and is repeated every hour. It fails if pgBackRest finds a changed or missing file, if a listed backup is gone, if the log has a gap, or if the database had damaged pages. pgBackRest's own `verify` reports the last three as "ok" or not at all, so [check.sql](../infra/docker/postgres/check.sql) compares the lists itself.
+- **The result** is one row in `relay.backup_state`, written by the administrator. The scheduler may only read it, through `backup_status`, and shows it as metrics.
+
+**A restore** writes into a new volume, and refuses one that is not empty. All programs must be stopped: an old worker could hold a fence that the restored database gives out again. Before Relay starts, `after_restore` does two things in one transaction:
+
+| Problem | What it does |
+|---|---|
+| A `NON_IDEMPOTENT` task may have run in the lost minutes, and now looks as if it had not | Pauses each run that still has one. A person decides. Attempts that were running end with `REVIEW_REQUIRED`, as after any lost worker |
+| Somebody who signed out would be signed in again | Ends all sessions |
+
+**What no restore can repair:** a run that was accepted in the lost minutes is gone. If its client sends it again, the same `idempotency-key` starts a new run, and the provider gets new keys. Schedules repeat what was due in that time. Access that was withdrawn in the lost minutes is back.

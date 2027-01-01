@@ -1,5 +1,6 @@
 // Runs a release with production settings on this computer:
 //   node scripts/staging.mjs up [release file] | rollback | down | reset --yes
+//   node scripts/staging.mjs backup | check-backups | restore [--until <time>] [--set <backup>]
 // Without a file, it uses the release of the last commit, and builds that if needed. If another
 // release runs, the new one takes over without an interruption (ADR 0014).
 import { spawn } from 'node:child_process';
@@ -34,6 +35,13 @@ async function createSecrets() {
     );
     if (written) await chmod(file, 0o644);
   }
+  // Without this file, no backup can ever be read again. So it is never replaced.
+  const key = `${directory}/backup_key`;
+  const settings = `[global]\nrepo1-cipher-pass=${randomBytes(32).toString('hex')}\n`;
+  await writeFile(key, settings, { flag: 'wx' }).then(
+    () => chmod(key, 0o644),
+    (error) => (error.code === 'EEXIST' ? undefined : Promise.reject(error)),
+  );
 }
 
 const project = 'relay-staging';
@@ -85,11 +93,16 @@ async function docker(args, { env = {}, quiet = false } = {}) {
   return text;
 }
 
-/** The proxy, the database and the sign-in provider. */
-const base = (image, args, options = {}) =>
+/** Each restore makes a new volume for the database. This file names the one in use. */
+const volumeFile = `${folder}/.state/data-volume`;
+const dataVolume = async () =>
+  (await readFile(volumeFile, 'utf8').catch(() => `${project}_data`)).trim();
+
+/** The proxy, the database, its backups and the sign-in provider. */
+const base = async (image, args, { volume, ...options } = {}) =>
   docker(['compose', '--file', `${folder}/compose.yaml`, ...args], {
     ...options,
-    env: { ...common, IMAGE_PROXY: image },
+    env: { ...common, IMAGE_PROXY: image, DATA_VOLUME: volume ?? (await dataVolume()) },
   });
 /** The programs of one release. */
 const programs = (colour, release, args, options = {}) =>
@@ -110,8 +123,8 @@ const programs = (colour, release, args, options = {}) =>
 const stop = (name, ...options) =>
   docker(['compose', '--project-name', name, 'down', '--remove-orphans', ...options]);
 
-async function until(what, attempt) {
-  const deadline = Date.now() + 60_000;
+async function until(what, attempt, limitMs = 60_000) {
+  const deadline = Date.now() + limitMs;
   for (;;) {
     const problem = await attempt().then(
       (result) => (result ? undefined : 'not yet'),
@@ -146,6 +159,7 @@ async function direct(colour, release) {
 /** The proxy and the database, and the certificates that the others need to check them. */
 async function startBase(release) {
   const { proxy } = release.images;
+  await base(proxy.id, ['build', '--quiet', 'postgres']);
   await base(proxy.id, ['up', '--detach', '--wait', '--remove-orphans', 'postgres', 'proxy']);
   const found = await base(proxy.id, [
     ...['exec', '-T', 'postgres', 'sh', '-c', 'cat "$PGDATA/server.crt"'],
@@ -231,8 +245,10 @@ async function up(file) {
 
   if (live === undefined || !(await running(`${project}-${colour}`))) {
     await startBase(release);
-    await base(release.images.proxy.id, ['up', '--detach']);
+    await base(release.images.proxy.id, ['up', '--detach', 'keycloak']);
     await migrate(colour, release);
+    // The rest: the backups, which keep their state in a table of the schema.
+    await base(release.images.proxy.id, ['up', '--detach']);
     await start(colour, release);
     await record(colour, release);
   } else if (live.version === release.version) {
@@ -269,23 +285,129 @@ async function rollback() {
   await up(file);
 }
 
-async function down(...options) {
+async function down() {
   await Promise.all(Object.keys(colours).map((colour) => stop(`${project}-${colour}`)));
-  await stop(project, ...options);
+  await stop(project);
 }
 
-const [command, argument] = process.argv.slice(2);
+/** Also the databases that a restore has left behind, which Compose does not know any more. */
+async function reset() {
+  await down();
+  const label = `label=com.docker.compose.project=${project}`;
+  const volumes = (await docker(['volume', 'ls', '--quiet', '--filter', label])).trim();
+  if (volumes !== '') await docker(['volume', 'rm', ...volumes.split('\n')]);
+  await rm(volumeFile, { force: true });
+}
+
+/** Runs the backup program of the stack, and shows what it says. */
+async function backups(command) {
+  const id = await docker(['compose', '--project-name', project, 'ps', '--quiet', 'backup']);
+  if (id.trim() === '') throw new Error('Staging does not run. Start it: npm run staging:up');
+  console.log((await docker(['exec', id.trim(), 'relay-backup', command])).trim());
+}
+
+const restoreOptions = {
+  '--until': [/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(Z|[+-]\d\d(:?\d\d)?)$/, 'a time with its zone'],
+  '--set': [/^\d{8}-\d{6}F$/, 'the name of a backup'],
+};
+/** Only known options in a known form, because they go on to another program. */
+function readRestoreOptions(args) {
+  const found = {};
+  for (let index = 0; index < args.length; index += 2) {
+    const [pattern, what] = restoreOptions[args[index]] ?? [];
+    if (pattern === undefined) throw new Error(`unknown option ${args[index]}`);
+    if (!pattern.test(args[index + 1] ?? '')) throw new Error(`${args[index]} needs ${what}`);
+    found[args[index]] = args[index + 1];
+  }
+  return [
+    ...(found['--set'] ? [`--set=${found['--set']}`] : []),
+    ...(found['--until']
+      ? ['--type=time', `--target=${found['--until'].replace('T', ' ').replace('Z', '+00')}`]
+      : []),
+    ...(found['--until'] ? ['--target-action=promote'] : []),
+  ];
+}
+
+/** It applies the archived changes. The target for the whole restore is 60 minutes. */
+async function recovered(ask) {
+  const deadline = Date.now() + 3_600_000;
+  for (;;) {
+    const answer = await ask().catch(() => 'not yet');
+    if (answer === 'f') return;
+    const id = await docker(['compose', '--project-name', project, 'ps', '--quiet', 'postgres']);
+    const restarts = ['inspect', '--format', '{{.RestartCount}}', id.trim()];
+    if (id.trim() === '' || (await docker(restarts)).trim() !== '0' || Date.now() > deadline) {
+      await docker(['compose', '--project-name', project, 'logs', '--tail', '20', 'postgres']).then(
+        (text) => console.error(text),
+      );
+      throw new Error('The restored database does not start. The old one is still the one in use.');
+    }
+    await delay(500);
+  }
+}
+
+/**
+ * Puts the newest state of the backups into a new volume, and makes it the one in use. The old
+ * volume stays as it is. No program of Relay may run meanwhile: after a restore, an old worker
+ * could hold a fence that is given out a second time.
+ */
+async function restore(...args) {
+  const options = readRestoreOptions(args);
+  for (const name of [project, `${project}-blue`, `${project}-green`]) {
+    if (await running(name)) throw new Error('Staging still runs. First: npm run staging:down');
+  }
+  await readFile(`${folder}/.secrets/backup_key`).catch(() => {
+    throw new Error('infra/staging/.secrets/backup_key is missing. No backup can be read without.');
+  });
+  const { proxy } = (await load(recordOf(await liveColour()))).images;
+  const volume = `${project}_data-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;
+  const into = { volume };
+  await base(proxy.id, ['build', '--quiet', 'postgres']);
+  await base(proxy.id, ['run', '--rm', 'restore', ...options], into);
+  const sql = async (statement, settings) => {
+    const ask = ['psql', '-U', 'postgres', '-d', 'relay', '-v', 'ON_ERROR_STOP=1', '-Atc'];
+    const args = ['exec', '-T', 'postgres', ...ask, statement];
+    return (await base(proxy.id, args, { ...into, ...settings })).trim();
+  };
+  try {
+    await base(proxy.id, ['up', '--detach', 'postgres'], into);
+    await recovered(() => sql('SELECT pg_is_in_recovery()', { quiet: true }));
+    const last = await sql(
+      `SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`,
+    );
+    const paused = await sql('SELECT tenant_id, run_id FROM relay.after_restore()');
+    await writeFile(volumeFile, `${volume}\n`);
+    const then = last === '' ? 'the time of the backup' : `${last} UTC`;
+    console.log(`The database is as it was at ${then}. Everything after that is lost.`);
+    if (paused !== '') {
+      console.log(`These runs have a task that must not run twice, and may already have run it.`);
+      console.log(`They are paused. Resume or cancel each (workspace|run):\n${paused}`);
+    }
+    console.log('Everybody has to sign in again. API tokens revoked after that time work again.');
+    console.log('The old database is kept. Start Relay with: npm run staging:up');
+  } finally {
+    await stop(project);
+  }
+}
+
+const [command, ...rest] = process.argv.slice(2);
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 try {
-  if (command === 'up') await up(argument);
+  if (command === 'up') await up(rest[0]);
   else if (command === 'rollback') await rollback();
   else if (command === 'down') await down();
-  else if (command === 'reset' && argument === '--yes') await down('--volumes');
+  else if (command === 'backup') await backups('now');
+  else if (command === 'check-backups') await backups('check');
+  else if (command === 'restore') await restore(...rest);
+  else if (command === 'reset' && rest[0] === '--yes') await reset();
   else if (command === 'reset') {
-    throw new Error('This deletes the staging database. Run: node scripts/staging.mjs reset --yes');
+    throw new Error(
+      'This deletes the staging database and ALL its backups. Run: node scripts/staging.mjs reset --yes',
+    );
   } else {
     console.error(
-      'usage: node scripts/staging.mjs up [release file] | rollback | down | reset --yes',
+      'usage: node scripts/staging.mjs up [release file] | rollback | down | reset --yes |\n' +
+        '  backup | check-backups | restore [--until <time>] [--set <backup>]',
     );
     process.exitCode = 2;
   }

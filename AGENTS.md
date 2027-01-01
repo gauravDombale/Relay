@@ -101,6 +101,9 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run staging:up`, `staging:down` | Run a release of the last commit with production settings, on this computer; data is kept |
 | `npm run test:staging` | Check the running staging stack from outside |
 | `npm run staging:rollback` | Give staging back to the release before, without an interruption |
+| `npm run staging:backup`, `staging:check-backups` | Make and check a backup of staging now |
+| `npm run staging:restore` | Restore staging's database into a new volume; needs `staging:down` |
+| `npm run test:restore` | Lose staging's database and restore it, measured; needs `staging:up` |
 | `npm run test:upgrade` | Upgrade the running staging stack under load, and go back; needs `staging:up` |
 | `npm run test:previous` | Run the tests of the version before the newest migration on today's schema; needs Docker |
 | `npm run test:release` | Check that build in a separate copy; needs Docker |

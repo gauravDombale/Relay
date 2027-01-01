@@ -69,9 +69,13 @@ npm run staging:up       # builds the last commit as a release, and starts it wi
 npm run test:staging     # checks it from outside, through HTTPS
 npm run staging:rollback # goes back to the release before
 npm run staging:down     # stops it; data is kept
+npm run staging:backup   # makes a backup now; otherwise one is made every day
+npm run staging:restore  # brings a lost database back into a new place
 ```
 
 Open `https://relay.localhost:8443`. The user is `demo`, and the password is in `infra/staging/.secrets/keycloak_demo_password`. The browser warns about the certificate, because only this stack trusts it. Staging can run beside the development stack.
+
+Its backups are encrypted with `infra/staging/.secrets/backup_key`. **Keep a copy of that file elsewhere**: without it, no backup can be read. They lie on the same computer, so they do not help if the computer is lost. See [how to restore](docs/runbooks/restore.md).
 
 ## Check it
 
@@ -84,6 +88,7 @@ Open `https://relay.localhost:8443`. The user is `demo`, and the password is in 
 | `npm run release` | Builds production images from the last commit, and records exactly which they are |
 | `npm run test:release` | Checks such a build, and that changed images are refused. Takes about a minute |
 | `npm run test:upgrade` | Upgrades the running staging stack under load and goes back. Takes about 5 minutes |
+| `npm run test:restore` | Kills the database of the running staging stack and brings it back from the backups. Takes about 5 minutes |
 | `npm run test:previous` | Runs the tests of the previous version on today's schema. Takes about 3 minutes |
 | `scripts/scan.sh secrets` | Searches the Git history for secrets |
 | `scripts/scan.sh stack` | Searches the logs, settings and images of the local stack for its own passwords; needs `dev:up` |
@@ -97,7 +102,7 @@ Open `https://relay.localhost:8443`. The user is `demo`, and the password is in 
 - [Specification](docs/specification.md) and [product requirements](docs/product.md)
 - [Architecture](docs/architecture.md) and [low-level design](docs/low-level-design.md)
 - [Decision records](docs/adr/) and [threat model](docs/security/threat-model.md)
-- [What to do when an alert fires](docs/runbooks/alerts.md)
+- [What to do when an alert fires](docs/runbooks/alerts.md), and [when the database is lost](docs/runbooks/restore.md)
 - [Backlog](docs/backlog.md)
 
 Tasks will execute at least once. Relay does not claim exactly-once external effects.

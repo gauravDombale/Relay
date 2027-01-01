@@ -3,6 +3,16 @@
 # It shares nothing with the development stack. One computer is not highly available.
 name: relay-staging
 
+# The database, and the two programs that read or write its files. Built by `npm run staging:up`.
+x-database: &database
+  image: relay/postgres:18.7-pgbackrest2.60.2
+  build:
+    context: ../docker/postgres
+  # The key of the backups, as a part of pgBackRest's settings. It is not stored with them.
+x-backup-key: &backup-key
+  source: backup_key
+  target: /etc/pgbackrest/conf.d/key.conf
+
 services:
   # The only program with a published port.
   proxy:
@@ -33,9 +43,22 @@ services:
       sign-in: { aliases: ['${PROVIDER_HOST}'] }
 
   postgres:
-    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    <<: *database
     restart: unless-stopped
-    command: [postgres, -c, shared_buffers=192MB, -c, max_connections=100]
+    command:
+      - postgres
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - max_connections=100
+      # Every change reaches the backups after a minute at the latest. PostgreSQL keeps what could
+      # not be archived and tries again, so a failure loses nothing but fills the disk in the end.
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=relay archive-push %p
+      - -c
+      - archive_timeout=60s
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
     secrets:
@@ -44,8 +67,11 @@ services:
       - relay_api_password
       - relay_scheduler_password
       - relay_worker_password
+      - *backup-key
     volumes:
       - data:/var/lib/postgresql
+      - socket:/var/run/postgresql
+      - backups:/var/lib/pgbackrest
       - ../docker/postgres/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
       - ./postgres/20-tls.sh:/docker-entrypoint-initdb.d/20-tls.sh:ro
     networks: [database]
@@ -63,6 +89,47 @@ services:
       retries: 10
       start_period: 30s
       start_interval: 1s
+
+  # Makes a backup every day, and checks all of them every hour. It has no network: it reaches the
+  # database through its socket, as the administrator, and cannot change its files.
+  backup:
+    <<: *database
+    init: true
+    restart: unless-stopped
+    user: postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 192m
+    pids_limit: 100
+    network_mode: none
+    entrypoint: [relay-backup]
+    command: [run]
+    secrets: [*backup-key]
+    volumes:
+      - data:/var/lib/postgresql:ro
+      - socket:/var/run/postgresql:ro
+      - backups:/var/lib/pgbackrest
+    tmpfs: ['/tmp:mode=1777']
+
+  # Only `npm run staging:restore` starts it. It writes into an empty volume and refuses any other.
+  restore:
+    <<: *database
+    profiles: [restore]
+    init: true
+    user: postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+    pids_limit: 100
+    network_mode: none
+    entrypoint: [relay-backup, restore]
+    secrets: [*backup-key]
+    volumes:
+      - data:/var/lib/postgresql
+      - backups:/var/lib/pgbackrest:ro
+    tmpfs: ['/tmp:mode=1777']
 
   # Stands in for a sign-in provider that somebody else would run. Not part of a release.
   keycloak:
@@ -109,10 +176,14 @@ networks:
   sign-in: { internal: true }
 
 volumes:
-  data: {}
+  # A restore creates another one and never touches the old one. The script knows which is in use.
+  data: { name: '${DATA_VOLUME}' }
+  backups: {}
+  socket: {}
   certificates: {}
 
 secrets:
+  backup_key: { file: ./.secrets/backup_key }
   postgres_superuser_password: { file: ./.secrets/postgres_superuser_password }
   relay_migrator_password: { file: ./.secrets/relay_migrator_password }
   relay_api_password: { file: ./.secrets/relay_api_password }

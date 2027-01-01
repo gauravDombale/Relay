@@ -3,6 +3,7 @@ import {
   ApplicationError,
   firingResults,
   inconsistencies,
+  type BackupStatus,
   type ExpiredLease,
   type Recovery,
   type FiringResult,
@@ -94,6 +95,7 @@ export class Scheduler {
   #lastSweepAt = 0;
   /** Undefined if the last attempt to measure failed. An old number would look like a good one. */
   #status: QueueStatus | undefined;
+  #backups: BackupStatus | undefined;
   #loops: Promise<unknown> | undefined;
 
   constructor(options: SchedulerOptions) {
@@ -170,6 +172,23 @@ export class Scheduler {
         retries: late('retries'),
         schedules: late('schedules'),
       }),
+    );
+    // Missing where there are no backups, so that the alerts stay quiet in development.
+    metrics.gauges(
+      'relay_backup_age_seconds',
+      'Age of the newest backup, of the last check of all backups, and of the archived log',
+      'of',
+      () =>
+        this.#backups === undefined
+          ? {}
+          : Object.fromEntries(
+              Object.entries(this.#backups.ageMs).map(([of, ms]) => [of, ms / 1_000]),
+            ),
+    );
+    metrics.gauge(
+      'relay_backup_damaged',
+      '1 if the last check found something that cannot be restored',
+      () => (this.#backups === undefined ? NaN : Number(this.#backups.damaged)),
     );
   }
 
@@ -399,10 +418,15 @@ export class Scheduler {
 
   /** Reads the numbers for the metrics. */
   async measure(): Promise<void> {
-    this.#status = await this.#options.queue.status().catch((error: unknown) => {
+    const { queue } = this.#options;
+    try {
+      this.#status = await queue.status();
+      this.#backups = await queue.backups();
+    } catch (error) {
       this.#status = undefined;
+      this.#backups = undefined;
       throw error;
-    });
+    }
   }
 
   /** Compares counters with rows for every tenant. Reports problems, and repairs nothing. */

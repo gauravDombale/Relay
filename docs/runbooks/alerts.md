@@ -317,6 +317,67 @@ stack logs --tail 5 collector
 
 The alert ends 10 minutes after the last lost trace.
 
+## RelayBackupDamaged
+
+The last check found a backup, or a part of the log of changes, that cannot be restored. Relay itself works. Only staging has backups, so these three sections use its commands.
+
+**Look:** what is damaged, and is another backup still good?
+
+```sh
+npm run staging:check-backups
+```
+
+**Repair:** make a new backup at once. It does not need anything from before.
+
+```sh
+npm run staging:backup
+```
+
+- Then remove the damaged one, or the alert stays until it is a week old. Its name is in the list above. pgBackRest refuses to remove the last one.
+
+  ```sh
+  docker exec relay-staging-backup-1 pgbackrest --stanza=relay expire --set <name>
+  ```
+
+- *`files of the log are missing`:* a moment in that gap cannot be restored. A backup that was made after it can.
+- *`the database had damaged pages`:* the database itself is damaged, not the backup. Stop Relay, keep everything, and restore an older backup: [restore.md](restore.md).
+- Find the cause. A disk that damages one file will damage others.
+
+## RelayBackupOld
+
+There is no good backup of the last 26 hours, or nobody has checked the backups for 3 hours.
+
+**Look**
+
+```sh
+docker ps --all --filter name=relay-staging-backup
+docker logs --tail 20 relay-staging-backup-1
+```
+
+**Repair**
+
+- *The program is stopped:* `npm run staging:up` starts it again.
+- *It says why it fails:* a full disk is the usual reason. Make room, then `npm run staging:backup`.
+- *`backup and archive info files exist but do not match the database`:* the backups belong to another database. Do not delete them. See [restore.md](restore.md).
+
+## RelayArchiveLate
+
+The changes of the last minutes are only in the database, and not in the backups. Nothing is lost yet, and Relay goes on. PostgreSQL keeps what it could not archive, so the disk fills slowly.
+
+**Look**
+
+```sh
+docker exec relay-staging-postgres-1 psql -U postgres -c "SELECT * FROM pg_stat_archiver"
+docker logs --tail 20 relay-staging-postgres-1
+```
+
+**Repair**
+
+- *`last_failed_time` is new:* the log says why. Usually the disk of the backups is full, or the key is missing.
+- *No failure:* the command hangs. `docker restart relay-staging-postgres-1` interrupts Relay for some seconds, and nothing is lost.
+
+PostgreSQL then tries again by itself, and the alert ends within a minute.
+
 ## Stopping and restarting safely
 
 Every program finishes what it is doing when it is stopped. No run is lost, and a task that has time to finish is not repeated.

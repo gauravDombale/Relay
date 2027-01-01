@@ -16,6 +16,7 @@ Status: **approved pins.** Packages are added to the lockfile in the phase that 
 | Tempo | 3.1.2 | Rolling | Monthly review | [Releases](https://github.com/grafana/tempo/releases) |
 | OpenTelemetry Collector | 0.167.0 | Rolling, pre-1.0 | Monthly review | [Releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) |
 | Caddy (staging), built with Go 1.27.5 | 2.11.9 | Rolling | Monthly review, and with every Go security release | [Releases](https://github.com/caddyserver/caddy/releases), [ADR 0013](adr/0013-https-proxy.md) |
+| pgBackRest (staging) | 2.60.2 | Rolling; its future is less certain | Monthly review | [Releases](https://github.com/pgbackrest/pgbackrest/releases), [ADR 0015](adr/0015-backups-with-pgbackrest.md) |
 | Keycloak (local only) | 26.8.4 | Until the next release line | Monthly review | [endoflife.date](https://endoflife.date/keycloak) |
 | k6 | 2.4.0 | Rolling | Monthly review | [Releases](https://github.com/grafana/k6/releases) |
 | Ubuntu LTS (host) | 24.04.5 | 2029-05-31 | 2029-03-02 | [Release cycle](https://ubuntu.com/about/release-cycle) |
@@ -38,6 +39,15 @@ On 2026-12-27 the Node, PostgreSQL, Prometheus, Next.js and Ubuntu entries, and 
 | `grafana/grafana:13.4.1` | `sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7` |
 | `grafana/tempo:3.1.2` | `sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731` |
 | `otel/opentelemetry-collector:0.167.0` | `sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83` |
+
+### Debian packages
+
+Added to the database image of staging. The first has a checksum for each processor type in its [Dockerfile](../infra/docker/postgres/Dockerfile).
+
+| Package | Version | Source |
+|---|---|---|
+| `pgbackrest` | 2.60.2-1.pgdg13+1 | PostgreSQL's package archive, which keeps every version |
+| `libssh2-1t64` | 1.11.1-1+deb13u2 | Debian. When Debian replaces this version, the build fails until the new one is entered here |
 
 ### GitHub Actions
 

@@ -461,3 +461,118 @@ tests:
           ]
       - expr: ALERTS{alertname="RelayTracesLost", alertstate="firing"}
         eval_time: 12m
+
+  - name: a backup is damaged and then replaced; one scheduler that says so is enough
+    interval: 10s
+    input_series:
+      - series: 'relay_backup_damaged{instance="a"}'
+        values: '0x5 1x5 0x20'
+      - series: 'relay_backup_damaged{instance="b"}'
+        values: '0x32'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayBackupDamaged", alertstate="firing"}
+        eval_time: 40s
+      - expr: ALERTS{alertname="RelayBackupDamaged", alertstate="firing"}
+        eval_time: 1m20s
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayBackupDamaged", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayBackupDamaged", alertstate="firing"}
+        eval_time: 3m
+
+  - name: no backup is made any more, and then one is
+    interval: 1m
+    input_series:
+      - series: 'relay_backup_age_seconds{of="backup"}'
+        values: '93000+60x30 10+60x10'
+      - series: 'relay_backup_age_seconds{of="check"}'
+        values: '60x42'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 14m
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 25m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayBackupOld", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 35m
+
+  - name: there has never been a backup
+    interval: 1m
+    input_series:
+      - series: 'relay_backup_age_seconds{of="backup"}'
+        values: 'Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 9m
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 15m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayBackupOld", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+
+  - name: the backups are made, but not checked any more
+    interval: 1m
+    input_series:
+      - series: 'relay_backup_age_seconds{of="backup"}'
+        values: '3600+60x40'
+      - series: 'relay_backup_age_seconds{of="check"}'
+        values: '9600+60x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 25m
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 35m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayBackupOld", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+
+  - name: the log does not reach the backups for a while
+    interval: 10s
+    input_series:
+      - series: 'relay_backup_age_seconds{of="archive"}'
+        values: '10+10x45 5+10x20'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayArchiveLate", alertstate="firing"}
+        eval_time: 5m30s
+      - expr: ALERTS{alertname="RelayArchiveLate", alertstate="firing"}
+        eval_time: 7m
+        exp_samples:
+          [
+            {
+              labels: 'ALERTS{alertname="RelayArchiveLate", alertstate="firing", severity="critical"}',
+              value: 1,
+            },
+          ]
+      - expr: ALERTS{alertname="RelayArchiveLate", alertstate="firing"}
+        eval_time: 8m30s
+
+  - name: where there are no backups, nothing is said about them
+    interval: 1m
+    input_series:
+      - series: 'relay_backup_damaged'
+        values: 'NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN'
+    promql_expr_test:
+      - expr: ALERTS{alertname="RelayBackupDamaged", alertstate="firing"}
+        eval_time: 18m
+      - expr: ALERTS{alertname="RelayBackupOld", alertstate="firing"}
+        eval_time: 18m
+      - expr: ALERTS{alertname="RelayArchiveLate", alertstate="firing"}
+        eval_time: 18m

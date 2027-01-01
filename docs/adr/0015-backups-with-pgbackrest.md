@@ -1,6 +1,6 @@
 # ADR 0015: Encrypted backups with pgBackRest
 
-Status: Proposed · 2026-12-31 · Refines [ADR 0007](0007-deployment-and-retention.md)
+Status: Accepted by the owner on 2027-01-01 · Proposed 2026-12-31 · Refines [ADR 0007](0007-deployment-and-retention.md)
 
 ## Context
 PostgreSQL is the only authority, so losing it loses everything. The targets are at most 5 minutes of lost data and 60 minutes until Relay works again ([product](../product.md)). That needs a base backup plus continuous archiving of the write-ahead log (WAL), both encrypted, and a restore that was really done.
@@ -20,7 +20,7 @@ PostgreSQL is the only authority, so losing it loses everything. The targets are
 - **WAL-G** is made for cloud storage. Its public-key encryption is an advantage. It has no package for our Debian image, so building it would be our task, as with Caddy.
 
 ## Decision
-pgBackRest, installed from PostgreSQL's package source in one exact version, in a database image that Relay builds from the pinned official one.
+pgBackRest, in one exact version from PostgreSQL's package archive, in a database image that Relay builds from the pinned official one.
 
 - The WAL is archived at least every 60 seconds.
 - Backups go to a storage of their own that only the database can write.
@@ -33,7 +33,8 @@ pgBackRest, installed from PostgreSQL's package source in one exact version, in 
 - One more image to build, scan and update.
 - **Its future is less certain than its quality.** Its only maintainer stopped the project in April 2026 for lack of money. Nine companies have paid for it since, and it had five releases from September to December. We review it monthly. A backup can only be read by pgBackRest, so a change of tool means keeping it until old backups expire.
 - Whoever takes over the database's computer also has the key, and can read and delete old backups. Public-key encryption would only protect their content.
-- `verify` reports a damaged file but ends with success. Our check must read its report, and a test must prove that.
+- `verify` reports a damaged file but ends with success. It says nothing about a missing file of the log, and "ok" when every backup is gone; that was found while building. Our check reads its report and compares the lists itself, and a test proves each case.
+- A restore cannot know what happened in the lost minutes. Runs with a task that must not run twice are paused until a person decides, and all sessions end.
 - In staging, the backups lie on the same computer. That protects against a lost or damaged database, but **not** against a lost computer. Storage elsewhere costs money and is a separate decision.
 
 ## Revisit when

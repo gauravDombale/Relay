@@ -33,6 +33,7 @@ interface Container {
   readonly Config: { Image: string; User: string; Env: string[]; Labels: Record<string, string> };
   readonly HostConfig: {
     ReadonlyRootfs: boolean;
+    NetworkMode: string;
     CapDrop: string[];
     SecurityOpt: string[];
     PortBindings: Ports;
@@ -193,6 +194,18 @@ describe('inside', () => {
     for (const service of ['api', 'scheduler', 'worker']) {
       assert.ok(one(service).Config.Env.includes('NODE_ENV=production'), service);
     }
+  });
+
+  it('the backup program has no network, and cannot change the database', async () => {
+    const { Id, Config, HostConfig } = one('backup');
+    assert.equal(Config.User, 'postgres');
+    assert.equal(HostConfig.NetworkMode, 'none');
+    assert.equal(HostConfig.ReadonlyRootfs, true);
+    assert.deepEqual(HostConfig.CapDrop, ['ALL']);
+    assert.ok(HostConfig.SecurityOpt.includes('no-new-privileges:true'));
+    const write = (folder: string) => docker('exec', Id, 'touch', `${folder}/written-by-a-test`);
+    assert.match((await write('/var/lib/postgresql')).text, /Read-only file system/);
+    assert.equal((await write('/tmp')).code, 0, 'the same works where it is allowed');
   });
 
   it('no program of Relay can reach the internet, or more than it needs', async () => {

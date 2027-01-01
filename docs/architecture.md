@@ -125,6 +125,9 @@ flowchart LR
   P --> K[Keycloak, stands in for a sign-in provider]
   A -->|HTTPS, through the proxy| P
   A & S[scheduler] & R[workers] -->|TLS 1.3, certificate checked| D[(Postgres)]
+  D -->|changes, every minute, encrypted| B[(Backups)]
+  C[backup] -->|daily backup, hourly check| B
+  C -->|socket, files read-only| D
 ```
 
 - Each arrow is a network of its own, and none except the proxy's has a way out of the computer. The API reaches the sign-in provider, but nothing else outside.
@@ -155,6 +158,8 @@ flowchart LR
 - A rollback keeps the new schema. So a migration must never take away what the version before needs.
 - `npm run test:upgrade` does both under load, with a real new migration. `npm run test:previous` runs the tests of the version before the newest migration on today's schema.
 - An upgrade does not replace the proxy, the database or the sign-in provider, because each exists once. For these, run `npm run staging:down` and `staging:up`. That is an interruption; the data is kept.
+
+**Backups of staging** ([ADR 0015](adr/0015-backups-with-pgbackrest.md), [details](low-level-design.md#12-backups-and-restore)): the database image is the official one with pgBackRest. `backup` has no network. The backups have a volume of their own on the same computer, so they do not help if the computer is lost.
 
 **HA reference (design only, not deployed):**
 

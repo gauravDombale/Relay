@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1, 7.2 and 7.3 are built.
+**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1 to 7.4 are built.
 
 ## Phase 0 checklist
 
@@ -816,9 +816,54 @@ The [backlog](backlog.md) splits the phase into five slices.
 
 **Limits:** On this computer, the test for refused requests is not reliable. It has 8 GB of memory, of which macOS had moved 4.5 GB to disk, also parts of Docker. Some runs passed completely; in others, up to 2% of the starts were refused with 503. In one, while the computer was busy with other programs, 12% of all requests were refused or got no answer. The same load without an upgrade had none in 2.5 minutes. CI has 16 GB and is the judge. So an upgrade needs free memory for a second release; one took about 300 MB without load. The proxy, the database and the sign-in provider exist once; replacing them interrupts. Nothing here is highly available. `npm run test:sign-in`, for the development stack, has not run since the demo user got a fixed ID; the same file is tested in staging.
 
+
+### Slice 7.4, 2027-01-01
+
+The owner approved pgBackRest ([ADR 0015](adr/0015-backups-with-pgbackrest.md)).
+
+- **Backups:** staging's database sends every change to encrypted backups at least once a minute. A program of its own makes a full backup each day and checks all of them each hour.
+- **Restore:** `npm run staging:restore` brings the database back into a new volume, up to the last archived change or an earlier moment. It never touches the old one ([runbook](runbooks/restore.md)).
+- **Alerts:** three new ones, for damaged backups, old or unchecked backups, and changes that do not arrive.
+
+**Measured in real restores** (`npm run test:restore`): the database was killed under load, 50 s after the last archived change, and the whole staging stack was brought back.
+
+| | Target | First run | Second run, on a database that had been restored before |
+|---|---|---|---|
+| Lost work (RPO) | 5 min | 50 s | 50 s |
+| Until a person had signed in and finished a new run (RTO) | 60 min | 128 s | 96 s |
+| of which the restore itself | | 13 s | 10 s |
+| Accepted runs that were lost | | 131 | 145 |
+
+The database had 117 MB, and the time includes no person who has to notice the loss and decide. So this says nothing about a large database. In theory, up to about a minute of work is lost, or more if archiving has failed; the alert comes after 5 minutes.
+
+| Risk | Control | Proof |
+|---|---|---|
+| A good database is overwritten | A restore writes only into a new, empty volume, and only when staging is stopped | It refused a volume with a database, and a running stack |
+| A backup is broken and nobody knows | The check compares backups, files and the log every hour | A changed file, a missing file, a missing backup, a changed log and a gap in the log: each found, and shown in the metrics |
+| Somebody reads the backups | Encrypted; the key is a file of its own | Planted text and the key were searched in backups, database, logs and settings; a wrong key was refused |
+| A charge happens twice, because the restored database does not know of it | Runs with such a task are paused until a person decides | In a real restore, and against PostgreSQL in the integration tests |
+| A new, empty database writes into the backups of the old one | pgBackRest compares the identity of the database | Tried by hand: refused, nothing changed |
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests | Pass; 181 unit, 19 contract and 530 integration tests, none skipped |
+| Staging, from outside | 14 of 14 pass |
+| Restore | 6 of 6 pass |
+| Version `c5b2ded`, before migration 22, on today's schema | 524 of 524 pass |
+| Scan of the database image | No problem with a known fix. pgBackRest and libssh2 have no critical entry |
+| Alert rules | Pass: each new alert fires, ends, and stays quiet where there are no backups |
+
+**Problems the checks found, now fixed:**
+
+- pgBackRest's `verify` says "ok" when every backup is gone, and nothing at all about a missing file of the log. Relay's own check finds both.
+- A system without any backup would have reported an age of 0 instead of an infinite one, so the alert would never have fired. In PostgreSQL, `greatest(0, NULL)` is 0. A test found it before it was used.
+- A metric with a label kept its last value after the number was gone. It now disappears.
+
+**Limits:** The backups lie on the same computer, so they do not help if the computer is lost. The specification asks for storage elsewhere; that needs a decision about cost. Nobody has a second copy of the key unless the owner makes one. Staging has no Prometheus, so the new alerts are proven with made-up numbers and the metrics of the real scheduler, but not in one piece. A run that was accepted in the lost minute is gone, and a client that sends it again starts it a second time. Each restore leaves the old database behind, about 120 MB here.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. The owner decides on [ADR 0015](adr/0015-backups-with-pgbackrest.md): pgBackRest for backups. Nothing is installed yet.
-2. Then slice 7.4: encrypted backups and a measured restore.
+1. The owner decides whether to start slice 7.5: the design and costs for high availability, the runbook for an upgrade, and a review of the threat model.
+2. Then the Phase 7 gate.

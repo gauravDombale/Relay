@@ -135,6 +135,32 @@ groups:
           summary: '{{ $labels.job }} uses {{ $value | humanizePercentage }} of its database connections'
           description: Requests soon have to wait for a connection, or already do.
           runbook: docs/runbooks/alerts.md#relaypoolbusy
+      # Only a system with backups has these numbers. Any scheduler can tell, so the best one counts.
+      - alert: RelayBackupDamaged
+        expr: max(relay_backup_damaged) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: A backup or a part of the log cannot be restored
+          description: The last check found it. If the database were lost now, work could not be brought back.
+          runbook: docs/runbooks/alerts.md#relaybackupdamaged
+      - alert: RelayBackupOld
+        expr: >
+          min(relay_backup_age_seconds{of="backup"}) > 26 * 3600
+          or min(relay_backup_age_seconds{of="check"}) > 3 * 3600
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: 'The last good backup, or the last check of it, is too old: {{ $value | humanizeDuration }}'
+          description: A backup is made every day, and all are checked every hour.
+          runbook: docs/runbooks/alerts.md#relaybackupold
+      - alert: RelayArchiveLate
+        expr: min(relay_backup_age_seconds{of="archive"}) > 300
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: Nothing has reached the backups for {{ $value | humanizeDuration }}
+          description: If the database were lost now, this much work would be lost. The target is at most 5 minutes.
+          runbook: docs/runbooks/alerts.md#relayarchivelate
       - alert: RelayTracesLost
         expr: sum(increase(relay_trace_spans_total{result!="sent"}[10m])) > 0
         labels: { severity: info }

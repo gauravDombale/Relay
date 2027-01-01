@@ -72,7 +72,7 @@ jobs:
   # What would be deployed: images without the development login, built from this commit.
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -95,8 +95,11 @@ jobs:
           docker pull --quiet "$postgres"
           scripts/ci-failures.sh scripts/scan.sh image "$postgres" >"$RUNNER_TEMP/postgres.txt" 2>&1 &
           pids+=($!)
+          docker build --quiet --tag relay/postgres:scan infra/docker/postgres
+          scripts/ci-failures.sh scripts/scan.sh image relay/postgres:scan >"$RUNNER_TEMP/backup.txt" 2>&1 &
+          pids+=($!)
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
-          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,proxy,postgres}.txt
+          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,proxy,postgres,backup}.txt
           exit "$status"
       - run: npm run staging:up
       - run: scripts/ci-failures.sh npm run test:staging
@@ -105,9 +108,15 @@ jobs:
       - run: scripts/ci-failures.sh npm run test:staging
       # To a newer version with a new migration and back, under load.
       - run: scripts/ci-failures.sh npm run test:upgrade
+      # Loses the database, and measures how much is missing and how long it takes.
+      - run: scripts/ci-failures.sh npm run test:restore
       - if: failure()
         run: docker ps --all --quiet --filter name=relay-staging | xargs --max-args=1 docker logs --tail 100
       - run: npm run staging:down
+      # Everything is gone, also the databases that a restore replaced.
+      - run: |
+          node scripts/staging.mjs reset --yes
+          test -z "$(docker volume ls --quiet --filter label=com.docker.compose.project=relay-staging)"
 
   # The version before the newest migration must work on today's schema (ADR 0014).
   previous:
