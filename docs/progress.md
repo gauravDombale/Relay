@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. The five slices of Phase 7 are built. **The Phase 7 gate waits for the owner.**
+**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; 8.1 is next.
 
 ## Phase 0 checklist
 
@@ -916,16 +916,22 @@ CI passed on commit `98cdf7b`: all eight jobs, with the restore test on a clean 
 | A single computer is not called highly available | Kept. [The design](high-availability.md) says first that it was not built |
 | Blockers | The specification asks for backups off the computer. That needs storage, and so a decision |
 
-**For the owner to decide with the gate:**
+CI passed on commit `22785f8`, from a clean checkout: all eight jobs.
 
-1. Approve Phase 7, and merge it to `main`.
-2. Backups stay on this computer until Relay holds real data. Recommended, because staging holds none. Otherwise, storage elsewhere is needed; for a database of this size it costs less than a dollar per month.
-3. Who receives alerts, open since Phase 6. Recommended: nobody, as long as Relay runs only here and on demand.
+**Phase 7 gate: approved** by the owner on 2027-01-02, to be merged once CI was green. Two points were raised with the gate and not decided, so nothing changes for now:
+
+1. Backups stay on this computer. Storage elsewhere is needed before Relay holds real data.
+2. Alerts are sent to nobody. Somebody must receive them before Relay runs for others.
 
 ## Known blockers
-- Benchmark hardware is not chosen. This is needed before Phase 8.
+
+None.
+
+## Owner decisions for Phase 8, 2027-01-02
+
+- Phase 8 starts after the merge of Phase 7.
+- The benchmarks run on the development laptop. The load generator, Relay and the database share it, so the results compare variants and find bottlenecks. They do not prove the targets for production.
 
 ## Next action
 
-1. The owner decides about the Phase 7 gate and the three points above.
-2. Then the merge to `main`, and a decision whether to start Phase 8, benchmark, chaos and scaling. It needs a choice of hardware first.
+1. Slice 8.1: the repeatable benchmark.

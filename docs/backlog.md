@@ -86,8 +86,18 @@ The specification also asks for an outgoing allowlist for an HTTP handler. Relay
 
 7.2 needs a program that ends HTTPS, and 7.4 probably one for backups. Each is a new part of the architecture, so it needs a decision record and the owner's approval first. Paid resources and a public deployment are not part of this phase without a separate decision.
 
+### Phase 8: benchmark, chaos and scaling
+| ID | Slice | Accepted when |
+|---|---|---|
+| 8.1 | A repeatable benchmark with a fixed workload, which records the hardware, the load on processor, memory and database, and the raw results | The same command gives comparable results twice; it fails if an accepted run is lost; a busy computer is reported |
+| 8.2 | 1, 2 and 4 workers compared; the declared peak for 10 minutes; overload; a noisy tenant | The point where more load brings nothing is found and explained; each target stands beside what was measured |
+| 8.3 | The same with at least 1 million old tasks: query plans, sizes, retention and vacuum | Each frequent query has a plan without a scan of a large table, or a written reason |
+| 8.4 | `npm run test:chaos`: the failures of the matrix under load, and a standby that takes over | No accepted run is lost and no result is accepted twice, or the report says where that is not so |
+| 8.5 | Tuning of what was measured, the same workload before and after, the report and the gate | Each change is backed by a measurement; missed targets are listed with what would help |
+
+The benchmarks run on the development laptop, by decision of the owner on 2027-01-02.
+
 ### Later phases
 | Phase | Slices |
 |---|---|
-| 8 | Benchmark hardware choice; 1, 2 and 4 worker comparison; full failure matrix; tuning report |
 | 9 | License, documentation, recorded demo, tagged release |
