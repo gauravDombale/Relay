@@ -1,0 +1,4 @@
+*
+!pgbackrest.conf
+!check.sql
+!relay-backup.sh

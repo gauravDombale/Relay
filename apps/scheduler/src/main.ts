@@ -19,15 +19,25 @@ import { Scheduler } from './scheduler.ts';
 
 try {
   const config = loadSchedulerConfig(process.env);
-  const logger = createLogger({ service: 'scheduler', level: config.logLevel });
+  const logger = createLogger({
+    service: 'scheduler',
+    level: config.logLevel,
+    version: config.version,
+  });
   await runService({
     logger,
     shutdownTimeoutMs: config.shutdownTimeoutMs,
     start: async () => {
       const pool = createPool(config.database, 'relay-scheduler', logger);
       const metrics = new Metrics();
-      metrics.observeProcess();
-      const tracing = new Tracing({ service: 'scheduler', ...config.traces, logger, metrics });
+      metrics.observeProcess(config.version);
+      const tracing = new Tracing({
+        service: 'scheduler',
+        ...config.traces,
+        version: config.version,
+        logger,
+        metrics,
+      });
       observePool(pool, metrics);
       const readiness = createReadiness({ database: () => isDatabaseReady(pool) });
       const health = await startHealthServer({ ...config.http, probe: readiness.probe, metrics });

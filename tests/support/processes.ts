@@ -20,12 +20,13 @@ export const startProcess = (service: Service, env: NodeJS.ProcessEnv) =>
   start(`apps/${service}/dist/main.js`, env);
 
 /** Starts the console's server, as built by `npm run build:web`. */
-export const startConsole = (port: number, apiOrigin: string) =>
+export const startConsole = (port: number, apiOrigin: string, more: NodeJS.ProcessEnv = {}) =>
   start('apps/web/.next/standalone/apps/web/server.js', {
     PORT: String(port),
     HOSTNAME: '127.0.0.1',
     API_ORIGIN: apiOrigin,
     DEV_LOGIN: 'enabled',
+    ...more,
   });
 
 function start(program: string, env: NodeJS.ProcessEnv) {

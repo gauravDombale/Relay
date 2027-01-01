@@ -334,3 +334,78 @@ describe('hostile text', () => {
     assert.equal(field(found.body, 'name'), name);
   });
 });
+
+describe('the audit log', () => {
+  /** What each route that changes something writes. In an order in which each has work to do. */
+  const actions: readonly (readonly [route: string, action: string])[] = [
+    ['PUT /members/{userId}', 'member.put'],
+    ['DELETE /members/{userId}', 'member.remove'],
+    ['POST /api-tokens', 'token.create'],
+    ['DELETE /api-tokens/{tokenId}', 'token.revoke'],
+    ['PUT /limits/task-types/{type}', 'limit.task_type.put'],
+    ['DELETE /limits/task-types/{type}', 'limit.task_type.remove'],
+    ['POST /workflows', 'workflow.create'],
+    ['PATCH /workflows/{workflowId}/draft', 'workflow.draft.update'],
+    ['POST /workflows/{workflowId}/publish', 'workflow.publish'],
+    ['POST /workflows/{workflowId}/runs', 'run.start'],
+    ['POST /runs/{runId}/pause', 'run.pause'],
+    ['POST /runs/{runId}/resume', 'run.resume'],
+    ['POST /runs/{runId}/cancel', 'run.cancel'],
+    ['POST /runs/{runId}/rerun', 'run.rerun'],
+    ['POST /schedules', 'schedule.create'],
+    ['PUT /schedules/{scheduleId}', 'schedule.update'],
+    ['POST /schedules/{scheduleId}/disable', 'schedule.disable'],
+    ['POST /schedules/{scheduleId}/enable', 'schedule.enable'],
+    ['DELETE /schedules/{scheduleId}', 'schedule.delete'],
+  ];
+
+  it('names who used each route that changes something', async () => {
+    // Checks a draft, and changes nothing.
+    const reading = ['POST /workflows/{workflowId}/validate'];
+    assert.deepEqual(
+      [...actions.map(([route]) => route), ...reading].sort(),
+      table
+        .map(([route]) => route)
+        .filter((route) => !route.startsWith('GET '))
+        .sort(),
+      'a new route that changes something needs a line above',
+    );
+    const own = await engine.tenant();
+    const member = await engine.api.member(own.owner, own.id, 'audited', 'viewer');
+    const ids: Record<string, string> = { userId: member.id, type: 'demo.extract' };
+    const revision = async (path: string) =>
+      String(((await own.owner.call('GET', path)).body as { revision: number }).revision);
+    for (const [route, action] of actions) {
+      const [method = '', path = ''] = route.split(' ');
+      const fill = (text: string) =>
+        text.replace(/\{(\w+)\}/g, (_, name: string) => ids[name] ?? assert.fail(name));
+      const body = table.find(([known]) => known === route)?.[3];
+      const headers: Record<string, string> = { 'idempotency-key': randomUUID() };
+      const url = `/tenants/${own.id}${fill(path)}`;
+      if (/draft$|publish$/.test(path)) {
+        headers['if-match'] = `"${await revision(url.replace(/publish$/, 'draft'))}"`;
+      } else if (route === 'PUT /schedules/{scheduleId}') {
+        headers['if-match'] = `"${await revision(url)}"`;
+      }
+      const count = async () =>
+        (
+          await engine.api.database.admin(
+            `SELECT count(*)::int AS n FROM relay.audit_events WHERE tenant_id = $1
+             AND action = $2 AND outcome = 'ALLOWED' AND actor_id = $3`,
+            [own.id, action, own.owner.id],
+          )
+        ).rows[0]?.['n'];
+      const before = Number(await count());
+      const payload = body && (JSON.parse(fill(JSON.stringify(body))) as object);
+      const answer = await own.owner.call(method as Method, url, payload, headers);
+      assert.ok(answer.status < 300, `${route}: ${answer.status} ${JSON.stringify(answer.body)}`);
+      assert.equal(await count(), before + 1, `${route} leaves one entry ${action}`);
+      const made = /^POST \/(api-tokens|workflows|schedules)$|\/runs$/.exec(route);
+      const names = { 'api-tokens': 'tokenId', workflows: 'workflowId', schedules: 'scheduleId' };
+      if (made !== null) {
+        const name = route.endsWith('/runs') ? 'runId' : names[made[1] as keyof typeof names];
+        ids[name] = field(answer.body, 'id');
+      }
+    }
+  });
+});

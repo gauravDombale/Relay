@@ -113,5 +113,17 @@ export function createRecoveryQueue(pool: Pool): RecoveryQueue {
       if (row === undefined) throw new Error('queue_status returned nothing');
       return row;
     },
+    backups: async () => {
+      const result = await translated(
+        pool.query<{ backup: number; check: number; archive: number; damaged: boolean }>(
+          `SELECT backup_ms AS backup, check_ms AS check, archive_ms AS archive, damaged
+           FROM relay.backup_status()`,
+        ),
+      );
+      const row = result.rows[0];
+      if (row === undefined) return undefined;
+      const { damaged, ...ageMs } = row;
+      return { ageMs, damaged };
+    },
   };
 }

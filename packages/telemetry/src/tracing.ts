@@ -43,6 +43,7 @@ export interface Span {
 
 export interface TracingOptions {
   readonly service: string;
+  readonly version?: string;
   /** Where to send spans, as OTLP over HTTP. Without it, IDs are created and nothing is sent. */
   readonly endpoint?: string | undefined;
   /** Of the traces that begin here. The others follow the decision of their first span. */
@@ -176,7 +177,10 @@ export class Tracing {
       [{ result: 'sent' }, { result: 'failed' }, { result: 'dropped' }],
     );
     this.#provider = new TracerProvider({
-      resource: resourceFromAttributes({ 'service.name': `relay-${service}` }),
+      resource: resourceFromAttributes({
+        'service.name': `relay-${service}`,
+        ...(options.version !== undefined && { 'service.version': options.version }),
+      }),
       sampler: new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(samplePercent / 100) }),
       spanLimits: { attributeValueLengthLimit: longestText, attributeCountLimit: 32 },
       spanProcessors:

@@ -6,7 +6,11 @@ const bootstrapLogger = createLogger({ service: 'migrate', level: 'info' });
 
 try {
   const config = loadMigrateConfig(process.env);
-  const logger = createLogger({ service: 'migrate', level: config.logLevel });
+  const logger = createLogger({
+    service: 'migrate',
+    level: config.logLevel,
+    version: config.version,
+  });
   const applied = await migrate(config.database, logger);
   logger.info({ applied }, applied.length === 0 ? 'schema is up to date' : 'migrations applied');
 } catch (error) {

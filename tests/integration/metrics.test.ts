@@ -248,10 +248,12 @@ it('the scheduler shows the numbers, and nothing rather than old ones after a fa
   const metrics = new Metrics();
   const real = queue();
   let answer = () => real.status();
+  let backups = () => real.backups();
   const scheduler = new Scheduler({
     queue: {
       ...real,
       status: () => answer(),
+      backups: () => backups(),
     },
     schedules: createScheduleQueue(engine.schedulerPool),
     logger: quiet,
@@ -277,10 +279,22 @@ it('the scheduler shows the numbers, and nothing rather than old ones after a fa
   for (const [work, ms] of Object.entries(lateMs)) {
     assert.equal(await read(`relay_scheduler_late_seconds{work="${work}"}`), String(ms / 1_000));
   }
+  // Development has no backups, and nothing to warn about.
+  assert.equal(await read('relay_backup_age_seconds{of="backup"}'), undefined);
+  assert.match((await read('relay_backup_damaged')) ?? '', /nan/i);
+  const ageMs = { backup: Infinity, check: 2_000, archive: 3_000 };
+  backups = () => Promise.resolve({ ageMs, damaged: true });
+  await scheduler.measure();
+  assert.equal(await read('relay_backup_age_seconds{of="backup"}'), '+Inf');
+  assert.equal(await read('relay_backup_age_seconds{of="check"}'), '2');
+  assert.equal(await read('relay_backup_age_seconds{of="archive"}'), '3');
+  assert.equal(await read('relay_backup_damaged'), '1');
   answer = () => Promise.reject(new Error('away'));
   await assert.rejects(scheduler.measure(), /away/);
   assert.match((await read('relay_queue_oldest_seconds')) ?? '', /nan/i);
   assert.match((await read('relay_scheduler_late_seconds{work="leases"}')) ?? '', /nan/i);
+  assert.equal(await read('relay_backup_age_seconds{of="backup"}'), undefined);
+  assert.match((await read('relay_backup_damaged')) ?? '', /nan/i);
   // Known from the start, so that the first problem already counts as an increase.
   assert.equal(await read('relay_scheduler_inconsistencies_total{problem="RUN_COUNTERS"}'), '0');
   assert.equal(await read('relay_scheduler_firings_total{result="BACKLOG_FULL"}'), '0');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { bytes, timeIn, duration, tickLabel, ticks } from '@relay/web/format';
-import { contentSecurityPolicy, readSettings } from '@relay/web/settings';
+import { contentSecurityPolicy, readSettings, visitorAddress } from '@relay/web/settings';
 
 it('writes durations without losing or inventing a unit', () => {
   const cases: [number, string][] = [
@@ -37,6 +37,7 @@ it('refuses settings that would send requests somewhere unexpected', () => {
   assert.deepEqual(readSettings({ API_ORIGIN: 'http://api:3000' }), {
     apiOrigin: 'http://api:3000',
     devLogin: false,
+    trustedProxies: [],
   });
   for (const value of [
     undefined,
@@ -86,4 +87,32 @@ describe('a time in another zone', () => {
     assert.match(timeIn(at, 'Asia/Tokyo', 'en-GB') ?? '', /29 Dec 2026.*16:58/);
     assert.equal(timeIn(at, 'Mars/Olympus', 'en-GB'), undefined);
   });
+});
+
+it('only a named proxy may report the address of a visitor', () => {
+  const proxies = ['10.0.0.2', 'fd00::2'];
+  const real = '198.51.100.7';
+  // Somebody else is connected: whatever they claim is replaced.
+  for (const claim of [undefined, real, `${real}, 10.0.0.2`, ['10.0.0.2']]) {
+    assert.equal(visitorAddress('::ffff:203.0.113.9', claim, proxies), '203.0.113.9');
+    assert.equal(visitorAddress('10.0.0.2', claim, []), '10.0.0.2');
+  }
+  assert.equal(visitorAddress('::ffff:10.0.0.2', real, proxies), real);
+  assert.equal(visitorAddress('fd00::2', '2001:db8::1', proxies), '2001:db8::1');
+  // What stands before the proxy's own entry came from the visitor.
+  assert.equal(visitorAddress('10.0.0.2', `1.1.1.1, ${real}`, proxies), real);
+  assert.equal(visitorAddress('10.0.0.2', ['1.1.1.1', real], proxies), real);
+  for (const nonsense of [undefined, '', 'unknown', `${real},`, '1.2.3.4:80', "' OR 1=1"]) {
+    assert.equal(visitorAddress('10.0.0.2', nonsense, proxies), '10.0.0.2');
+  }
+  assert.equal(visitorAddress(undefined, real, proxies), '');
+
+  const api = { API_ORIGIN: 'http://api:3000' };
+  assert.deepEqual(
+    readSettings({ ...api, TRUSTED_PROXIES: ' 10.0.0.2, fd00::2' }).trustedProxies,
+    proxies,
+  );
+  for (const value of ['proxy', '10.0.0.0/8', '10.0.0.2;10.0.0.3', '*']) {
+    assert.throws(() => readSettings({ ...api, TRUSTED_PROXIES: value }), /TRUSTED_PROXIES/);
+  }
 });

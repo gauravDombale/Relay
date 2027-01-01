@@ -44,5 +44,10 @@ Handlers are deterministic. The node's `config` selects a delay and failures to 
 | F20 | The event stream disconnects | The client resumes from its last event, without gaps or duplicates | 5 |
 | F21 | **Added:** a run passes its deadline, also while paused or without a worker | It is cancelled once, with the reason `RUN_TIMEOUT`; nothing further starts | 4 |
 | F22 | **Added:** the trace collector is away, hangs or refuses | Runs finish as before and every process stops in time; the loss is counted and logged | 6 |
+| F23 | **Added:** a release is replaced under load, with a new migration | No request is refused, no accepted run is lost, no task runs twice, and a live stream misses nothing | 7 |
+| F24 | **Added:** a release is taken back after its migration | The version before works on the new schema, as in F23 | 7 |
+| F25 | **Added:** a new release does not start | The old one goes on in the same containers; nothing was switched | 7 |
+| F26 | **Added:** the database is lost at the worst moment, just before changes are archived | It comes back in a new place, with at most 5 min of work missing and within 60 min; only the end is missing, open runs go on, and a task that may have run is not repeated without a person | 7 |
+| F27 | **Added:** a backup or a part of the log is changed or missing | The next check finds it, and an alert is raised | 7 |
 
 Every engine test also checks that no accepted run is missing, counters match the rows, event sequences have no gaps, and each task has at most one terminal event. Tests use explicit barriers and bounded waits, not arbitrary sleeps.

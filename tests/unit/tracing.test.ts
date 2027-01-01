@@ -36,7 +36,7 @@ const counted = async (result: string): Promise<number> => {
 };
 
 test('a span continues the trace of its parent and arrives with its facts', async () => {
-  const tracing = create();
+  const tracing = create({ version: 'a1b2c3d4e5f6' });
   const root = tracing.start('request', { kind: 'server' });
   assert.match(root.context, /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
   const child = tracing.start('attempt', {
@@ -54,6 +54,7 @@ test('a span continues the trace of its parent and arrives with its facts', asyn
   assert.deepEqual(collector.spans.map(({ name }) => name).sort(), ['attempt', 'request']);
   const sent = collector.spans.find(({ name }) => name === 'attempt') ?? assert.fail();
   assert.equal(sent.service, 'relay-test');
+  assert.equal(sent.version, 'a1b2c3d4e5f6');
   assert.equal(sent.parentSpanId, root.context.split('-')[2]);
   assert.equal(sent.failed, true);
   assert.ok(sent.endedAt - sent.startedAt >= 5_000);

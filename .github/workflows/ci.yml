@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, cache: npm }
       - run: npm ci
-      - run: npm run test:integration
+      - run: scripts/ci-failures.sh npm run test:integration
 
   e2e:
     runs-on: ubuntu-24.04
@@ -50,7 +50,7 @@ jobs:
       - run: npm ci
       # The browser build belongs to the pinned Playwright version.
       - run: npx --no-install playwright install --with-deps --only-shell chromium
-      - run: npm run test:e2e
+      - run: scripts/ci-failures.sh npm run test:e2e
 
   stack:
     runs-on: ubuntu-24.04
@@ -68,22 +68,66 @@ jobs:
       - if: failure()
         run: docker compose -f infra/compose.yaml logs --no-color
       - run: npm run dev:down
+
+  # What would be deployed: images without the development login, built from this commit.
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version }
+      - run: scripts/ci-failures.sh npm run test:release
+      - run: npm run release
       - name: Scan every image
         run: |
           # The first scan downloads the vulnerability data that the others reuse.
           status=0
-          scripts/scan.sh image relay/api:dev || status=1
+          version="$(git rev-parse HEAD | cut -c1-12)"
+          scripts/ci-failures.sh scripts/scan.sh image "relay/api:$version" || status=1
           pids=()
-          for image in scheduler worker migrate web; do
-            scripts/scan.sh image "relay/$image:dev" >"$RUNNER_TEMP/$image.txt" 2>&1 &
+          for image in scheduler worker migrate web proxy; do
+            scripts/ci-failures.sh scripts/scan.sh image "relay/$image:$version" >"$RUNNER_TEMP/$image.txt" 2>&1 &
             pids+=($!)
           done
           postgres="$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' infra/compose.yaml)"
-          scripts/scan.sh image "$postgres" >"$RUNNER_TEMP/postgres.txt" 2>&1 &
+          docker pull --quiet "$postgres"
+          scripts/ci-failures.sh scripts/scan.sh image "$postgres" >"$RUNNER_TEMP/postgres.txt" 2>&1 &
+          pids+=($!)
+          docker build --quiet --tag relay/postgres:scan infra/docker/postgres
+          scripts/ci-failures.sh scripts/scan.sh image relay/postgres:scan >"$RUNNER_TEMP/backup.txt" 2>&1 &
           pids+=($!)
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
-          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,postgres}.txt
+          cat "$RUNNER_TEMP"/{scheduler,worker,migrate,web,proxy,postgres,backup}.txt
           exit "$status"
+      - run: npm run staging:up
+      - run: scripts/ci-failures.sh npm run test:staging
+      # A second start keeps the data and the certificates.
+      - run: npm run staging:up
+      - run: scripts/ci-failures.sh npm run test:staging
+      # To a newer version with a new migration and back, under load.
+      - run: scripts/ci-failures.sh npm run test:upgrade
+      # Loses the database, and measures how much is missing and how long it takes.
+      - run: scripts/ci-failures.sh npm run test:restore
+      - if: failure()
+        run: docker ps --all --quiet --filter name=relay-staging | xargs --max-args=1 docker logs --tail 100
+      - run: npm run staging:down
+      # Everything is gone, also the databases that a restore replaced.
+      - run: |
+          node scripts/staging.mjs reset --yes
+          test -z "$(docker volume ls --quiet --filter label=com.docker.compose.project=relay-staging)"
+
+  # The version before the newest migration must work on today's schema (ADR 0014).
+  previous:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version }
+      - run: scripts/ci-failures.sh npm run test:previous
 
   monitoring:
     runs-on: ubuntu-24.04

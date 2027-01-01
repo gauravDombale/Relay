@@ -1,15 +1,22 @@
 import { subscribe } from 'node:diagnostics_channel';
 import { IncomingMessage, Server } from 'node:http';
+import { readSettings, visitorAddress } from './lib/settings.ts';
 
 /** For receiving a request. Answers, such as event streams, may take as long as they need. */
 const receiveMs = 10_000;
+const { trustedProxies } = readSettings(process.env);
 
 // Next forwards `x-forwarded-for` as the visitor sent it, and offers no address to `proxy.ts`.
 // Node calls this for each request before Next sees it. The API limits requests per address, so
-// it must get the address that is really connected, and not one that the visitor made up.
+// it must get the address that is really connected, and not one that the visitor made up. Only a
+// proxy that is named in the settings may report another one.
 subscribe('http.server.request.start', (message) => {
   const { request, server } = readMessage(message);
-  request.headers['x-forwarded-for'] = request.socket.remoteAddress ?? '';
+  request.headers['x-forwarded-for'] = visitorAddress(
+    request.socket.remoteAddress,
+    request.headers['x-forwarded-for'],
+    trustedProxies,
+  );
   // Next sets neither. Node's defaults are 60 s and 5 minutes.
   server.headersTimeout = receiveMs;
   server.requestTimeout = receiveMs;

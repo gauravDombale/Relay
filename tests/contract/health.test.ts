@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { connect } from 'node:net';
+import { once } from 'node:events';
+import { connect, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { buildServer } from '@relay/api/server';
 import { createLogger, type Readiness } from '@relay/telemetry';
 
@@ -135,4 +137,99 @@ test('a body that never finishes is cut off by the request timeout', async (t) =
   await new Promise((resolve) => socket.once('close', resolve));
   assert.match(answer, /^HTTP\/1\.1 408/);
   assert.ok(performance.now() - started < 5_000);
+});
+
+test('a refusal waits for the rest of the request, so that the sender can still read it', async () => {
+  const { app } = await setup();
+  app.post('/echo', () => ({}));
+  app.post('/private', { onRequest: (_, reply) => void reply.code(401).send({}) }, () => ({}));
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    const { port } = app.server.address() as AddressInfo;
+    const chunk = (bytes: number) => `${bytes.toString(16)}\r\n${'x'.repeat(bytes)}\r\n`;
+    const chunked = 'transfer-encoding: chunked';
+    const cases = [
+      {
+        path: '/private',
+        length: 'content-length: 9000',
+        parts: ['x'.repeat(8_000), 'x'.repeat(1_000)],
+        status: 401,
+      },
+      {
+        path: '/private',
+        length: chunked,
+        parts: [chunk(8_000), `${chunk(1_000)}0\r\n\r\n`],
+        status: 401,
+      },
+      {
+        path: '/echo',
+        type: 'text/csv',
+        length: chunked,
+        parts: [chunk(8_000), `${chunk(1_000)}0\r\n\r\n`],
+        status: 415,
+      },
+      {
+        path: '/echo',
+        length: chunked,
+        parts: [chunk(1_210_000), `${chunk(1_000)}0\r\n\r\n`],
+        status: 413,
+      },
+    ];
+    for (const { path, type = 'application/json', length, parts, status } of cases) {
+      const socket = connect(port, '127.0.0.1');
+      let answer = '';
+      let failure: Error | undefined;
+      socket.on('data', (data) => (answer += data.toString()));
+      socket.on('error', (error) => (failure = error));
+      const closed = once(socket, 'close').catch(() => undefined);
+      // As the console asks for it.
+      socket.write(
+        `POST ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\ncontent-type: ${type}\r\n${length}\r\n\r\n`,
+      );
+      const name = `${path} ${status} ${length}`;
+      const [first = '', rest] = parts;
+      socket.write(first);
+      if (rest !== undefined) {
+        await Promise.race([closed, delay(200)]);
+        assert.equal(answer, '', `${name}: answered too early`);
+        socket.write(rest);
+      }
+      await closed;
+      assert.match(answer, new RegExp(`^HTTP/1.1 ${status} `), name);
+      assert.equal(failure, undefined, name);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('a refusal does not wait for more than the console ever forwards', async () => {
+  const { app, lines } = await setup();
+  app.post('/echo', () => ({}));
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    const { port } = app.server.address() as AddressInfo;
+    const bytes = 3_000_000;
+    // Neither request ends. Waiting for that would be a 408, or no answer at all.
+    for (const rest of [
+      `transfer-encoding: chunked\r\n\r\n${bytes.toString(16)}\r\n${'x'.repeat(bytes)}`,
+      'content-length: 9000000\r\n\r\nx',
+    ]) {
+      const socket = connect(port, '127.0.0.1');
+      socket.on('error', () => undefined);
+      socket.resume();
+      const closed = new Promise((resolve) => socket.once('close', resolve));
+      socket.write(
+        `POST /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\ncontent-type: application/json\r\n${rest}`,
+      );
+      await closed;
+    }
+    const done = lines.filter((line) => line.includes('request completed'));
+    assert.deepEqual(
+      done.map((line) => (JSON.parse(line) as { status: number }).status),
+      [413, 413],
+    );
+  } finally {
+    await app.close();
+  }
 });

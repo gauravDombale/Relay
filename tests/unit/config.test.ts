@@ -50,10 +50,26 @@ test('every missing setting is reported at once', () => {
 });
 
 test('production refuses an unencrypted database connection', () => {
-  assert.deepEqual(problems({ ...valid, NODE_ENV: 'production' }), [
-    'DB_TLS must be verify-full in production',
-  ]);
-  assert.deepEqual(problems({ ...valid, NODE_ENV: 'production', DB_TLS: undefined }), []);
+  const released = { ...valid, NODE_ENV: 'production', RELAY_VERSION: 'a1b2c3d4e5f6' };
+  assert.deepEqual(problems(released), ['DB_TLS must be verify-full in production']);
+  assert.deepEqual(problems({ ...released, DB_TLS: undefined }), []);
+});
+
+test('production runs only an image that knows its release', () => {
+  assert.equal(loadWorkerConfig(valid).version, 'development');
+  assert.equal(
+    loadWorkerConfig({ ...valid, RELAY_VERSION: 'a1b2c3d4e5f6' }).version,
+    'a1b2c3d4e5f6',
+  );
+  const production = { ...valid, NODE_ENV: 'production', DB_TLS: undefined };
+  for (const RELAY_VERSION of [undefined, 'development']) {
+    assert.deepEqual(problems({ ...production, RELAY_VERSION }), [
+      'RELAY_VERSION must name a release in production',
+    ]);
+  }
+  for (const RELAY_VERSION of ['a b', 'x'.repeat(65), 'a"b', '${HOME}']) {
+    assert.match(problems({ ...production, RELAY_VERSION }).join(), /1 to 64 letters, digits/);
+  }
 });
 
 test('invalid values are named but never repeated in the error', () => {
@@ -156,6 +172,7 @@ test('the API refuses unsafe sign-in settings in production', () => {
   const production = {
     ...valid,
     NODE_ENV: 'production',
+    RELAY_VERSION: 'a1b2c3d4e5f6',
     DB_TLS: undefined,
     PUBLIC_ORIGIN: 'https://relay.test',
     OIDC_ISSUER: 'https://issuer.test',

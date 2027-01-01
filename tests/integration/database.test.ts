@@ -55,7 +55,8 @@ describe('migrations', () => {
       migrate(database.config('migrator'), logger),
     ]);
     assert.ok(results.some((names) => names.length === 0));
-    assert.equal(results.flat().at(-1), requiredMigration);
+    // Not that it is the newest: a later version runs this test with its own migrations, too.
+    assert.ok(results.flat().includes(requiredMigration));
     assert.equal(await count('schema_migrations'), results.flat().length);
   });
 

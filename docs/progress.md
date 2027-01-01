@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them.
+**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; 8.1 is next.
 
 ## Phase 0 checklist
 
@@ -721,8 +721,217 @@ CI passed on commit `0a03cbf`, from a clean checkout: checks, integration, brows
 4. The monitoring images with known problems stay, as an optional part of the local stack only.
 5. Alerts are shown, but sent to nobody. Who should receive them can wait until Phase 7.
 
+## Phase 7 progress
+
+The [backlog](backlog.md) splits the phase into five slices.
+
+### Slice 7.1, 2026-12-30
+
+- **Releases:** `npm run release` builds all five images from one commit and records exactly which images they are. See [releases](architecture.md#deployment).
+- **Versions:** every log line, the metrics and the traces name the version. In production, a program without one refuses to start.
+- **CI** builds a release for each push and scans those images instead of the development ones. It publishes nothing.
+- **Failed tests in CI** are now named where everybody can read them, without a login.
+
+| Risk | Control | Proof |
+|---|---|---|
+| Something gets in that nobody committed | The source is taken from the commit | A planted file in the folder is not in the image |
+| Another image is started than the one that was checked | The release file holds the content IDs | A swapped, a missing and a foreign image are refused |
+| A release has a login without a password | The contents of each image are read before it is accepted | A planted login is found, also when the release file was changed with it |
+| The same version means two different things | A release is never built twice | Test |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and release tests | Pass; 179 unit, 17 contract, 524 integration and 6 release tests, none skipped |
+| Browser tests | 52 pass, four times in a row, once with ten busy programs beside them |
+| Deliberate mistakes in the release build | 7 of 7 caught |
+
+**Later explained:** the browser tests failed once in CI, on the merge to `main` (`3ddf8be`), without a known test name. They failed again in slice 7.2, this time with the name. That mistake is fixed there. It is probably the same one, but the old log cannot be read to prove it.
+
+**Limits:** a release stays on the computer that built it, and its file is not signed. Building a commit again on another computer gives images with other IDs. The images have not yet run with production settings; that is slice 7.2.
+
+### Slice 7.2, 2026-12-30
+
+- **Staging:** `npm run staging:up` starts a release with production settings on this computer. Relay had never run with them before. See [deployment](architecture.md#deployment).
+- **HTTPS:** Caddy is the only program with an open port ([ADR 0013](adr/0013-https-proxy.md), approved by the owner on 2026-12-30).
+- **Closed networks:** no program of Relay can reach the internet any more. This closes the limit from slice 6.5, in staging.
+- **Real addresses behind a proxy:** the console can name a proxy that it believes.
+
+| Risk | Control | Proof |
+|---|---|---|
+| Something else than HTTPS can be reached | One published port, on this computer only | The test lists every port, and tries HTTP and an old protocol |
+| Database traffic is readable, or goes to an impostor | TLS 1.3 only, and the certificate is checked | A connection without encryption and one with a wrong certificate are refused |
+| Visitors invent addresses behind the new proxy | Only the entry that a named proxy added counts | Made-up addresses through the real proxy, and unit tests |
+| The proxy repeats a request that changes something | It never does | A program that breaks off after it received a request |
+| Sign-in codes get into the proxy's log | Addresses and headers are left out | A planted code, cookie and token |
+
+| Check | Result |
+|---|---|
+| Unit, contract, integration and browser tests | Pass; 180 unit, 19 contract, 524 integration and 55 browser tests, none skipped |
+| Staging, from outside | 13 of 13 pass: a real sign-in, a run with live events, and what must not work |
+| Deliberate mistakes in staging and the console's address rule | 10 of 10 caught. One was missed at first and made the port test stricter |
+| Memory | About 570 MB for all programs without load, beside the development stack |
+
+**Problems the checks found, now fixed:**
+
+- The official Caddy 2.11.9 contains a Go version and libraries with at least six known high-severity problems. Relay builds the same version itself with corrected ones. The owner approved this on 2026-12-31.
+- The first text of ADR 0013 promised that the proxy never repeats a request. A GET can be repeated once when a kept connection breaks; a request that changes something is not.
+- On Linux, the API and the workers could not read the proxy's certificate, because Docker copies it with rights for one user only. Docker on a Mac ignores that, so only CI showed it. The rights are now set, and a test checks them on every system.
+- The test of invented addresses failed when it ran twice within a minute, as in CI, because Relay reports a refused address only once a minute. It now also accepts the report of the minute before, and compares the address with those of all programs. An earlier explanation, that Docker passes lines on late, was wrong.
+- A large request that the API refused early (401, 413, 415 or 429) sometimes became an error 500. The API closed the connection while the console was still sending. CI showed it once; on Linux it was 3 of 480 requests. The API now waits for the rest of the request, up to 1.3 MB, and the console refuses a request itself that announces too much. A test makes this happen every time, and failed before the fix.
+- A table wider than a phone could not be reached with the keyboard for a moment after it appeared. The page waited for the browser to report the size, which takes longer on a slow computer. It now measures before it shows the table. A new test turns the browser's report off, and failed before the fix.
+
+**Limits:** Keycloak only stands in for a real provider, and forgets its sessions when it restarts. The database's certificate lasts two years and is not renewed. After a change to a network in `compose.yaml`, staging must be stopped once before it starts again. Docker hides the visitors' real addresses here, so all share one limit. Monitoring is not part of staging. There is one replica of each program except the worker, so an upgrade still interrupted; slice 7.3 changed that.
+
+
+### Slice 7.3, 2026-12-31
+
+- **Upgrade:** `npm run staging:up` puts a new release in the place of a running one. It starts beside the old one, gets all new requests at once, and the old one stops after its open requests have ended ([ADR 0014](adr/0014-upgrades-beside-the-old-release.md), approved by the owner on 2026-12-31, after it was built).
+- **Rollback:** `npm run staging:rollback` does the same with the release before. The schema stays.
+- **The previous version on the new schema:** `npm run test:previous` runs the old version's own tests on today's schema, and refuses a published migration that changed. In CI for each push.
+
+| Risk | Control | Proof |
+|---|---|---|
+| A request is lost or refused at the switch | New requests move at once; the old release waits 16 s for open ones | Starts, slow uploads, lists, pages and a session under load, without a single retry |
+| An accepted run is lost, or a task is done twice | Workers finish their tasks before they stop | Each accepted run succeeded with one attempt for each task |
+| A live stream misses an event | It goes on from the last event | One stream over the switch: no event missing or repeated |
+| The new release does not start | Nothing is switched before it is ready | A release with a refused setting: the same old containers go on, and nobody notices |
+| A migration breaks the version that still runs | Add first, remove later | The test upgrades to a real new migration and goes back; the old version's 502 tests pass on today's schema |
+| An open page meets another version | A console only reaches its own API; the switch is one step | A browser that stayed open over an upgrade of the console: the next click loads the page anew, without an error |
+
+| Check | Result |
+|---|---|
+| Unit and contract tests | Pass; 181 unit and 19 contract tests, none skipped |
+| Staging, from outside | 13 of 13 pass |
+| Version `8f119c9`, before migration 21, on today's schema | 502 of 502 pass |
+| Upgrade and rollback under load, in CI | Pass in both runs, on `c4853a4` and `af1dd53`: no refusal and no retry. All eight CI jobs passed on `af1dd53` |
+| Upgrade and rollback under load, on this computer | About 50 s each, of which 16 s are waiting. **Not reliable here:** see below |
+
+**Problems the checks found, now fixed:**
+
+- When all new programs started at once, the old release refused some requests with 503, because the tenant's lock was held for longer than 500 ms. The programs now start one after another.
+- The database was moved to disk when memory was short, while it held locks that everybody waited for. It is now never swapped. With the same shortage, no statement was slow any more.
+- Caddy kept unused connections longer than the console does, so a request could be sent on a connection that was just closing. It now gives them up first.
+- The sign-in provider gave the demo user a new ID at each start, so the workspaces of before seemed lost. The ID is now fixed.
+- The test itself waited for ever when an answer broke off. That is now a failure.
+
+**Limits:** On this computer, the test for refused requests is not reliable. It has 8 GB of memory, of which macOS had moved 4.5 GB to disk, also parts of Docker. Some runs passed completely; in others, up to 2% of the starts were refused with 503. In one, while the computer was busy with other programs, 12% of all requests were refused or got no answer. The same load without an upgrade had none in 2.5 minutes. CI has 16 GB and is the judge. So an upgrade needs free memory for a second release; one took about 300 MB without load. The proxy, the database and the sign-in provider exist once; replacing them interrupts. Nothing here is highly available. `npm run test:sign-in`, for the development stack, has not run since the demo user got a fixed ID; the same file is tested in staging.
+
+
+### Slice 7.4, 2027-01-01
+
+The owner approved pgBackRest ([ADR 0015](adr/0015-backups-with-pgbackrest.md)).
+
+- **Backups:** staging's database sends every change to encrypted backups at least once a minute. A program of its own makes a full backup each day and checks all of them each hour.
+- **Restore:** `npm run staging:restore` brings the database back into a new volume, up to the last archived change or an earlier moment. It never touches the old one ([runbook](runbooks/restore.md)).
+- **Alerts:** three new ones, for damaged backups, old or unchecked backups, and changes that do not arrive.
+
+**Measured in real restores** (`npm run test:restore`): the database was killed under load, 50 s after the last archived change, and the whole staging stack was brought back.
+
+| | Target | First run | Second run, on a database that had been restored before |
+|---|---|---|---|
+| Lost work (RPO) | 5 min | 50 s | 50 s |
+| Until a person had signed in and finished a new run (RTO) | 60 min | 128 s | 96 s |
+| of which the restore itself | | 13 s | 10 s |
+| Accepted runs that were lost | | 131 | 145 |
+
+The database had 117 MB, and the time includes no person who has to notice the loss and decide. So this says nothing about a large database. In theory, up to about a minute of work is lost, or more if archiving has failed; the alert comes after 5 minutes.
+
+| Risk | Control | Proof |
+|---|---|---|
+| A good database is overwritten | A restore writes only into a new, empty volume, and only when staging is stopped | It refused a volume with a database, and a running stack |
+| A backup is broken and nobody knows | The check compares backups, files and the log every hour | A changed file, a missing file, a missing backup, a changed list of files, a changed log and a gap in the log: each found, and shown in the metrics |
+| Somebody reads the backups | Encrypted; the key is a file of its own | Planted text and the key were searched in backups, database, logs and settings; a wrong key was refused |
+| A charge happens twice, because the restored database does not know of it | Runs with such a task are paused until a person decides | In a real restore, and against PostgreSQL in the integration tests |
+| A new, empty database writes into the backups of the old one | pgBackRest compares the identity of the database | Tried by hand: refused, nothing changed |
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests | Pass; 181 unit, 19 contract and 530 integration tests, none skipped |
+| Staging, from outside | 14 of 14 pass |
+| Restore | 6 of 6 pass |
+| Version `c5b2ded`, before migration 22, on today's schema | 524 of 524 pass |
+| Scan of the database image | No problem with a known fix. pgBackRest and libssh2 have no critical entry |
+| Alert rules | Pass: each new alert fires, ends, and stays quiet where there are no backups |
+
+**Problems the checks found, now fixed:**
+
+- pgBackRest's `verify` says "ok" when every backup is gone, and nothing at all about a missing file of the log. Relay's own check finds both.
+- A system without any backup would have reported an age of 0 instead of an infinite one, so the alert would never have fired. In PostgreSQL, `greatest(0, NULL)` is 0. A test found it before it was used.
+- In CI, the test for a changed file failed at first, because Linux lists files in another order and the test had changed one of two copies of a backup's list of files. A restore still works then, tried by hand; with both copies changed, the check finds it. The test now changes a data file, and both copies as a case of its own.
+- A metric with a label kept its last value after the number was gone. It now disappears.
+
+**Limits:** The backups lie on the same computer, so they do not help if the computer is lost. The specification asks for storage elsewhere; that needs a decision about cost. Nobody has a second copy of the key unless the owner makes one. Staging has no Prometheus, so the new alerts are proven with made-up numbers and the metrics of the real scheduler, but not in one piece. A run that was accepted in the lost minute is gone, and a client that sends it again starts it a second time. Each restore leaves the old database behind, about 120 MB here.
+
+CI passed on commit `98cdf7b`: all eight jobs, with the restore test on a clean computer.
+
+### Slice 7.5, 2027-01-01
+
+- **[High availability](high-availability.md):** a design with two data centres, what each failure would do, costs from a public price list, and ten gaps between the design and the code. Nothing was bought or deployed.
+- **One gap is closed:** the database could only be set up by a superuser, whom no managed database offers. It now also works for an administrator who may create roles.
+- **[Runbook for upgrades](runbooks/upgrade.md):** upgrade, rollback, what an upgrade does not replace, and how to change a password.
+- **[Threat model](security/threat-model.md):** each row was compared with the code and its test.
+
+| Risk | Control | Proof |
+|---|---|---|
+| The setup on a managed database writes passwords into the log of its provider | It refuses a server that would do so | Both cases against a real PostgreSQL |
+| A route changes something without an audit entry | Each of the 19 is used once and must leave one entry with its user | The test failed, as it should, when one entry was removed on purpose |
+| Input gets into the text of a statement | A unit test allows only known constants there | The test passes on today's code, and fails on anything new |
+| A runbook does not work when it is needed | Its commands were run on staging as written | See below |
+
+**What the review of the threat model found:** two rows named tests that did not exist, a lint rule against SQL injection and a test that covers all audit entries. Both exist now, and found no fault in the code. Two rows were out of date or said too much. Three remaining risks were missing.
+
+**The runbook on staging,** from `551ca60` to `34b2cfc`:
+
+| Step | Result |
+|---|---|
+| Backup | 8 s |
+| Upgrade | 75 s; the old release worked until the switch |
+| Rollback | 62 s |
+| New password for the workers | They connect with it and finish runs; nothing about it in PostgreSQL's log |
+| Stop and start of everything | 84 s, which is an interruption |
+| `test:staging` after each step | 14 of 14, except once; see the next paragraph |
+
+**Found by trying it:** `test:staging` made a new workspace each time. After enough runs the account reached its limit, and the check failed although staging was fine. It now uses the same workspace again.
+
+**Found by CI:** on commit `1b6d9a8`, the search for secrets failed once. No secret was in a wrong place. The test kills a worker, and sometimes did so before the output it looks for later was stored. With that moment made longer on purpose, it failed in 2 of 3 runs, and in none of 4 after the test waits for the output.
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests | Pass; 182 unit, 19 contract and 534 integration tests, none skipped |
+| Browser tests | 55 of 55 pass |
+
+**Limits:** The design is calculated, not tested. A standby that takes over was never tried, and the prices are from one provider and one day. The runbook was tried by the one who wrote it. The passwords of the sign-in provider and the key of the backups have no tested way to be changed.
+
+### Phase 7 gate, 2027-01-01
+
+| Gate requirement | Result |
+|---|---|
+| Staging, or a representative local deployment, can be reproduced | Pass. CI builds a release from a clean checkout and starts staging with it. It is local; nothing was deployed elsewhere |
+| Smoke test | Pass; 14 tests from outside, over HTTPS with a real sign-in |
+| Migration tested | Pass. A real migration under load, and the tests of the version before it on today's schema |
+| Rollback tested | Pass, under load. The schema stays. Only one release back is tested |
+| Restore tested | Pass, in a new place, after the database was killed under load |
+| The actual topology is documented | [Architecture](architecture.md): one computer |
+| RPO and RTO measured | 50 s and at most 128 s, against targets of 5 min and 60 min. With 117 MB of data, and without the time a person needs to notice and decide |
+| A single computer is not called highly available | Kept. [The design](high-availability.md) says first that it was not built |
+| Blockers | The specification asks for backups off the computer. That needs storage, and so a decision |
+
+CI passed on commit `22785f8`, from a clean checkout: all eight jobs.
+
+**Phase 7 gate: approved** by the owner on 2027-01-02, to be merged once CI was green. Two points were raised with the gate and not decided, so nothing changes for now:
+
+1. Backups stay on this computer. Storage elsewhere is needed before Relay holds real data.
+2. Alerts are sent to nobody. Somebody must receive them before Relay runs for others.
+
 ## Known blockers
-- Benchmark hardware is not chosen. This is needed before Phase 8.
+
+None.
+
+## Owner decisions for Phase 8, 2027-01-02
+
+- Phase 8 starts after the merge of Phase 7.
+- The benchmarks run on the development laptop. The load generator, Relay and the database share it, so the results compare variants and find bottlenecks. They do not prove the targets for production.
 
 ## Next action
-1. Split Phase 7 into slices in the [backlog](backlog.md), then build the first one.
+
+1. Slice 8.1: the repeatable benchmark.

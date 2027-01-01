@@ -14,6 +14,7 @@ import type {
 import { Tracing, type Logger, type Metrics, type ReadinessProbe } from '@relay/telemetry';
 import { registerAuth, type AuthOptions, type Sessions } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
+import { registerReadRest } from './read-rest.ts';
 import { registerRequestLimits, type Ingress } from './request-limits.ts';
 import { registerRequestTraces } from './request-traces.ts';
 import { registerOpenApi } from './openapi.ts';
@@ -70,6 +71,9 @@ const Ready = Type.Object(
   { additionalProperties: false },
 );
 
+/** Definitions may be 1 MiB; the margin allows for the surrounding JSON. The console knows it too. */
+const bodyLimit = 1_200_000;
+
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
   const requestTimeout = options.requestTimeoutMs ?? 10_000;
   const loggerInstance: FastifyBaseLogger = options.logger;
@@ -86,8 +90,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         ? supplied
         : randomUUID();
     },
-    // Definitions may be 1 MiB; the margin allows for the surrounding JSON.
-    bodyLimit: 1_200_000,
+    bodyLimit,
     // Fastify defaults to no limit, which allows slow-body attacks (GHSA-5jx6-q7gq-p2vm).
     requestTimeout,
     // Node ignores a requestTimeout below headersTimeout (60 s by default), and looks for
@@ -102,6 +105,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
   app.setValidatorCompiler(TypeBoxValidatorCompiler);
 
   registerProblems(app);
+  registerReadRest(app, bodyLimit);
 
   const headers = {
     'cache-control': 'no-store',

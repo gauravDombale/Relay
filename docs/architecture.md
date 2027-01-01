@@ -108,6 +108,59 @@ Package boundaries are enforced by lint rules and TypeScript project references 
 
 The core stack with two workers needs about 1.8 GB. Running both optional profiles at once needs about 3.3 GB and will not fit. These are budgets to verify in Phase 1. The console used 156 MB when measured in slice 5.1, and the four monitoring programs 237 MB in slice 6.4.
 
+**Releases:** `npm run release` builds the six images from one commit and writes `artifacts/releases/<version>.json` with the content ID of each. The version is the first 12 characters of the commit.
+
+- The source comes from the commit, not from the folder. A change that nobody committed cannot get in.
+- `node scripts/release.mjs verify <file>` refuses an image that is missing, was replaced, comes from another commit, runs as root, or contains the development login, a shell or test code.
+- A release never changes. Building the same commit again returns the existing one after checking it.
+- The programs name their version in every log line, in `relay_build_info` and in traces. In production, they refuse to start without one.
+- The images stay on the computer that built them. Relay uses no registry yet. CI builds, checks and scans a release for each push, but does not publish it.
+
+**Staging:** `npm run staging:up` runs a release with production settings on this computer, at `https://relay.localhost:8443`. It shares nothing with the development stack.
+
+```mermaid
+flowchart LR
+  V[Visitor] -->|HTTPS, the only open port| P[proxy: Caddy]
+  P --> W[web] --> A[api]
+  P --> K[Keycloak, stands in for a sign-in provider]
+  A -->|HTTPS, through the proxy| P
+  A & S[scheduler] & R[workers] -->|TLS 1.3, certificate checked| D[(Postgres)]
+  D -->|changes, every minute, encrypted| B[(Backups)]
+  C[backup] -->|daily backup, hourly check| B
+  C -->|socket, files read-only| D
+```
+
+- Each arrow is a network of its own, and none except the proxy's has a way out of the computer. The API reaches the sign-in provider, but nothing else outside.
+- The database refuses connections that are not encrypted. Its key is created in its container and stays there.
+- The proxy creates the certificate for HTTPS. `npm run test:staging` trusts only that one; a browser shows a warning.
+- All programs together took about 570 MB when measured without load. Monitoring is not part of staging yet.
+- This is one computer, so it is not highly available.
+
+**Upgrade and rollback in staging** ([ADR 0014](adr/0014-upgrades-beside-the-old-release.md)): `npm run staging:up` puts the release of the last commit in the place of a running one. `npm run staging:rollback` goes back to the one before.
+
+```mermaid
+flowchart LR
+  P[proxy] -->|all new requests| G
+  P -.->|open requests only, until they end| B
+  subgraph G[green: new release]
+    W2[web] --> A2[api]
+    S2[scheduler, workers]
+  end
+  subgraph B[blue: old release]
+    W1[web] --> A1[api]
+    S1[scheduler, workers]
+  end
+  G & B --> D[(Postgres, new schema)]
+```
+
+- The migration runs first. The new programs then start beside the old ones, one after another, and must be ready before the proxy switches.
+- If anything fails before the switch, the old release goes on untouched.
+- A rollback keeps the new schema. So a migration must never take away what the version before needs.
+- `npm run test:upgrade` does both under load, with a real new migration. `npm run test:previous` runs the tests of the version before the newest migration on today's schema.
+- An upgrade does not replace the proxy, the database or the sign-in provider, because each exists once. For these, run `npm run staging:down` and `staging:up`. That is an interruption; the data is kept.
+
+**Backups of staging** ([ADR 0015](adr/0015-backups-with-pgbackrest.md), [details](low-level-design.md#12-backups-and-restore)): the database image is the official one with pgBackRest. `backup` has no network. The backups have a volume of their own on the same computer, so they do not help if the computer is lost.
+
 **HA reference (design only, not deployed):**
 
 ```mermaid
@@ -119,6 +172,8 @@ flowchart TD
   PG -->|synchronous standby| PG2[(Standby, zone B)]
   PG -->|WAL archive + base backup| OBJ[Encrypted off-site storage]
 ```
+
+[The design](high-availability.md) says what each failure would do, what it would cost and what is still missing.
 
 Failover with an **asynchronous** standby can lose acknowledged runs. The zero-loss durability target therefore needs a synchronous standby, which adds commit latency and lengthens tenant lock holds.
 

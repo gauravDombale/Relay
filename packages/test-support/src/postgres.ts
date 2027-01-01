@@ -21,8 +21,24 @@ export interface TestDatabase {
   stop(): Promise<void>;
 }
 
-/** Starts a disposable PostgreSQL with the same roles and privileges as Compose. */
-export async function startDatabase(): Promise<TestDatabase> {
+/** What a provider of managed databases gives its customers: no superuser. */
+const managedScript = `#!/bin/bash
+set -euo pipefail
+psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE ROLE provider_admin LOGIN CREATEDB CREATEROLE'
+POSTGRES_USER=provider_admin bash /10-roles.sh
+`;
+
+/**
+ * Starts a disposable PostgreSQL with the same roles and privileges as Compose. With `managed`, they
+ * are created by `provider_admin`, who is not a superuser. `settings` are given to the server.
+ */
+export async function startDatabase({
+  managed = false,
+  settings = [],
+}: {
+  readonly managed?: boolean;
+  readonly settings?: readonly string[];
+} = {}): Promise<TestDatabase> {
   const newPassword = (): string => randomBytes(24).toString('hex');
   const superuserPassword = newPassword();
   const passwords: Record<DatabaseRole, string> = {
@@ -40,10 +56,28 @@ export async function startDatabase(): Promise<TestDatabase> {
       })),
     )
     .withCopyFilesToContainer([
-      { source: rolesScript, target: '/docker-entrypoint-initdb.d/10-roles.sh', mode: 0o755 },
+      {
+        source: rolesScript,
+        target: managed ? '/10-roles.sh' : '/docker-entrypoint-initdb.d/10-roles.sh',
+        mode: 0o755,
+      },
     ])
+    .withCopyContentToContainer(
+      managed
+        ? [
+            {
+              content: managedScript,
+              target: '/docker-entrypoint-initdb.d/managed.sh',
+              mode: 0o755,
+            },
+          ]
+        : [],
+    )
     // Durability settings stay at their defaults, because crash tests rely on them.
-    .withCommand(['postgres', '-c', 'shared_buffers=64MB'])
+    .withCommand([
+      'postgres',
+      ...['shared_buffers=64MB', ...settings].flatMap((setting) => ['-c', setting]),
+    ])
     .withResourcesQuota({ memory: 0.5 })
     .withExposedPorts(5432)
     // The image restarts PostgreSQL once after running the setup script.
