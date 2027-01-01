@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. Phase 7 has five slices; 7.1 to 7.4 are built.
+**Current phase:** 7, delivery and recovery. **State:** Phases 0 to 6 are complete and approved; R1 is part of them. The five slices of Phase 7 are built. **The Phase 7 gate waits for the owner.**
 
 ## Phase 0 checklist
 
@@ -862,9 +862,68 @@ The database had 117 MB, and the time includes no person who has to notice the l
 
 **Limits:** The backups lie on the same computer, so they do not help if the computer is lost. The specification asks for storage elsewhere; that needs a decision about cost. Nobody has a second copy of the key unless the owner makes one. Staging has no Prometheus, so the new alerts are proven with made-up numbers and the metrics of the real scheduler, but not in one piece. A run that was accepted in the lost minute is gone, and a client that sends it again starts it a second time. Each restore leaves the old database behind, about 120 MB here.
 
+CI passed on commit `98cdf7b`: all eight jobs, with the restore test on a clean computer.
+
+### Slice 7.5, 2027-01-01
+
+- **[High availability](high-availability.md):** a design with two data centres, what each failure would do, costs from a public price list, and ten gaps between the design and the code. Nothing was bought or deployed.
+- **One gap is closed:** the database could only be set up by a superuser, whom no managed database offers. It now also works for an administrator who may create roles.
+- **[Runbook for upgrades](runbooks/upgrade.md):** upgrade, rollback, what an upgrade does not replace, and how to change a password.
+- **[Threat model](security/threat-model.md):** each row was compared with the code and its test.
+
+| Risk | Control | Proof |
+|---|---|---|
+| The setup on a managed database writes passwords into the log of its provider | It refuses a server that would do so | Both cases against a real PostgreSQL |
+| A route changes something without an audit entry | Each of the 19 is used once and must leave one entry with its user | The test failed, as it should, when one entry was removed on purpose |
+| Input gets into the text of a statement | A unit test allows only known constants there | The test passes on today's code, and fails on anything new |
+| A runbook does not work when it is needed | Its commands were run on staging as written | See below |
+
+**What the review of the threat model found:** two rows named tests that did not exist, a lint rule against SQL injection and a test that covers all audit entries. Both exist now, and found no fault in the code. Two rows were out of date or said too much. Three remaining risks were missing.
+
+**The runbook on staging,** from `551ca60` to `34b2cfc`:
+
+| Step | Result |
+|---|---|
+| Backup | 8 s |
+| Upgrade | 75 s; the old release worked until the switch |
+| Rollback | 62 s |
+| New password for the workers | They connect with it and finish runs; nothing about it in PostgreSQL's log |
+| Stop and start of everything | 84 s, which is an interruption |
+| `test:staging` after each step | 14 of 14, except once; see the next paragraph |
+
+**Found by trying it:** `test:staging` made a new workspace each time. After enough runs the account reached its limit, and the check failed although staging was fine. It now uses the same workspace again.
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests | Pass; 182 unit, 19 contract and 534 integration tests, none skipped |
+| Browser tests | 55 of 55 pass |
+
+**Limits:** The design is calculated, not tested. A standby that takes over was never tried, and the prices are from one provider and one day. The runbook was tried by the one who wrote it. The passwords of the sign-in provider and the key of the backups have no tested way to be changed.
+
+### Phase 7 gate, 2027-01-01
+
+| Gate requirement | Result |
+|---|---|
+| Staging, or a representative local deployment, can be reproduced | Pass. CI builds a release from a clean checkout and starts staging with it. It is local; nothing was deployed elsewhere |
+| Smoke test | Pass; 14 tests from outside, over HTTPS with a real sign-in |
+| Migration tested | Pass. A real migration under load, and the tests of the version before it on today's schema |
+| Rollback tested | Pass, under load. The schema stays. Only one release back is tested |
+| Restore tested | Pass, in a new place, after the database was killed under load |
+| The actual topology is documented | [Architecture](architecture.md): one computer |
+| RPO and RTO measured | 50 s and at most 128 s, against targets of 5 min and 60 min. With 117 MB of data, and without the time a person needs to notice and decide |
+| A single computer is not called highly available | Kept. [The design](high-availability.md) says first that it was not built |
+| Blockers | The specification asks for backups off the computer. That needs storage, and so a decision |
+
+**For the owner to decide with the gate:**
+
+1. Approve Phase 7, and merge it to `main`.
+2. Backups stay on this computer until Relay holds real data. Recommended, because staging holds none. Otherwise, storage elsewhere is needed; for a database of this size it costs less than a dollar per month.
+3. Who receives alerts, open since Phase 6. Recommended: nobody, as long as Relay runs only here and on demand.
+
 ## Known blockers
 - Benchmark hardware is not chosen. This is needed before Phase 8.
 
 ## Next action
-1. The owner decides whether to start slice 7.5: the design and costs for high availability, the runbook for an upgrade, and a review of the threat model.
-2. Then the Phase 7 gate.
+
+1. The owner decides about the Phase 7 gate and the three points above.
+2. Then the merge to `main`, and a decision whether to start Phase 8, benchmark, chaos and scaling. It needs a choice of hardware first.

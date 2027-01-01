@@ -139,8 +139,12 @@ describe('from outside', () => {
     assert.match(String(me.headers['strict-transport-security']), /max-age=\d{8}/);
     assert.equal(me.headers['server'], undefined);
 
-    const tenant = String((await person.json('POST', '/tenants', { name: 'Smoke test' }))['id']);
-    const base = `/tenants/${tenant}`;
+    // The same workspace each time, because an account may only create a few.
+    const name = 'Smoke test';
+    const { tenants } = await person.json('GET', '/me');
+    const earlier = (tenants as { id: string; name: string }[]).find((one) => one.name === name);
+    const { id } = earlier ?? (await person.json('POST', '/tenants', { name }));
+    const base = `/tenants/${String(id)}`;
     const definition = {
       schemaVersion: 1,
       nodes: [
