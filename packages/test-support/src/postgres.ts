@@ -18,7 +18,15 @@ export interface TestDatabase {
   config(role: DatabaseRole, overrides?: Partial<DatabaseConfig>): DatabaseConfig;
   /** Runs one statement as the superuser. For test setup and inspection only. */
   admin(text: string, values?: unknown[]): Promise<pg.QueryResult<Record<string, unknown>>>;
+  /** A superuser's connection that stays open, for asking often. The caller ends it. */
+  observer(): Promise<pg.Client>;
   stop(): Promise<void>;
+}
+
+export interface TestDatabaseOptions {
+  readonly managed?: boolean;
+  readonly settings?: readonly string[];
+  readonly memoryMb?: number;
 }
 
 /** What a provider of managed databases gives its customers: no superuser. */
@@ -35,10 +43,8 @@ POSTGRES_USER=provider_admin bash /10-roles.sh
 export async function startDatabase({
   managed = false,
   settings = [],
-}: {
-  readonly managed?: boolean;
-  readonly settings?: readonly string[];
-} = {}): Promise<TestDatabase> {
+  memoryMb = 512,
+}: TestDatabaseOptions = {}): Promise<TestDatabase> {
   const newPassword = (): string => randomBytes(24).toString('hex');
   const superuserPassword = newPassword();
   const passwords: Record<DatabaseRole, string> = {
@@ -78,7 +84,7 @@ export async function startDatabase({
       'postgres',
       ...['shared_buffers=64MB', ...settings].flatMap((setting) => ['-c', setting]),
     ])
-    .withResourcesQuota({ memory: 0.5 })
+    .withResourcesQuota({ memory: memoryMb / 1_024 })
     .withExposedPorts(5432)
     // The image restarts PostgreSQL once after running the setup script.
     .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
@@ -86,6 +92,17 @@ export async function startDatabase({
     .start();
   const host = container.getHost();
   const port = container.getMappedPort(5432);
+  const observer = async () => {
+    const client = new pg.Client({
+      host,
+      port,
+      database: 'relay',
+      user: 'postgres',
+      password: superuserPassword,
+    });
+    await client.connect();
+    return client;
+  };
 
   return {
     container,
@@ -104,20 +121,14 @@ export async function startDatabase({
       ...overrides,
     }),
     admin: async (text, values) => {
-      const client = new pg.Client({
-        host,
-        port,
-        database: 'relay',
-        user: 'postgres',
-        password: superuserPassword,
-      });
-      await client.connect();
+      const client = await observer();
       try {
         return await client.query<Record<string, unknown>>(text, values);
       } finally {
         await client.end();
       }
     },
+    observer,
     stop: async () => {
       await container.stop();
     },

@@ -24,7 +24,12 @@ import {
   type Pool,
 } from '@relay/persistence';
 import { createLogger, type Tracing } from '@relay/telemetry';
-import { startDatabase, type TestDatabase, type TestIdentityProvider } from '@relay/test-support';
+import {
+  startDatabase,
+  type TestDatabase,
+  type TestDatabaseOptions,
+  type TestIdentityProvider,
+} from '@relay/test-support';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type Headers = Record<string, string>;
@@ -64,6 +69,7 @@ export interface TestApiOptions {
   readonly streamLimits?: Partial<StreamLimits>;
   readonly streamTimes?: Partial<StreamTimes>;
   readonly tracing?: Tracing;
+  readonly database?: TestDatabaseOptions;
 }
 
 /** The real API on a real database. Requests skip the network but nothing else. */
@@ -96,7 +102,7 @@ export class TestApi {
     const lines: string[] = [];
     const destination = { write: (line: string) => void lines.push(line) };
     const logger = createLogger({ service: 'test', level: 'info', destination });
-    const database = await startDatabase();
+    const database = await startDatabase(options.database);
     try {
       await migrate(database.config('migrator'), logger);
     } catch (error) {

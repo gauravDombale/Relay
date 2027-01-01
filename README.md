@@ -95,7 +95,7 @@ Its backups are encrypted with `infra/staging/.secrets/backup_key`. **Keep a cop
 | `scripts/scan.sh dependencies` | Checks npm advisories and signatures |
 | `scripts/scan.sh image relay/api:dev` | Scans a built image |
 
-`npm run test:load` runs a short load check; see the [results and their limits](docs/performance/phase-3-load.md). `test:chaos` is not built yet and fails on purpose.
+`npm run test:load` runs a short load check; see the [results and their limits](docs/performance/phase-3-load.md). `npm run benchmark` measures longer, repeats, and records what each program did; see [how to read it](docs/performance/benchmark.md). `test:chaos` is not built yet and fails on purpose.
 
 ## Design
 

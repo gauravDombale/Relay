@@ -37,6 +37,7 @@
     "release": "node scripts/release.mjs build",
     "test:chaos": "node scripts/not-implemented.mjs test:chaos 8",
     "test:load": "tsc -b && node tests/load/load.ts",
+    "benchmark": "tsc -b && node tests/load/benchmark.ts",
     "demo:seed": "node scripts/seed-demo.mjs",
     "check": "scripts/check.sh",
     "dev:up": "scripts/dev.sh up",

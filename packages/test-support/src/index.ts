@@ -1,4 +1,9 @@
-export { startDatabase, type DatabaseRole, type TestDatabase } from './postgres.ts';
+export {
+  startDatabase,
+  type DatabaseRole,
+  type TestDatabase,
+  type TestDatabaseOptions,
+} from './postgres.ts';
 export {
   startIdentityProvider,
   type TestIdentityProvider,

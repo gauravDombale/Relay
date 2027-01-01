@@ -97,6 +97,7 @@ Breaking any of these is a bug, even if tests pass.
 | `npm run demo:seed -- <name>` | Give a development user a workspace with example runs; needs `dev:up` |
 | `npm run test:e2e` | Builds the console and tests it in a real browser; needs Docker and `npx playwright install chromium` |
 | `npm run test:load` | Short load check on real processes; needs Docker |
+| `npm run benchmark` | Repeated measurement with raw results; needs Docker and a quiet computer |
 | `npm run release` | Build the production images of the last commit and record their IDs |
 | `npm run staging:up`, `staging:down` | Run a release of the last commit with production settings, on this computer; data is kept |
 | `npm run test:staging` | Check the running staging stack from outside |

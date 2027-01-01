@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; 8.1 is next.
+**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; the tool of 8.1 is built, its last check needs a computer with free memory.
 
 ## Phase 0 checklist
 
@@ -923,9 +923,31 @@ CI passed on commit `22785f8`, from a clean checkout: all eight jobs.
 1. Backups stay on this computer. Storage elsewhere is needed before Relay holds real data.
 2. Alerts are sent to nobody. Somebody must receive them before Relay runs for others.
 
+## Phase 8 progress
+
+### Slice 8.1, 2027-01-02
+
+- **`npm run benchmark`** measures a fixed workload on real programs, each time on a new database, and keeps the raw results ([method and first numbers](performance/benchmark.md)).
+- **`npm run test:load`** uses the same code now.
+
+| Risk | Control | Proof |
+|---|---|---|
+| A fast result hides lost work | Every accepted run and every counter is checked | A missing, an unfinished and an incomplete run, and a wrong counter: each makes it fail |
+| Other programs distort the numbers | Warnings beside each result; nothing is left out | Unit tests, and real runs with 6.4 GB moved to disk |
+| The generator is the bottleneck | It reports how late it was | Late by 23.7 ms at p99 in the worst repetition, and reported |
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests | Pass; 189 unit, 19 contract and 535 integration tests, none skipped |
+| Two sets of three repetitions | Throughput within 2%. **Not yet comparable for slow requests:** start p95 was 29 and 13 ms |
+
+**Found:** with one tenant, tasks wait about 2 s at p95, because all its changes wait for one lock. Phase 3 measured at most 246 ms. The reason is not known yet.
+
+**Limit:** the acceptance of this slice, comparable results twice, is met for throughput and medians only. macOS had moved about 7.8 GB of memory to disk before the runs began. It has to be repeated with free memory before slice 8.2.
+
 ## Known blockers
 
-None.
+The laptop needs free memory for the benchmarks. The development stack, a browser and an editor run beside them.
 
 ## Owner decisions for Phase 8, 2027-01-02
 
@@ -934,4 +956,5 @@ None.
 
 ## Next action
 
-1. Slice 8.1: the repeatable benchmark.
+1. Repeat the benchmark twice with free memory, to finish slice 8.1.
+2. Then slice 8.2. It starts with one tenant: compare with the version of Phase 3 on the same day.
