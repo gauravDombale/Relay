@@ -183,6 +183,13 @@ it('secrets and contents stay where they belong, also when things go wrong', asy
       return found.rows.length > 0 || undefined;
     });
   await slow(1, 'RUNNING');
+  // Claimed together with the slow one. Its output is searched for below, so it must be stored.
+  await waitFor('the first task to be finished', async () => {
+    const found = await database.admin(
+      `SELECT 1 FROM relay.task_runs WHERE node_id = 'fetch' AND state = 'SUCCEEDED'`,
+    );
+    return found.rows.length > 0 || undefined;
+  });
   worker.child.kill('SIGKILL');
   await launch('worker');
   await slow(1, 'LEASE_EXPIRED');

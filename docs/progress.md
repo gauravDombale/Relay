@@ -893,6 +893,8 @@ CI passed on commit `98cdf7b`: all eight jobs, with the restore test on a clean 
 
 **Found by trying it:** `test:staging` made a new workspace each time. After enough runs the account reached its limit, and the check failed although staging was fine. It now uses the same workspace again.
 
+**Found by CI:** on commit `1b6d9a8`, the search for secrets failed once. No secret was in a wrong place. The test kills a worker, and sometimes did so before the output it looks for later was stored. With that moment made longer on purpose, it failed in 2 of 3 runs, and in none of 4 after the test waits for the output.
+
 | Check | Result |
 |---|---|
 | Unit, contract and integration tests | Pass; 182 unit, 19 contract and 534 integration tests, none skipped |
