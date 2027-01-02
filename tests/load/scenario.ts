@@ -22,7 +22,7 @@ export const nodes: TestNode[] = [
   { id: 'notify', type: 'demo.notify', dependsOn: ['x', 'y', 'z'], config: work },
 ];
 export const taskMs = work.durationMs;
-const input = { url: 'x'.repeat(1_000) };
+export const input = { url: 'x'.repeat(1_000) };
 
 export interface Load {
   readonly tenants: number;
@@ -33,22 +33,33 @@ export interface Load {
   readonly warmUpSeconds: number;
   /** Measures the first minute of a new database, before PostgreSQL knows anything about its rows. */
   readonly fresh?: boolean;
+  /** Runs per second of one more tenant, whose own results are kept apart. */
+  readonly noisyRate?: number;
 }
 
-interface Target {
+export interface Target {
+  readonly tenant: string;
+  /** The run that was made while preparing. */
+  readonly run: string;
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
 }
 
 /** Publishes the workflow in a tenant, and returns how to start it over HTTP. */
-async function prepare(engine: TestEngine, tenant: TestTenant, origin: string): Promise<Target> {
-  const [first] = await engine.runs(tenant, nodes, 1, input);
+export async function prepare(
+  engine: TestEngine,
+  tenant: TestTenant,
+  origin: string,
+): Promise<Target> {
+  const [first = ''] = await engine.runs(tenant, nodes, 1, input);
   const run = await engine.api.database.admin(
     'SELECT workflow_id FROM relay.workflow_runs WHERE id = $1',
     [first],
   );
-  const { secret } = await engine.api.tokenFor(tenant.owner, tenant.id, ['run:write']);
+  const { secret } = await engine.api.tokenFor(tenant.owner, tenant.id, ['run:read', 'run:write']);
   return {
+    tenant: tenant.id,
+    run: first,
     url: `${origin}/api/v1/tenants/${tenant.id}/workflows/${String(run.rows[0]?.['workflow_id'])}/runs`,
     headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
   };
@@ -63,7 +74,11 @@ interface Sent {
   readonly seconds: number;
 }
 
-async function send(targets: readonly Target[], rate: number, seconds: number): Promise<Sent> {
+export async function send(
+  targets: readonly Target[],
+  rate: number,
+  seconds: number,
+): Promise<Sent> {
   const accepted: string[] = [];
   const latencies: number[] = [];
   const lateness: number[] = [];
@@ -110,7 +125,7 @@ async function send(targets: readonly Target[], rate: number, seconds: number): 
   return { accepted, latencies, lateness, refused, seconds: Math.max(took, seconds) };
 }
 
-const allFinished = (engine: TestEngine) =>
+export const allFinished = (engine: TestEngine) =>
   waitFor(
     'all runs to finish',
     async () => {
@@ -181,6 +196,10 @@ export async function measure(system: System, load: Load, busyBefore = 0) {
   for (let index = 0; index < load.tenants; index += 1) {
     targets.push(await prepare(engine, await engine.tenant(), system.origin));
   }
+  const noisy =
+    load.noisyRate === undefined
+      ? undefined
+      : await prepare(engine, await engine.tenant(), system.origin);
   // The runs made while preparing warm up every program a little. This does the rest.
   if (load.warmUpSeconds > 0) await send(targets, load.rate, load.warmUpSeconds);
   await allFinished(engine);
@@ -196,7 +215,10 @@ export async function measure(system: System, load: Load, busyBefore = 0) {
   const swappedBefore = await swapped();
   const busy = watchProcessor();
   const stop = await observe(system);
-  const sent = await send(targets, load.rate, load.seconds);
+  const [sent, flood] = await Promise.all([
+    send(targets, load.rate, load.seconds),
+    noisy && send([noisy], load.noisyRate ?? 0, load.seconds),
+  ]);
   const busyDuring = busy();
   const observed = await stop();
   const swappedMb = ((await swapped()) - swappedBefore) / 2 ** 20;
@@ -211,30 +233,34 @@ export async function measure(system: System, load: Load, busyBefore = 0) {
       )
     : undefined;
   system.assertHealthy();
-  const done = await verify(engine, sent.accepted, nodes.length);
+  const all = [...sent.accepted, ...(flood?.accepted ?? [])];
+  const done = await verify(engine, all, nodes.length);
 
   // From the event that made a task ready until the start of its first attempt.
-  const dispatch = await admin(
-    `SELECT (extract(epoch FROM a.started_at - coalesce(e.at, r.created_at)) * 1000)::float8 AS ms
+  const waits = async (runs: readonly string[]): Promise<number[]> => {
+    const found = await admin(
+      `SELECT (extract(epoch FROM a.started_at - coalesce(e.at, r.created_at)) * 1000)::float8 AS ms
      FROM relay.task_attempts a
      JOIN relay.workflow_runs r ON r.id = a.run_id
      LEFT JOIN relay.run_events e ON e.run_id = a.run_id AND e.type = 'TASK_READY'
        AND e.payload ->> 'taskId' = a.task_id::text
      WHERE a.attempt_no = 1 AND a.run_id = ANY ($1)`,
-    [sent.accepted],
-  );
-  const delays = dispatch.rows.map(({ ms }) => Number(ms));
+      [runs],
+    );
+    return found.rows.map(({ ms }) => Number(ms));
+  };
+  const delays = await waits(sent.accepted);
   const after = { claims: await claimTime(system), storage: await storage(engine) };
   const claimCount = after.claims.count - before.claims.count;
-  const perRun = (bytes: number): number => round(bytes / sent.accepted.length / 1_024);
+  const perRun = (bytes: number): number => round(bytes / all.length / 1_024);
   // Little's law: the mean wait is the mean number of waiting requests divided by their rate.
-  const locksPerSecond = (sent.accepted.length + done.tasks + claimCount) / sent.seconds;
+  const locksPerSecond = (all.length + done.tasks + claimCount) / sent.seconds;
   const conditions = {
     busyBefore,
     busyDuring,
     swappedMb,
     lateness: summarize(sent.lateness),
-    notSent: sent.refused['not sent'] ?? 0,
+    notSent: (sent.refused['not sent'] ?? 0) + (flood?.refused['not sent'] ?? 0),
     onBattery: await onBattery(),
   };
   return {
@@ -248,9 +274,17 @@ export async function measure(system: System, load: Load, busyBefore = 0) {
     estimatedLockWaitMs: round((observed.meanWaitingForLock / locksPerSecond) * 1_000),
     storedKbPerRun: perRun(after.storage.stored - before.storage.stored),
     walKbPerRun: perRun(after.storage.wal - before.storage.wal),
-    runs: sent.accepted.length,
+    runs: all.length,
     tasks: done.tasks,
     repeatedAttempts: done.repeated,
+    ...(flood && {
+      noisy: {
+        acceptedPerSecond: round(flood.accepted.length / flood.seconds),
+        refused: flood.refused,
+        startMs: summarize(flood.latencies),
+        dispatchMs: summarize(await waits(flood.accepted)),
+      },
+    }),
     conditions,
     warnings: warnings(conditions),
     ...observed,

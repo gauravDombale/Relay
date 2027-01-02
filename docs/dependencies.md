@@ -34,6 +34,7 @@ On 2026-12-27 the Node, PostgreSQL, Prometheus, Next.js and Ubuntu entries, and 
 | `anchore/grype:v0.124.0` (scanner) | `sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77` |
 | `postgres:18.7-trixie` | `sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc` |
 | `golang:1.27.5-trixie` (builds Caddy) | `sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50` |
+| `grafana/k6:2.4.0` (load on the API) | `sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276` |
 | `quay.io/keycloak/keycloak:26.8.4` | `sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165` |
 | `prom/prometheus:v3.13.7` | `sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9` |
 | `grafana/grafana:13.4.1` | `sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7` |
