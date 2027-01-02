@@ -31,6 +31,8 @@ export interface Load {
   readonly seconds: number;
   /** The same load before it, which is not measured. */
   readonly warmUpSeconds: number;
+  /** Measures the first minute of a new database, before PostgreSQL knows anything about its rows. */
+  readonly fresh?: boolean;
 }
 
 interface Target {
@@ -182,6 +184,9 @@ export async function measure(system: System, load: Load, busyBefore = 0) {
   // The runs made while preparing warm up every program a little. This does the rest.
   if (load.warmUpSeconds > 0) await send(targets, load.rate, load.warmUpSeconds);
   await allFinished(engine);
+  // PostgreSQL does this by itself, within a minute. Until then it may read all rows of a tenant to
+  // find one, and the result would depend on when that minute ends.
+  if (load.fresh !== true) await admin('ANALYZE');
 
   const statements =
     (await admin(`SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'`)).rows.length >
@@ -202,7 +207,7 @@ export async function measure(system: System, load: Load, busyBefore = 0) {
            calls::integer, round(mean_exec_time::numeric, 2)::float8 AS "meanMs",
            round(total_exec_time)::integer AS "totalMs"
          FROM pg_stat_statements JOIN pg_roles r ON r.oid = userid
-         WHERE r.rolname LIKE 'relay_%' ORDER BY total_exec_time DESC LIMIT 12`,
+         WHERE r.rolname LIKE 'relay_%' ORDER BY total_exec_time DESC LIMIT 25`,
       )
     : undefined;
   system.assertHealthy();

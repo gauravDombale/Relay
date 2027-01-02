@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; the tool of 8.1 is built, its last check needs a computer with free memory.
+**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; 8.1 is built, 8.2 is in progress.
 
 ## Phase 0 checklist
 
@@ -939,15 +939,15 @@ CI passed on commit `22785f8`, from a clean checkout: all eight jobs.
 | Check | Result |
 |---|---|
 | Unit, contract and integration tests | Pass; 189 unit, 19 contract and 535 integration tests, none skipped |
-| Two sets of three repetitions | Throughput within 2%. **Not yet comparable for slow requests:** start p95 was 29 and 13 ms |
+| Two sets of three repetitions, with free memory | Throughput and p50 within 2%, p95 within a few ms. p99 is not comparable: 48 and 15 ms |
 
-**Found:** with one tenant, tasks wait about 2 s at p95, because all its changes wait for one lock. Phase 3 measured at most 246 ms. The reason is not known yet.
+**Found:** in the first minute of a new database, a single busy tenant waits about 2 s at p95 instead of 25 ms, because PostgreSQL has no statistics yet and reads far too many rows while the tenant is locked. Phase 3 had the same fault and did not notice it ([evidence](performance/benchmark.md#the-first-minute-of-a-new-database)). The benchmark now measures the time after that, and `--fresh` the time before. Slice 8.5 decides whether to prevent it.
 
-**Limit:** the acceptance of this slice, comparable results twice, is met for throughput and medians only. macOS had moved about 7.8 GB of memory to disk before the runs began. It has to be repeated with free memory before slice 8.2.
+**Limit:** the numbers need a computer with free memory. Before the browser and the development stack were closed, only throughput repeated.
 
 ## Known blockers
 
-The laptop needs free memory for the benchmarks. The development stack, a browser and an editor run beside them.
+None. The laptop needs free memory for the benchmarks, so the browser and the development stack are closed for them.
 
 ## Owner decisions for Phase 8, 2027-01-02
 
@@ -956,5 +956,4 @@ The laptop needs free memory for the benchmarks. The development stack, a browse
 
 ## Next action
 
-1. Repeat the benchmark twice with free memory, to finish slice 8.1.
-2. Then slice 8.2. It starts with one tenant: compare with the version of Phase 3 on the same day.
+1. Slice 8.2: compare 1, 2 and 4 workers, then the peak for 10 minutes, overload and a noisy tenant.

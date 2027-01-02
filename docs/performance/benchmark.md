@@ -1,19 +1,19 @@
 # Benchmark
 
-Status: **the tool is ready, the results are not.** The comparison of 1, 2 and 4 workers follows in slice 8.2. The numbers below only test the tool.
+Status: **the tool is ready.** The comparison of 1, 2 and 4 workers follows in slice 8.2.
 
 ```sh
 npm run benchmark                                   # 4 workers, 50 tenants, 50 runs/s, three times
 npm run benchmark -- --workers 1,2,4 --repeat 5 --name workers
 ```
 
-Other options: `--tenants`, `--rate`, `--seconds`, `--warm-up`. It needs Docker.
+Other options: `--tenants`, `--rate`, `--seconds`, `--warm-up`, `--fresh`, and `--setting name=value` for PostgreSQL. It needs Docker.
 
 ## Method
 
 - **Workload:** the one declared in the [capacity model](capacity-model.md#declared-workloads). Five tasks of 50 ms per run, with 1 KB of input.
 - **System:** the real programs, 1 API and 2 schedulers, on a new database for every repetition. PostgreSQL has the memory and settings of staging, and counts its statements.
-- **Load:** runs are sent on time, whether or not earlier ones were answered. Latency counts from the moment a request was due. Five seconds of the same load come first and are not measured.
+- **Load:** runs are sent on time, whether or not earlier ones were answered. Latency counts from the moment a request was due. Five seconds of the same load come first and are not measured. Then PostgreSQL gathers statistics.
 - **Order:** different numbers of workers take turns, so a computer that gets slower favours none of them.
 - **Correctness:** it fails if an accepted run is missing or did not succeed, if a task was accepted twice, or if a counter disagrees with its rows.
 
@@ -23,20 +23,32 @@ The table shows the median of the repetitions, and the lowest and highest. The r
 
 The command warns beside each repetition if other programs were busy before, the processor was full, macOS moved memory to disk, the generator was late or could not send, or the computer ran on its battery. A warning does not remove a result, because then one could choose the good ones.
 
-## First runs, 2027-01-02
+## Is it repeatable?
 
-Apple M2 with 8 GB, Docker with 3 GB, 15 s each, with the development stack, an editor and a browser open.
+Two sets of three repetitions of 20 s on 2027-01-02, with the development stack stopped and the browser closed. Apple M2 with 8 GB, Docker with 3 GB. 4 workers, 50 tenants, 50 runs/s. Before statistics were gathered as described below.
 
-| 4 workers, 50 runs/s | 50 tenants, first set | 50 tenants, second set | 1 tenant |
-|---|---|---|---|
-| Tasks/s | 250.9 (247.9 to 252.3) | 247.8 (247.3 to 250.9) | 236.3 (192.5 to 248.4) |
-| Start p50, ms | 5.8 (5.8 to 7.9) | 6.3 (6.3 to 15.9) | 41.2 (29.3 to 60.6) |
-| Start p95, ms | 29.3 (13.7 to 40.7) | 12.9 (12.1 to 1,277.6) | 189.1 (88.6 to 191.5) |
-| Dispatch p95, ms | 26.2 (20.1 to 38.6) | 20.7 (18.7 to 627.2) | 2,087 (651 to 3,528) |
-| Moved between memory and disk | 239 to 1,043 MB | 345 to 6,374 MB | 67 to 367 MB |
+| | First set | Second set |
+|---|---|---|
+| Tasks/s | 250.1 (249.7 to 250.6) | 248.3 (248.2 to 248.3) |
+| Start p50 / p95, ms | 6.2 / 13.4 (9.5 to 16.6) | 6.3 / 8.8 (8.2 to 8.9) |
+| Start p99, ms | 48.1 (47.6 to 67.6) | 14.9 (14.7 to 17) |
+| Dispatch p95, ms | 19.6 (19.2 to 19.8) | 16.9 (16.6 to 17.1) |
 
-- **Throughput and medians repeat, slow requests do not yet.** The worst repetition is the one in which macOS moved 6.4 GB. So the computer needs free memory before slice 8.2.
-- **One tenant is a bottleneck.** On average 9 to 13 requests waited for its lock, while about one connection worked. Dispatch p95 is around the target of 2 s. The [Phase 3 check](phase-3-load.md) measured 52 and 246 ms. Whether Relay became slower since, or the computer did, is not known. Slice 8.2 has to find out.
+Throughput and p50 repeat within 2%, and p95 within a few ms. **p99 does not repeat** and should not be compared. With little free memory nothing but throughput does: when macOS moved 6.4 GB, start p95 was 1,278 ms.
+
+## The first minute of a new database
+
+With one tenant, some runs had a dispatch p95 of several seconds and others of 60 ms. The same happened with the version of Phase 3, run in turns on the same day, in one of three runs each. So Relay had not become slower.
+
+**Cause:** a new database has no statistics about its rows. PostgreSQL then guesses that a tenant has one row, and may read all tasks of the tenant to find the children of one. This happens while the tenant's lock is held, so everything else waits. Recorded plans show one statement that read 4,445 tasks to find none, and the last such plan in the second in which PostgreSQL gathered its first statistics by itself. It looks every minute.
+
+| 1 tenant, 4 workers, 50 runs/s | With statistics, 5 repetitions | `--fresh`, 4 repetitions |
+|---|---|---|
+| Tasks/s | 248.8 (248 to 253.3) | 247.4 (237.1 to 251.3) |
+| Start p95, ms | 17.4 (15.5 to 20.7) | 143.1 (102.2 to 151) |
+| Dispatch p95, ms | 24.9 (20.9 to 30.2) | 1,902.8 (1,623.6 to 2,852.1) |
+
+So the benchmark now gathers statistics after the first seconds, and `--fresh` leaves that out. For Relay, this concerns a new installation with one busy tenant, for about a minute. Nothing is lost, but tasks wait. Whether to prevent it is decided in slice 8.5.
 
 ## Limits
 

@@ -10,6 +10,10 @@ import { System } from './system.ts';
 // Measures a fixed workload, each time on a new database, and keeps everything it saw:
 //   npm run benchmark -- --workers 1,2,4 --rate 50 --seconds 20 --tenants 50 --repeat 3 --name x
 //
+// `--setting name=value` changes a setting of PostgreSQL, also several times.
+//
+// `--fresh` measures the first minute of a new database, before it has statistics.
+//
 // With several numbers of workers, they take turns. So a computer that gets slower over time
 // does not favour one of them. It fails if an accepted run is lost or finished wrongly.
 
@@ -22,6 +26,8 @@ const { values: options } = parseArgs({
     seconds: { type: 'string', default: '20' },
     'warm-up': { type: 'string', default: '5' },
     repeat: { type: 'string', default: '3' },
+    fresh: { type: 'boolean', default: false },
+    setting: { type: 'string', multiple: true, default: [] },
   },
 });
 const whole = (name: string, text: string): number => {
@@ -35,6 +41,7 @@ const load = {
   rate: whole('rate', options.rate),
   seconds: whole('seconds', options.seconds),
   warmUpSeconds: whole('warm-up', options['warm-up']),
+  fresh: options.fresh,
 };
 const repetitions = whole('repeat', options.repeat);
 
@@ -45,6 +52,7 @@ const database = {
     'shared_buffers=192MB',
     'max_connections=100',
     'shared_preload_libraries=pg_stat_statements',
+    ...options.setting,
   ],
 };
 
