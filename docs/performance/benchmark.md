@@ -1,13 +1,15 @@
 # Benchmark
 
-Status: **in progress.** The workers are compared. The peak for 10 minutes, overload and a noisy tenant follow.
+Status: **measured on 2027-01-02 on a laptop.** Large tables follow in slice 8.3, and tuning in 8.5.
 
 ```sh
 npm run benchmark                                   # 4 workers, 50 tenants, 50 runs/s, three times
 npm run benchmark -- --workers 1,2,4 --repeat 5 --name workers
 ```
 
-Other options: `--tenants`, `--rate`, `--seconds`, `--warm-up`, `--fresh`, and `--setting name=value` for PostgreSQL. It needs Docker.
+`npm run benchmark:api` puts load on the API with k6, while workers execute what it starts. It was tried on macOS only.
+
+Other options: `--noisy`, `--tenants`, `--rate`, `--seconds`, `--warm-up`, `--fresh`, and `--setting name=value` for PostgreSQL. It needs Docker.
 
 ## Method
 
@@ -22,6 +24,50 @@ The table shows the median of the repetitions, and the lowest and highest. The r
 ## When not to trust a result
 
 The command warns beside each repetition if other programs were busy before, the processor was full, macOS moved memory to disk, the generator was late or could not send, or the computer ran on its battery. A warning does not remove a result, because then one could choose the good ones.
+
+## Targets and results
+
+The declared peak, 50 runs/s of 5 tasks, for 10 minutes each. 4 workers, 1 API, 2 schedulers. Commit `9ef37eb`, one run each, Apple M2 with 8 GB. [Raw results](results/).
+
+| [Objective](../product.md#service-level-objectives) | Target | 50 tenants | 1 tenant |
+|---|---|---|---|
+| Start latency p95, at 50 starts/s | 250 ms | 11.6 ms | 12.6 ms |
+| Dispatch latency p95 | 2 s | 18.9 ms | 19.6 ms |
+| Throughput | 250 tasks/s | 250, all that was offered | 250, all that was offered |
+| Accepted runs lost | 0 | 0 of 30,000 | 0 of 30,000 |
+| Attempts repeated | | 0 | 0 |
+
+**This laptop meets these targets. It does not prove them for production:** its disk confirms a commit in well under a millisecond, and storage that survives the loss of a machine needs longer. The use of the processor stayed level over the 10 minutes. The database filled its 768 MB after about 5 minutes, which is mostly its file cache.
+
+## Noisy tenant
+
+50 tenants together start 20 runs/s. One more tenant starts 200 runs/s, far more than it may. 4 workers, 20 s, three repetitions, commit `a76c90e`.
+
+| The 50 others | Alone | Beside the noisy one | Target |
+|---|---|---|---|
+| Dispatch p95, ms | 31.5 (31.3 to 34.3) | 26 (25.4 to 27.5) | 2,000 |
+| Start p95, ms | 13.6 (13.6 to 13.7) | **211 (158 to 347)** | 250 |
+
+- **Their tasks do not wait (F18).** The noisy tenant waits for itself, about 8 s at p95, and gets 429 once 1,000 of its runs are open.
+- **Starting a run does get slower for everyone,** and missed the target in one of three repetitions. The requests of the noisy tenant wait for its own lock, and each holds one of the API's 10 database connections meanwhile. The others then wait for a connection. As a test, the API got 40 connections: p95 fell from 210 and 171 ms to 26 and 35 ms. More connections only move the limit, so slice 8.5 has to look for a better answer.
+
+## Overload
+
+- **More than the workers can do:** one tenant starts 200 runs/s and there is 1 worker. 1,000 runs are kept open, the rest is refused with 429, and the worker goes on at its maximum of 178 tasks/s. Starts stay fast, 19 ms at p95. Every accepted run finished.
+- **The most of one tenant** is between 456 and 498 tasks/s with 4 workers. All its changes wait for one lock. That is about twice the declared peak, on this computer.
+
+## API
+
+k6 with 50 starts/s and a growing number of reads of four kinds: a list of 50 runs, a run, its tasks and its events. 1 API process, 50 tenants, about 50 older runs each.
+
+| Reads offered | Reads answered | Read p95, ms | Start p95, ms | Processor of the computer |
+|---|---|---|---|---|
+| 200/s | 200/s | 3.5 to 5 | 8.4 | 30% |
+| 1,000/s | 999/s | 4.8 to 5.5 | 11.6 | 52% |
+| 2,500/s | 2,001/s | 150 to 152 | 252 | 96% |
+| 5,000/s | 2,311/s | 111 to 112 | 185 | 95% |
+
+No request failed. From about 2,000 reads/s the computer is full, and k6 itself is part of that. k6 had at most 200 requests open, so the last two rows show what 200 waiting clients see. They do not show what happens with more.
 
 ## More workers
 
@@ -76,7 +122,9 @@ So the benchmark now gathers statistics after the first seconds, and `--fresh` l
 ## Limits
 
 - Generator, programs and database share one laptop. This compares variants and finds bottlenecks. It does not prove the [targets](../product.md#service-level-objectives).
-- Two repetitions say little about how much a result varies.
+- Two repetitions say little about how much a result varies, and the 10 minutes ran once per case.
+- macOS moved 4 to 7 GB between memory and disk during each of the 10 minutes, so the slowest requests may be slower than they have to be.
+- The single tenant's maximum was measured before its code was committed.
 - Docker's disk confirms writes much faster than storage that survives a loss of power.
 - macOS does not say when it slows the processor because of heat.
 - On Linux, processor time is counted in whole seconds, and moved memory is not reported.

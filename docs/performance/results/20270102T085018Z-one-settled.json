@@ -1,0 +1,1708 @@
+{
+  "startedAt": "2027-01-02T08:50:18.505Z",
+  "computer": {
+    "commit": "b2a162f44e88",
+    "uncommittedChanges": true,
+    "processor": "Apple M2, 8 CPUs",
+    "memoryGb": 8,
+    "system": "darwin 27.3.0",
+    "node": "v26.15.1",
+    "docker": "29.10.2, 8 CPUs, 3043307520 bytes",
+    "otherContainers": 0
+  },
+  "database": {
+    "memoryMb": 768,
+    "settings": [
+      "shared_buffers=192MB",
+      "max_connections=100",
+      "shared_preload_libraries=pg_stat_statements"
+    ]
+  },
+  "load": {
+    "tenants": 1,
+    "rate": 50,
+    "seconds": 20,
+    "warmUpSeconds": 5,
+    "fresh": false
+  },
+  "nodes": [
+    {
+      "id": "fetch",
+      "type": "demo.fetch",
+      "config": {
+        "durationMs": 50
+      },
+      "input": {
+        "url": {
+          "$ref": {
+            "from": "run",
+            "path": ["url"]
+          }
+        }
+      }
+    },
+    {
+      "id": "x",
+      "dependsOn": ["fetch"],
+      "config": {
+        "durationMs": 50
+      },
+      "input": {
+        "body": {
+          "$ref": {
+            "from": "node",
+            "node": "fetch",
+            "path": ["body"]
+          }
+        }
+      }
+    },
+    {
+      "id": "y",
+      "dependsOn": ["fetch"],
+      "config": {
+        "durationMs": 50
+      },
+      "input": {
+        "body": {
+          "$ref": {
+            "from": "node",
+            "node": "fetch",
+            "path": ["body"]
+          }
+        }
+      }
+    },
+    {
+      "id": "z",
+      "dependsOn": ["fetch"],
+      "config": {
+        "durationMs": 50
+      },
+      "input": {
+        "body": {
+          "$ref": {
+            "from": "node",
+            "node": "fetch",
+            "path": ["body"]
+          }
+        }
+      }
+    },
+    {
+      "id": "notify",
+      "type": "demo.notify",
+      "dependsOn": ["x", "y", "z"],
+      "config": {
+        "durationMs": 50
+      }
+    }
+  ],
+  "results": [
+    {
+      "workers": 4,
+      "repetition": 1,
+      "measured": {
+        "acceptedPerSecond": 50,
+        "refused": {},
+        "startMs": {
+          "count": 1000,
+          "p50": 6.8,
+          "p95": 16.9,
+          "p99": 47.5,
+          "max": 82.8
+        },
+        "tasksPerSecond": 248.8,
+        "dispatchMs": {
+          "count": 5000,
+          "p50": 3.7,
+          "p95": 20.9,
+          "p99": 66.9,
+          "max": 109.8
+        },
+        "tasksPerClaim": 2.2,
+        "meanClaimMs": 3.2,
+        "estimatedLockWaitMs": 1.8,
+        "storedKbPerRun": 17.6,
+        "walKbPerRun": 40.5,
+        "runs": 1000,
+        "tasks": 5000,
+        "repeatedAttempts": 0,
+        "conditions": {
+          "busyBefore": 0.12855946398659968,
+          "busyDuring": 0.34756251578681485,
+          "swappedMb": 557.6875,
+          "lateness": {
+            "count": 1000,
+            "p50": 0.4,
+            "p95": 1.2,
+            "p99": 2.4,
+            "max": 22.1
+          },
+          "notSent": 0,
+          "onBattery": false
+        },
+        "warnings": ["the system moved 558 MB between memory and disk"],
+        "processors": {
+          "api-1": 0.11,
+          "database": 0.61,
+          "generator": 0.08,
+          "scheduler-1": 0.01,
+          "scheduler-2": 0.01,
+          "worker-1": 0.06,
+          "worker-2": 0.06,
+          "worker-3": 0.05,
+          "worker-4": 0.03
+        },
+        "memoryMb": {
+          "api-1": 120,
+          "scheduler-1": 72,
+          "scheduler-2": 64,
+          "worker-1": 81,
+          "worker-2": 91,
+          "worker-3": 76,
+          "worker-4": 77,
+          "database": 396,
+          "generator": 88
+        },
+        "connections": {
+          "working": 0.574,
+          "Lock: tuple": 0.492,
+          "Lock: transactionid": 0.259,
+          "IO: WalSync": 0.051,
+          "Client: ClientRead": 0.046
+        },
+        "meanWaitingForLock": 0.751269035532995,
+        "series": [
+          {
+            "second": 5,
+            "processors": {
+              "api-1": 0.1,
+              "database": 0.59,
+              "generator": 0.1,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.05,
+              "worker-2": 0.07,
+              "worker-3": 0.07,
+              "worker-4": 0.03
+            },
+            "memoryMb": {
+              "api-1": 94,
+              "scheduler-1": 65,
+              "scheduler-2": 65,
+              "worker-1": 74,
+              "worker-2": 82,
+              "worker-3": 96,
+              "worker-4": 79,
+              "database": 335,
+              "generator": 139
+            }
+          },
+          {
+            "second": 10,
+            "processors": {
+              "api-1": 0.13,
+              "database": 0.53,
+              "generator": 0.07,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.04,
+              "worker-2": 0.06,
+              "worker-3": 0.06,
+              "worker-4": 0.06
+            },
+            "memoryMb": {
+              "api-1": 143,
+              "scheduler-1": 77,
+              "scheduler-2": 78,
+              "worker-1": 92,
+              "worker-2": 112,
+              "worker-3": 108,
+              "worker-4": 91,
+              "database": 347,
+              "generator": 120
+            }
+          },
+          {
+            "second": 15,
+            "processors": {
+              "api-1": 0.1,
+              "database": 0.59,
+              "generator": 0.07,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.09,
+              "worker-2": 0.06,
+              "worker-3": 0.04,
+              "worker-4": 0
+            },
+            "memoryMb": {
+              "api-1": 121,
+              "scheduler-1": 66,
+              "scheduler-2": 68,
+              "worker-1": 108,
+              "worker-2": 106,
+              "worker-3": 95,
+              "worker-4": 65,
+              "database": 372,
+              "generator": 106
+            }
+          },
+          {
+            "second": 20,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.73,
+              "generator": 0.08,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.03,
+              "worker-2": 0.06,
+              "worker-3": 0.04,
+              "worker-4": 0.05
+            },
+            "memoryMb": {
+              "api-1": 120,
+              "scheduler-1": 72,
+              "scheduler-2": 64,
+              "worker-1": 81,
+              "worker-2": 91,
+              "worker-3": 76,
+              "worker-4": 77,
+              "database": 396,
+              "generator": 88
+            }
+          }
+        ],
+        "statements": [
+          {
+            "statement": "SELECT relay.complete_task($1, $2, $3, $4, $5, $6, $7, $8, $9) AS result",
+            "calls": 5000,
+            "meanMs": 2.55,
+            "totalMs": 12736
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", handler_type AS \"handlerTyp",
+            "calls": 3744,
+            "meanMs": 1.65,
+            "totalMs": 6193
+          },
+          {
+            "statement": "SELECT run_id AS id, workflow_id AS \"workflowId\", version_no AS version, status, to_char(created_at AT TIME ZONE $11, $1",
+            "calls": 1000,
+            "meanMs": 2.46,
+            "totalMs": 2465
+          },
+          {
+            "statement": "SELECT node -> $5 AS config, node -> $6 AS input, node -> $7 AS retry, run_input AS \"runInput\", outputs, too_large AS \"t",
+            "calls": 5000,
+            "meanMs": 0.1,
+            "totalMs": 514
+          },
+          {
+            "statement": "SELECT ready, active, oldest_ms AS \"oldestMs\", jsonb_build_object($1, late_runs_ms, $2, late_leases_ms, $3, late_retries",
+            "calls": 8,
+            "meanMs": 4.32,
+            "totalMs": 35
+          },
+          {
+            "statement": "SELECT tenant_id, token_id, scopes FROM relay.authenticate_token($1)",
+            "calls": 1000,
+            "meanMs": 0.03,
+            "totalMs": 28
+          },
+          {
+            "statement": "SELECT id, workflow_id AS \"workflowId\", version_no AS version, encode(content_hash, $3) AS \"contentHash\", to_char(publis",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 24
+          },
+          {
+            "statement": "SELECT k.request_hash AS \"requestHash\", r.id, r.workflow_id AS \"workflowId\", v.version_no AS version, r.status, to_char(",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 20
+          },
+          {
+            "statement": "SELECT w.id, w.name, to_char(w.created_at AT TIME ZONE $3, $4) AS \"createdAt\", (SELECT max(v.version_no) FROM relay.work",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 19
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", attempt, fence, effect_clas",
+            "calls": 22,
+            "meanMs": 0.76,
+            "totalMs": 17
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\" FROM relay.overdue_runs($1)",
+            "calls": 22,
+            "meanMs": 0.43,
+            "totalMs": 9
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id FROM relay.schedules_with_backlog($1)",
+            "calls": 22,
+            "meanMs": 0.19,
+            "totalMs": 4
+          },
+          {
+            "statement": "SELECT $3 FROM ONLY \"relay\".\"workflow_runs\" x WHERE \"tenant_id\" OPERATOR(pg_catalog.=) $1 AND \"id\" OPERATOR(pg_catalog.=",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id, revision, cron, time_zone AS \"timeZone\", misfire_policy AS misfire, due_ms AS \"dueAt",
+            "calls": 22,
+            "meanMs": 0.11,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT set_config($2, $1, $3)",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT relay.report_worker($1, $2, $3, $4, $5)",
+            "calls": 8,
+            "meanMs": 0.27,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT backup_ms AS backup, check_ms AS check, archive_ms AS archive, damaged FROM relay.backup_status()",
+            "calls": 8,
+            "meanMs": 0.24,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT id FROM relay.tenants_with_due_retries($1) AS id",
+            "calls": 22,
+            "meanMs": 0.08,
+            "totalMs": 2
+          },
+          {
+            "statement": "BEGIN",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 1
+          },
+          {
+            "statement": "COMMIT",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 0
+          }
+        ],
+        "startHistogramMs": {
+          "5": 133,
+          "10": 728,
+          "20": 97,
+          "50": 33,
+          "100": 9
+        },
+        "dispatchHistogramMs": {
+          "1": 96,
+          "2": 1219,
+          "5": 1800,
+          "10": 1001,
+          "20": 613,
+          "50": 192,
+          "100": 74,
+          "200": 5
+        }
+      }
+    },
+    {
+      "workers": 4,
+      "repetition": 2,
+      "measured": {
+        "acceptedPerSecond": 50,
+        "refused": {},
+        "startMs": {
+          "count": 1000,
+          "p50": 6.7,
+          "p95": 15.5,
+          "p99": 31.1,
+          "max": 61.8
+        },
+        "tasksPerSecond": 253.3,
+        "dispatchMs": {
+          "count": 5000,
+          "p50": 3.5,
+          "p95": 30.2,
+          "p99": 128.2,
+          "max": 403.2
+        },
+        "tasksPerClaim": 2.4,
+        "meanClaimMs": 3.3,
+        "estimatedLockWaitMs": 1.7,
+        "storedKbPerRun": 17.9,
+        "walKbPerRun": 40.7,
+        "runs": 1000,
+        "tasks": 5000,
+        "repeatedAttempts": 0,
+        "conditions": {
+          "busyBefore": 0.24100418410041846,
+          "busyDuring": 0.3237777217741935,
+          "swappedMb": 214.328125,
+          "lateness": {
+            "count": 1000,
+            "p50": 0.3,
+            "p95": 1.3,
+            "p99": 1.7,
+            "max": 7.3
+          },
+          "notSent": 0,
+          "onBattery": false
+        },
+        "warnings": [
+          "other programs used 24% of the processor before",
+          "the system moved 214 MB between memory and disk"
+        ],
+        "processors": {
+          "api-1": 0.11,
+          "database": 0.58,
+          "generator": 0.08,
+          "scheduler-1": 0.01,
+          "scheduler-2": 0.01,
+          "worker-1": 0.05,
+          "worker-2": 0.04,
+          "worker-3": 0.06,
+          "worker-4": 0.05
+        },
+        "memoryMb": {
+          "api-1": 127,
+          "scheduler-1": 65,
+          "scheduler-2": 66,
+          "worker-1": 78,
+          "worker-2": 91,
+          "worker-3": 110,
+          "worker-4": 80,
+          "database": 390,
+          "generator": 121
+        },
+        "connections": {
+          "working": 0.487,
+          "Lock: tuple": 0.406,
+          "Lock: transactionid": 0.264,
+          "IO: WalSync": 0.066,
+          "Client: ClientRead": 0.02,
+          "IO: DataFileExtend": 0.005,
+          "IO: WalInitWrite": 0.005
+        },
+        "meanWaitingForLock": 0.6700507614213198,
+        "series": [
+          {
+            "second": 5,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.6,
+              "generator": 0.1,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.06,
+              "worker-2": 0.05,
+              "worker-3": 0.05,
+              "worker-4": 0.06
+            },
+            "memoryMb": {
+              "api-1": 138,
+              "scheduler-1": 63,
+              "scheduler-2": 63,
+              "worker-1": 96,
+              "worker-2": 90,
+              "worker-3": 104,
+              "worker-4": 85,
+              "database": 329,
+              "generator": 116
+            }
+          },
+          {
+            "second": 10,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.55,
+              "generator": 0.07,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.06,
+              "worker-2": 0.01,
+              "worker-3": 0.06,
+              "worker-4": 0.06
+            },
+            "memoryMb": {
+              "api-1": 125,
+              "scheduler-1": 76,
+              "scheduler-2": 65,
+              "worker-1": 99,
+              "worker-2": 71,
+              "worker-3": 90,
+              "worker-4": 93,
+              "database": 339,
+              "generator": 88
+            }
+          },
+          {
+            "second": 15,
+            "processors": {
+              "api-1": 0.1,
+              "database": 0.64,
+              "generator": 0.08,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0,
+              "worker-1": 0.07,
+              "worker-2": 0.05,
+              "worker-3": 0.05,
+              "worker-4": 0.05
+            },
+            "memoryMb": {
+              "api-1": 106,
+              "scheduler-1": 61,
+              "scheduler-2": 62,
+              "worker-1": 87,
+              "worker-2": 76,
+              "worker-3": 73,
+              "worker-4": 81,
+              "database": 368,
+              "generator": 83
+            }
+          },
+          {
+            "second": 20,
+            "processors": {
+              "api-1": 0.1,
+              "database": 0.54,
+              "generator": 0.08,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.03,
+              "worker-2": 0.04,
+              "worker-3": 0.07,
+              "worker-4": 0.03
+            },
+            "memoryMb": {
+              "api-1": 127,
+              "scheduler-1": 65,
+              "scheduler-2": 66,
+              "worker-1": 78,
+              "worker-2": 91,
+              "worker-3": 110,
+              "worker-4": 80,
+              "database": 390,
+              "generator": 121
+            }
+          }
+        ],
+        "statements": [
+          {
+            "statement": "SELECT relay.complete_task($1, $2, $3, $4, $5, $6, $7, $8, $9) AS result",
+            "calls": 5000,
+            "meanMs": 2.42,
+            "totalMs": 12100
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", handler_type AS \"handlerTyp",
+            "calls": 3707,
+            "meanMs": 1.6,
+            "totalMs": 5945
+          },
+          {
+            "statement": "SELECT run_id AS id, workflow_id AS \"workflowId\", version_no AS version, status, to_char(created_at AT TIME ZONE $11, $1",
+            "calls": 1000,
+            "meanMs": 2.1,
+            "totalMs": 2104
+          },
+          {
+            "statement": "SELECT node -> $5 AS config, node -> $6 AS input, node -> $7 AS retry, run_input AS \"runInput\", outputs, too_large AS \"t",
+            "calls": 5000,
+            "meanMs": 0.11,
+            "totalMs": 557
+          },
+          {
+            "statement": "SELECT ready, active, oldest_ms AS \"oldestMs\", jsonb_build_object($1, late_runs_ms, $2, late_leases_ms, $3, late_retries",
+            "calls": 8,
+            "meanMs": 5.11,
+            "totalMs": 41
+          },
+          {
+            "statement": "SELECT id, workflow_id AS \"workflowId\", version_no AS version, encode(content_hash, $3) AS \"contentHash\", to_char(publis",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 24
+          },
+          {
+            "statement": "SELECT tenant_id, token_id, scopes FROM relay.authenticate_token($1)",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 22
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", attempt, fence, effect_clas",
+            "calls": 20,
+            "meanMs": 0.99,
+            "totalMs": 20
+          },
+          {
+            "statement": "SELECT k.request_hash AS \"requestHash\", r.id, r.workflow_id AS \"workflowId\", v.version_no AS version, r.status, to_char(",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 19
+          },
+          {
+            "statement": "SELECT w.id, w.name, to_char(w.created_at AT TIME ZONE $3, $4) AS \"createdAt\", (SELECT max(v.version_no) FROM relay.work",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 19
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\" FROM relay.overdue_runs($1)",
+            "calls": 20,
+            "meanMs": 0.73,
+            "totalMs": 15
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id FROM relay.schedules_with_backlog($1)",
+            "calls": 20,
+            "meanMs": 0.33,
+            "totalMs": 7
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id, revision, cron, time_zone AS \"timeZone\", misfire_policy AS misfire, due_ms AS \"dueAt",
+            "calls": 20,
+            "meanMs": 0.17,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT backup_ms AS backup, check_ms AS check, archive_ms AS archive, damaged FROM relay.backup_status()",
+            "calls": 8,
+            "meanMs": 0.41,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT $3 FROM ONLY \"relay\".\"workflow_runs\" x WHERE \"tenant_id\" OPERATOR(pg_catalog.=) $1 AND \"id\" OPERATOR(pg_catalog.=",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT relay.report_worker($1, $2, $3, $4, $5)",
+            "calls": 8,
+            "meanMs": 0.29,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT set_config($2, $1, $3)",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT id FROM relay.tenants_with_due_retries($1) AS id",
+            "calls": 20,
+            "meanMs": 0.1,
+            "totalMs": 2
+          },
+          {
+            "statement": "COMMIT",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 0
+          },
+          {
+            "statement": "BEGIN",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 0
+          }
+        ],
+        "startHistogramMs": {
+          "5": 138,
+          "10": 742,
+          "20": 93,
+          "50": 26,
+          "100": 1
+        },
+        "dispatchHistogramMs": {
+          "1": 88,
+          "2": 1300,
+          "5": 1738,
+          "10": 936,
+          "20": 532,
+          "50": 232,
+          "100": 89,
+          "200": 71,
+          "250": 4,
+          "500": 10
+        }
+      }
+    },
+    {
+      "workers": 4,
+      "repetition": 3,
+      "measured": {
+        "acceptedPerSecond": 50,
+        "refused": {},
+        "startMs": {
+          "count": 1000,
+          "p50": 6.8,
+          "p95": 20.7,
+          "p99": 73.4,
+          "max": 184.7
+        },
+        "tasksPerSecond": 248.9,
+        "dispatchMs": {
+          "count": 5000,
+          "p50": 3.8,
+          "p95": 24.9,
+          "p99": 62.1,
+          "max": 138.7
+        },
+        "tasksPerClaim": 2.4,
+        "meanClaimMs": 3.8,
+        "estimatedLockWaitMs": 1.8,
+        "storedKbPerRun": 18.1,
+        "walKbPerRun": 40.6,
+        "runs": 1000,
+        "tasks": 5000,
+        "repeatedAttempts": 0,
+        "conditions": {
+          "busyBefore": 0.14070351758793975,
+          "busyDuring": 0.35407725321888417,
+          "swappedMb": 497.609375,
+          "lateness": {
+            "count": 1000,
+            "p50": 0.3,
+            "p95": 1.4,
+            "p99": 3.6,
+            "max": 23.1
+          },
+          "notSent": 0,
+          "onBattery": false
+        },
+        "warnings": ["the system moved 498 MB between memory and disk"],
+        "processors": {
+          "api-1": 0.11,
+          "database": 0.62,
+          "generator": 0.08,
+          "scheduler-1": 0.01,
+          "scheduler-2": 0.01,
+          "worker-1": 0.06,
+          "worker-2": 0.04,
+          "worker-3": 0.04,
+          "worker-4": 0.06
+        },
+        "memoryMb": {
+          "api-1": 101,
+          "scheduler-1": 63,
+          "scheduler-2": 63,
+          "worker-1": 94,
+          "worker-2": 72,
+          "worker-3": 64,
+          "worker-4": 89,
+          "database": 404,
+          "generator": 126
+        },
+        "connections": {
+          "working": 0.482,
+          "Lock: tuple": 0.467,
+          "Lock: transactionid": 0.269,
+          "IO: WalSync": 0.112,
+          "Client: ClientRead": 0.076,
+          "IO: WalInitWrite": 0.005,
+          "LWLock: LockManager": 0.005
+        },
+        "meanWaitingForLock": 0.7360406091370558,
+        "series": [
+          {
+            "second": 5,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.56,
+              "generator": 0.08,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.06,
+              "worker-2": 0.07,
+              "worker-3": 0.04,
+              "worker-4": 0.05
+            },
+            "memoryMb": {
+              "api-1": 135,
+              "scheduler-1": 67,
+              "scheduler-2": 67,
+              "worker-1": 99,
+              "worker-2": 94,
+              "worker-3": 92,
+              "worker-4": 103,
+              "database": 318,
+              "generator": 110
+            }
+          },
+          {
+            "second": 10,
+            "processors": {
+              "api-1": 0.13,
+              "database": 0.56,
+              "generator": 0.09,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.06,
+              "worker-2": 0.05,
+              "worker-3": 0.03,
+              "worker-4": 0.06
+            },
+            "memoryMb": {
+              "api-1": 141,
+              "scheduler-1": 77,
+              "scheduler-2": 65,
+              "worker-1": 97,
+              "worker-2": 101,
+              "worker-3": 90,
+              "worker-4": 100,
+              "database": 329,
+              "generator": 117
+            }
+          },
+          {
+            "second": 15,
+            "processors": {
+              "api-1": 0.09,
+              "database": 0.71,
+              "generator": 0.07,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.05,
+              "worker-2": 0.02,
+              "worker-3": 0.05,
+              "worker-4": 0.05
+            },
+            "memoryMb": {
+              "api-1": 93,
+              "scheduler-1": 63,
+              "scheduler-2": 63,
+              "worker-1": 73,
+              "worker-2": 62,
+              "worker-3": 83,
+              "worker-4": 96,
+              "database": 382,
+              "generator": 89
+            }
+          },
+          {
+            "second": 20,
+            "processors": {
+              "api-1": 0.1,
+              "database": 0.67,
+              "generator": 0.1,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.07,
+              "worker-2": 0.02,
+              "worker-3": 0.03,
+              "worker-4": 0.06
+            },
+            "memoryMb": {
+              "api-1": 101,
+              "scheduler-1": 63,
+              "scheduler-2": 63,
+              "worker-1": 94,
+              "worker-2": 72,
+              "worker-3": 64,
+              "worker-4": 89,
+              "database": 404,
+              "generator": 126
+            }
+          }
+        ],
+        "statements": [
+          {
+            "statement": "SELECT relay.complete_task($1, $2, $3, $4, $5, $6, $7, $8, $9) AS result",
+            "calls": 5000,
+            "meanMs": 2.81,
+            "totalMs": 14067
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", handler_type AS \"handlerTyp",
+            "calls": 3544,
+            "meanMs": 1.96,
+            "totalMs": 6931
+          },
+          {
+            "statement": "SELECT run_id AS id, workflow_id AS \"workflowId\", version_no AS version, status, to_char(created_at AT TIME ZONE $11, $1",
+            "calls": 1000,
+            "meanMs": 2.95,
+            "totalMs": 2950
+          },
+          {
+            "statement": "SELECT node -> $5 AS config, node -> $6 AS input, node -> $7 AS retry, run_input AS \"runInput\", outputs, too_large AS \"t",
+            "calls": 5000,
+            "meanMs": 0.11,
+            "totalMs": 540
+          },
+          {
+            "statement": "SELECT tenant_id, token_id, scopes FROM relay.authenticate_token($1)",
+            "calls": 1000,
+            "meanMs": 0.04,
+            "totalMs": 41
+          },
+          {
+            "statement": "SELECT ready, active, oldest_ms AS \"oldestMs\", jsonb_build_object($1, late_runs_ms, $2, late_leases_ms, $3, late_retries",
+            "calls": 8,
+            "meanMs": 4.06,
+            "totalMs": 32
+          },
+          {
+            "statement": "SELECT k.request_hash AS \"requestHash\", r.id, r.workflow_id AS \"workflowId\", v.version_no AS version, r.status, to_char(",
+            "calls": 1000,
+            "meanMs": 0.03,
+            "totalMs": 28
+          },
+          {
+            "statement": "SELECT id, workflow_id AS \"workflowId\", version_no AS version, encode(content_hash, $3) AS \"contentHash\", to_char(publis",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 25
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", attempt, fence, effect_clas",
+            "calls": 22,
+            "meanMs": 0.98,
+            "totalMs": 22
+          },
+          {
+            "statement": "SELECT w.id, w.name, to_char(w.created_at AT TIME ZONE $3, $4) AS \"createdAt\", (SELECT max(v.version_no) FROM relay.work",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 21
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\" FROM relay.overdue_runs($1)",
+            "calls": 22,
+            "meanMs": 0.55,
+            "totalMs": 12
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id FROM relay.schedules_with_backlog($1)",
+            "calls": 22,
+            "meanMs": 0.26,
+            "totalMs": 6
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id, revision, cron, time_zone AS \"timeZone\", misfire_policy AS misfire, due_ms AS \"dueAt",
+            "calls": 22,
+            "meanMs": 0.14,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT set_config($2, $1, $3)",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT backup_ms AS backup, check_ms AS check, archive_ms AS archive, damaged FROM relay.backup_status()",
+            "calls": 8,
+            "meanMs": 0.3,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT $3 FROM ONLY \"relay\".\"workflow_runs\" x WHERE \"tenant_id\" OPERATOR(pg_catalog.=) $1 AND \"id\" OPERATOR(pg_catalog.=",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT relay.report_worker($1, $2, $3, $4, $5)",
+            "calls": 8,
+            "meanMs": 0.24,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT id FROM relay.tenants_with_due_retries($1) AS id",
+            "calls": 22,
+            "meanMs": 0.08,
+            "totalMs": 2
+          },
+          {
+            "statement": "BEGIN",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 1
+          },
+          {
+            "statement": "COMMIT",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 0
+          }
+        ],
+        "startHistogramMs": {
+          "5": 124,
+          "10": 707,
+          "20": 116,
+          "50": 31,
+          "100": 14,
+          "200": 8
+        },
+        "dispatchHistogramMs": {
+          "1": 98,
+          "2": 1177,
+          "5": 1734,
+          "10": 1092,
+          "20": 554,
+          "50": 260,
+          "100": 77,
+          "200": 8
+        }
+      }
+    },
+    {
+      "workers": 4,
+      "repetition": 4,
+      "measured": {
+        "acceptedPerSecond": 50,
+        "refused": {},
+        "startMs": {
+          "count": 1000,
+          "p50": 6.8,
+          "p95": 19.2,
+          "p99": 128.9,
+          "max": 269.8
+        },
+        "tasksPerSecond": 248,
+        "dispatchMs": {
+          "count": 5000,
+          "p50": 3.9,
+          "p95": 26.1,
+          "p99": 65.2,
+          "max": 177.7
+        },
+        "tasksPerClaim": 2.4,
+        "meanClaimMs": 4,
+        "estimatedLockWaitMs": 2.4,
+        "storedKbPerRun": 17.9,
+        "walKbPerRun": 40.7,
+        "runs": 1000,
+        "tasks": 5000,
+        "repeatedAttempts": 0,
+        "conditions": {
+          "busyBefore": 0.3786733837111671,
+          "busyDuring": 0.3542810271941448,
+          "swappedMb": 543.421875,
+          "lateness": {
+            "count": 1000,
+            "p50": 0.3,
+            "p95": 1,
+            "p99": 5.8,
+            "max": 13.4
+          },
+          "notSent": 0,
+          "onBattery": false
+        },
+        "warnings": [
+          "other programs used 38% of the processor before",
+          "the system moved 543 MB between memory and disk"
+        ],
+        "processors": {
+          "api-1": 0.11,
+          "database": 0.64,
+          "generator": 0.09,
+          "scheduler-1": 0.01,
+          "scheduler-2": 0.01,
+          "worker-1": 0.06,
+          "worker-2": 0.05,
+          "worker-3": 0.04,
+          "worker-4": 0.05
+        },
+        "memoryMb": {
+          "api-1": 77,
+          "scheduler-1": 41,
+          "scheduler-2": 42,
+          "worker-1": 58,
+          "worker-2": 80,
+          "worker-3": 48,
+          "worker-4": 55,
+          "database": 417,
+          "generator": 64
+        },
+        "connections": {
+          "Lock: tuple": 0.731,
+          "working": 0.538,
+          "Lock: transactionid": 0.249,
+          "Client: ClientRead": 0.076,
+          "IO: WalSync": 0.051,
+          "IO: WalInitWrite": 0.01,
+          "IO: DataFileExtend": 0.005,
+          "IO: WalWrite": 0.005
+        },
+        "meanWaitingForLock": 0.9796954314720813,
+        "series": [
+          {
+            "second": 5,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.55,
+              "generator": 0.11,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.07,
+              "worker-2": 0.02,
+              "worker-3": 0.04,
+              "worker-4": 0.06
+            },
+            "memoryMb": {
+              "api-1": 105,
+              "scheduler-1": 64,
+              "scheduler-2": 63,
+              "worker-1": 91,
+              "worker-2": 86,
+              "worker-3": 81,
+              "worker-4": 82,
+              "database": 321,
+              "generator": 87
+            }
+          },
+          {
+            "second": 10,
+            "processors": {
+              "api-1": 0.13,
+              "database": 0.53,
+              "generator": 0.1,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.06,
+              "worker-2": 0.05,
+              "worker-3": 0.06,
+              "worker-4": 0.04
+            },
+            "memoryMb": {
+              "api-1": 101,
+              "scheduler-1": 66,
+              "scheduler-2": 71,
+              "worker-1": 91,
+              "worker-2": 91,
+              "worker-3": 92,
+              "worker-4": 81,
+              "database": 332,
+              "generator": 83
+            }
+          },
+          {
+            "second": 15,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.56,
+              "generator": 0.09,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.05,
+              "worker-2": 0.08,
+              "worker-3": 0.05,
+              "worker-4": 0.03
+            },
+            "memoryMb": {
+              "api-1": 115,
+              "scheduler-1": 65,
+              "scheduler-2": 65,
+              "worker-1": 79,
+              "worker-2": 112,
+              "worker-3": 78,
+              "worker-4": 79,
+              "database": 350,
+              "generator": 76
+            }
+          },
+          {
+            "second": 20,
+            "processors": {
+              "api-1": 0.09,
+              "database": 0.93,
+              "generator": 0.06,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.05,
+              "worker-2": 0.04,
+              "worker-3": 0.02,
+              "worker-4": 0.05
+            },
+            "memoryMb": {
+              "api-1": 77,
+              "scheduler-1": 41,
+              "scheduler-2": 42,
+              "worker-1": 58,
+              "worker-2": 80,
+              "worker-3": 48,
+              "worker-4": 55,
+              "database": 417,
+              "generator": 64
+            }
+          }
+        ],
+        "statements": [
+          {
+            "statement": "SELECT relay.complete_task($1, $2, $3, $4, $5, $6, $7, $8, $9) AS result",
+            "calls": 5000,
+            "meanMs": 3.44,
+            "totalMs": 17218
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", handler_type AS \"handlerTyp",
+            "calls": 3564,
+            "meanMs": 2.07,
+            "totalMs": 7390
+          },
+          {
+            "statement": "SELECT run_id AS id, workflow_id AS \"workflowId\", version_no AS version, status, to_char(created_at AT TIME ZONE $11, $1",
+            "calls": 1000,
+            "meanMs": 3.93,
+            "totalMs": 3928
+          },
+          {
+            "statement": "SELECT node -> $5 AS config, node -> $6 AS input, node -> $7 AS retry, run_input AS \"runInput\", outputs, too_large AS \"t",
+            "calls": 5000,
+            "meanMs": 0.1,
+            "totalMs": 513
+          },
+          {
+            "statement": "SELECT tenant_id, token_id, scopes FROM relay.authenticate_token($1)",
+            "calls": 1000,
+            "meanMs": 0.05,
+            "totalMs": 47
+          },
+          {
+            "statement": "SELECT ready, active, oldest_ms AS \"oldestMs\", jsonb_build_object($1, late_runs_ms, $2, late_leases_ms, $3, late_retries",
+            "calls": 8,
+            "meanMs": 4.6,
+            "totalMs": 37
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\" FROM relay.overdue_runs($1)",
+            "calls": 20,
+            "meanMs": 1.68,
+            "totalMs": 34
+          },
+          {
+            "statement": "SELECT id, workflow_id AS \"workflowId\", version_no AS version, encode(content_hash, $3) AS \"contentHash\", to_char(publis",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 25
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", attempt, fence, effect_clas",
+            "calls": 20,
+            "meanMs": 1.2,
+            "totalMs": 24
+          },
+          {
+            "statement": "SELECT k.request_hash AS \"requestHash\", r.id, r.workflow_id AS \"workflowId\", v.version_no AS version, r.status, to_char(",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 22
+          },
+          {
+            "statement": "SELECT w.id, w.name, to_char(w.created_at AT TIME ZONE $3, $4) AS \"createdAt\", (SELECT max(v.version_no) FROM relay.work",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 21
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id FROM relay.schedules_with_backlog($1)",
+            "calls": 20,
+            "meanMs": 0.41,
+            "totalMs": 8
+          },
+          {
+            "statement": "SELECT id FROM relay.tenants_with_due_retries($1) AS id",
+            "calls": 20,
+            "meanMs": 0.18,
+            "totalMs": 4
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id, revision, cron, time_zone AS \"timeZone\", misfire_policy AS misfire, due_ms AS \"dueAt",
+            "calls": 20,
+            "meanMs": 0.16,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT $3 FROM ONLY \"relay\".\"workflow_runs\" x WHERE \"tenant_id\" OPERATOR(pg_catalog.=) $1 AND \"id\" OPERATOR(pg_catalog.=",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT set_config($2, $1, $3)",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT relay.report_worker($1, $2, $3, $4, $5)",
+            "calls": 8,
+            "meanMs": 0.26,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT backup_ms AS backup, check_ms AS check, archive_ms AS archive, damaged FROM relay.backup_status()",
+            "calls": 8,
+            "meanMs": 0.19,
+            "totalMs": 2
+          },
+          {
+            "statement": "BEGIN",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 1
+          },
+          {
+            "statement": "COMMIT",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 0
+          }
+        ],
+        "startHistogramMs": {
+          "5": 129,
+          "10": 699,
+          "20": 124,
+          "50": 19,
+          "100": 17,
+          "200": 10,
+          "250": 1,
+          "500": 1
+        },
+        "dispatchHistogramMs": {
+          "1": 71,
+          "2": 1160,
+          "5": 1735,
+          "10": 1063,
+          "20": 572,
+          "50": 315,
+          "100": 73,
+          "200": 11
+        }
+      }
+    },
+    {
+      "workers": 4,
+      "repetition": 5,
+      "measured": {
+        "acceptedPerSecond": 50,
+        "refused": {},
+        "startMs": {
+          "count": 1000,
+          "p50": 6.6,
+          "p95": 17.4,
+          "p99": 83.1,
+          "max": 199.1
+        },
+        "tasksPerSecond": 248.6,
+        "dispatchMs": {
+          "count": 5000,
+          "p50": 4.1,
+          "p95": 21.4,
+          "p99": 38,
+          "max": 151.7
+        },
+        "tasksPerClaim": 2.2,
+        "meanClaimMs": 3.2,
+        "estimatedLockWaitMs": 1.7,
+        "storedKbPerRun": 17.8,
+        "walKbPerRun": 40.6,
+        "runs": 1000,
+        "tasks": 5000,
+        "repeatedAttempts": 0,
+        "conditions": {
+          "busyBefore": 0.17183570829840733,
+          "busyDuring": 0.3495873495873496,
+          "swappedMb": 221.765625,
+          "lateness": {
+            "count": 1000,
+            "p50": 0.2,
+            "p95": 1.5,
+            "p99": 5.8,
+            "max": 18.6
+          },
+          "notSent": 0,
+          "onBattery": false
+        },
+        "warnings": ["the system moved 222 MB between memory and disk"],
+        "processors": {
+          "api-1": 0.11,
+          "database": 0.6,
+          "generator": 0.09,
+          "scheduler-1": 0.01,
+          "scheduler-2": 0.01,
+          "worker-1": 0.05,
+          "worker-2": 0.05,
+          "worker-3": 0.03,
+          "worker-4": 0.07
+        },
+        "memoryMb": {
+          "api-1": 59,
+          "scheduler-1": 45,
+          "scheduler-2": 38,
+          "worker-1": 60,
+          "worker-2": 41,
+          "worker-3": 55,
+          "worker-4": 65,
+          "database": 413,
+          "generator": 63
+        },
+        "connections": {
+          "working": 0.51,
+          "Lock: tuple": 0.423,
+          "Lock: transactionid": 0.276,
+          "IO: WalSync": 0.051,
+          "Client: ClientRead": 0.041
+        },
+        "meanWaitingForLock": 0.6989795918367347,
+        "series": [
+          {
+            "second": 5,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.67,
+              "generator": 0.11,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.02,
+              "worker-2": 0.08,
+              "worker-3": 0.03,
+              "worker-4": 0.1
+            },
+            "memoryMb": {
+              "api-1": 86,
+              "scheduler-1": 39,
+              "scheduler-2": 40,
+              "worker-1": 47,
+              "worker-2": 84,
+              "worker-3": 62,
+              "worker-4": 68,
+              "database": 353,
+              "generator": 82
+            }
+          },
+          {
+            "second": 10,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.55,
+              "generator": 0.07,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0,
+              "worker-1": 0.07,
+              "worker-2": 0.07,
+              "worker-3": 0.02,
+              "worker-4": 0.02
+            },
+            "memoryMb": {
+              "api-1": 93,
+              "scheduler-1": 50,
+              "scheduler-2": 40,
+              "worker-1": 76,
+              "worker-2": 80,
+              "worker-3": 65,
+              "worker-4": 48,
+              "database": 365,
+              "generator": 66
+            }
+          },
+          {
+            "second": 15,
+            "processors": {
+              "api-1": 0.1,
+              "database": 0.63,
+              "generator": 0.09,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.05,
+              "worker-2": 0.04,
+              "worker-3": 0.04,
+              "worker-4": 0.08
+            },
+            "memoryMb": {
+              "api-1": 80,
+              "scheduler-1": 35,
+              "scheduler-2": 36,
+              "worker-1": 60,
+              "worker-2": 43,
+              "worker-3": 55,
+              "worker-4": 61,
+              "database": 391,
+              "generator": 70
+            }
+          },
+          {
+            "second": 20,
+            "processors": {
+              "api-1": 0.11,
+              "database": 0.54,
+              "generator": 0.08,
+              "scheduler-1": 0.01,
+              "scheduler-2": 0.01,
+              "worker-1": 0.07,
+              "worker-2": 0.01,
+              "worker-3": 0.05,
+              "worker-4": 0.08
+            },
+            "memoryMb": {
+              "api-1": 59,
+              "scheduler-1": 45,
+              "scheduler-2": 38,
+              "worker-1": 60,
+              "worker-2": 41,
+              "worker-3": 55,
+              "worker-4": 65,
+              "database": 413,
+              "generator": 63
+            }
+          }
+        ],
+        "statements": [
+          {
+            "statement": "SELECT relay.complete_task($1, $2, $3, $4, $5, $6, $7, $8, $9) AS result",
+            "calls": 5000,
+            "meanMs": 2.47,
+            "totalMs": 12360
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", handler_type AS \"handlerTyp",
+            "calls": 3689,
+            "meanMs": 1.63,
+            "totalMs": 6029
+          },
+          {
+            "statement": "SELECT run_id AS id, workflow_id AS \"workflowId\", version_no AS version, status, to_char(created_at AT TIME ZONE $11, $1",
+            "calls": 1000,
+            "meanMs": 2.53,
+            "totalMs": 2534
+          },
+          {
+            "statement": "SELECT node -> $5 AS config, node -> $6 AS input, node -> $7 AS retry, run_input AS \"runInput\", outputs, too_large AS \"t",
+            "calls": 5000,
+            "meanMs": 0.1,
+            "totalMs": 513
+          },
+          {
+            "statement": "SELECT tenant_id, token_id, scopes FROM relay.authenticate_token($1)",
+            "calls": 1000,
+            "meanMs": 0.04,
+            "totalMs": 39
+          },
+          {
+            "statement": "SELECT ready, active, oldest_ms AS \"oldestMs\", jsonb_build_object($1, late_runs_ms, $2, late_leases_ms, $3, late_retries",
+            "calls": 8,
+            "meanMs": 4.32,
+            "totalMs": 35
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\", task_id AS \"taskId\", node_id AS \"nodeId\", attempt, fence, effect_clas",
+            "calls": 22,
+            "meanMs": 1.19,
+            "totalMs": 26
+          },
+          {
+            "statement": "SELECT id, workflow_id AS \"workflowId\", version_no AS version, encode(content_hash, $3) AS \"contentHash\", to_char(publis",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 24
+          },
+          {
+            "statement": "SELECT k.request_hash AS \"requestHash\", r.id, r.workflow_id AS \"workflowId\", v.version_no AS version, r.status, to_char(",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 21
+          },
+          {
+            "statement": "SELECT w.id, w.name, to_char(w.created_at AT TIME ZONE $3, $4) AS \"createdAt\", (SELECT max(v.version_no) FROM relay.work",
+            "calls": 1000,
+            "meanMs": 0.02,
+            "totalMs": 21
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", run_id AS \"runId\" FROM relay.overdue_runs($1)",
+            "calls": 22,
+            "meanMs": 0.55,
+            "totalMs": 12
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id FROM relay.schedules_with_backlog($1)",
+            "calls": 22,
+            "meanMs": 0.22,
+            "totalMs": 5
+          },
+          {
+            "statement": "SELECT tenant_id AS \"tenantId\", id, revision, cron, time_zone AS \"timeZone\", misfire_policy AS misfire, due_ms AS \"dueAt",
+            "calls": 22,
+            "meanMs": 0.13,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT set_config($2, $1, $3)",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT $3 FROM ONLY \"relay\".\"workflow_runs\" x WHERE \"tenant_id\" OPERATOR(pg_catalog.=) $1 AND \"id\" OPERATOR(pg_catalog.=",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 3
+          },
+          {
+            "statement": "SELECT relay.report_worker($1, $2, $3, $4, $5)",
+            "calls": 8,
+            "meanMs": 0.28,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT id FROM relay.tenants_with_due_retries($1) AS id",
+            "calls": 22,
+            "meanMs": 0.09,
+            "totalMs": 2
+          },
+          {
+            "statement": "SELECT backup_ms AS backup, check_ms AS check, archive_ms AS archive, damaged FROM relay.backup_status()",
+            "calls": 8,
+            "meanMs": 0.22,
+            "totalMs": 2
+          },
+          {
+            "statement": "BEGIN",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 1
+          },
+          {
+            "statement": "COMMIT",
+            "calls": 1000,
+            "meanMs": 0,
+            "totalMs": 0
+          }
+        ],
+        "startHistogramMs": {
+          "5": 130,
+          "10": 717,
+          "20": 113,
+          "50": 26,
+          "100": 7,
+          "200": 7
+        },
+        "dispatchHistogramMs": {
+          "1": 105,
+          "2": 1117,
+          "5": 1632,
+          "10": 1184,
+          "20": 679,
+          "50": 260,
+          "100": 19,
+          "200": 4
+        }
+      }
+    }
+  ]
+}

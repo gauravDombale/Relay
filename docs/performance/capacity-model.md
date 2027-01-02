@@ -1,6 +1,6 @@
 # Capacity model
 
-Status: **estimates.** The [Phase 3 load check](phase-3-load.md) measured 16-23 KB stored and 36-39 KB of write-ahead log per run on small tables. Phase 8 measures large ones.
+Status: **estimates.** The [Phase 3 load check](phase-3-load.md) measured 16-23 KB stored and 36-39 KB of write-ahead log per run on small tables. The [benchmark](benchmark.md) measured 15.1 KB and 47.6 KB per run over 30,000 runs. Slice 8.3 measures large tables.
 
 ## Declared workloads
 

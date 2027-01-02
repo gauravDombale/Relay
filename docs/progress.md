@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; 8.1 is built, 8.2 is in progress.
+**Current phase:** 8, benchmark, chaos and scaling. **State:** Phases 0 to 7 are complete and approved; R1 is part of them. Phase 8 has five slices; 8.1 and 8.2 are built.
 
 ## Phase 0 checklist
 
@@ -945,10 +945,30 @@ CI passed on commit `22785f8`, from a clean checkout: all eight jobs.
 
 **Limit:** the numbers need a computer with free memory. Before the browser and the development stack were closed, only throughput repeated.
 
-### Slice 8.2, in progress
+### Slice 8.2, 2027-01-02
 
-- **Workers compared:** 1, 2 and 4 workers finish 177, 355 and 686 tasks/s, almost evenly. With 8, this laptop's processor is full at about 905 ([results](performance/benchmark.md#more-workers)).
-- **Still open:** the peak for 10 minutes, overload, a noisy tenant, and the load on the API with k6.
+All numbers and their limits are in the [benchmark report](performance/benchmark.md).
+
+| Measured on the development laptop | Result |
+|---|---|
+| The declared peak for 10 minutes, with 50 tenants and with 1 | All targets met; 60,000 runs, none lost, no attempt repeated |
+| 1, 2 and 4 workers | 177, 355 and 686 tasks/s, almost even |
+| Where more stops helping | 8 workers, about 905 tasks/s: the laptop's processor is full |
+| One tenant alone | At most 456 to 498 tasks/s, because of its lock |
+| A noisy tenant beside 50 others | Their tasks start as fast as before (F18). Their start requests slow down from 14 to 211 ms at p95 |
+| Overload | Refused with 429; everything accepted finishes |
+| API with k6 | Up to about 2,000 reads/s beside 50 starts/s, then the laptop is full |
+
+**For slice 8.5,** found here and not yet fixed:
+
+1. One flooding tenant can occupy all database connections of the API, so others wait to start runs. One of three repetitions missed the target of 250 ms.
+2. In the first minute of a new database, one busy tenant waits about 2 s, for lack of statistics.
+
+**Limits:** everything shares one laptop, whose commits are far faster than durable storage. The 10 minutes ran once per case. p99 does not repeat.
+
+| Check | Result |
+|---|---|
+| Unit, contract and integration tests | Pass; 189 unit, 19 contract and 535 integration tests, none skipped |
 
 ## Known blockers
 
@@ -961,4 +981,4 @@ None. The laptop needs free memory for the benchmarks, so the browser and the de
 
 ## Next action
 
-1. The rest of slice 8.2: the peak for 10 minutes, overload, a noisy tenant and the API with k6.
+1. Slice 8.3: the same with at least 1 million old tasks.
