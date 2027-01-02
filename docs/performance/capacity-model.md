@@ -65,6 +65,8 @@ At 50 ms per task plus an assumed 20 ms of claim and completion overhead, 250 ta
 | 2 | 286 tasks/s | Little headroom |
 | 4 | 571 tasks/s | Meets, if the database keeps up |
 
+Measured on the development laptop: 177, 355 and 686 tasks/s ([benchmark](benchmark.md#more-workers)). The overhead was about 6 ms and not 20.
+
 ## Test environment
 
 | | Development machine | Benchmark machine |

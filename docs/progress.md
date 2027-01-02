@@ -945,6 +945,11 @@ CI passed on commit `22785f8`, from a clean checkout: all eight jobs.
 
 **Limit:** the numbers need a computer with free memory. Before the browser and the development stack were closed, only throughput repeated.
 
+### Slice 8.2, in progress
+
+- **Workers compared:** 1, 2 and 4 workers finish 177, 355 and 686 tasks/s, almost evenly. With 8, this laptop's processor is full at about 905 ([results](performance/benchmark.md#more-workers)).
+- **Still open:** the peak for 10 minutes, overload, a noisy tenant, and the load on the API with k6.
+
 ## Known blockers
 
 None. The laptop needs free memory for the benchmarks, so the browser and the development stack are closed for them.
@@ -956,4 +961,4 @@ None. The laptop needs free memory for the benchmarks, so the browser and the de
 
 ## Next action
 
-1. Slice 8.2: compare 1, 2 and 4 workers, then the peak for 10 minutes, overload and a noisy tenant.
+1. The rest of slice 8.2: the peak for 10 minutes, overload, a noisy tenant and the API with k6.

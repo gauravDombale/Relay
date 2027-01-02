@@ -1,6 +1,6 @@
 # Benchmark
 
-Status: **the tool is ready.** The comparison of 1, 2 and 4 workers follows in slice 8.2.
+Status: **in progress.** The workers are compared. The peak for 10 minutes, overload and a noisy tenant follow.
 
 ```sh
 npm run benchmark                                   # 4 workers, 50 tenants, 50 runs/s, three times
@@ -22,6 +22,29 @@ The table shows the median of the repetitions, and the lowest and highest. The r
 ## When not to trust a result
 
 The command warns beside each repetition if other programs were busy before, the processor was full, macOS moved memory to disk, the generator was late or could not send, or the computer ran on its battery. A warning does not remove a result, because then one could choose the good ones.
+
+## More workers
+
+Commit `e2edae0`, 2027-01-02, Apple M2 with 8 GB, 50 tenants. 20 s and three repetitions at 50 runs/s, otherwise 15 s and two. Medians, with the lowest and highest where they matter. [Raw results](results/).
+
+| Tasks/s | 1 worker | 2 workers | 4 workers | 8 workers |
+|---|---|---|---|---|
+| Offered 250 | **177** (172 to 179) | 250 | 251 | |
+| Offered 500 | | **356** (349 to 362) | 499 | 491 (486 to 497) |
+| Offered 1,000 | | **355** (350 to 359) | **686** (683 to 688) | **905** (822 to 987) |
+
+Bold: the workers could not keep up, so this is the most they can do. Every accepted run finished, and none was refused.
+
+| Dispatch p95, ms (target 2,000) | 1 worker | 2 workers | 4 workers | 8 workers |
+|---|---|---|---|---|
+| Offered 250 | 4,433 | 38 | 34 | |
+| Offered 500 | | 2,968 | 131 (22 to 240) | 231 (16 to 446) |
+| Offered 1,000 | | 12,957 | 3,290 | 1,007 (122 to 1,893) |
+
+- **Up to 4 workers, Relay scales almost evenly:** 177, 355 and 686 tasks/s, so 4 workers do 3.9 times the work of one. Each slot needs about 56 ms for a task of 50 ms. The limit is the number of slots: a worker used less than a tenth of a processor.
+- **The declared peak of 250 tasks/s needs 2 workers** on this computer. The [model](capacity-model.md#workers) expected 143, 286 and 571 tasks/s, because it assumed 20 ms of overhead per task instead of 6.
+- **With 8 workers, this laptop is the limit.** 1,370 tasks/s would be even scaling, and 905 were reached. The processor was 92 to 94% busy, of which the database used about 4.7 of 8 CPUs. Its connections mostly waited to write the log. The load generator runs on the same computer, so Relay's own limit is not known.
+- At 500 tasks/s, 8 workers are not better than 4. They only ask more often.
 
 ## Is it repeatable?
 
@@ -53,6 +76,7 @@ So the benchmark now gathers statistics after the first seconds, and `--fresh` l
 ## Limits
 
 - Generator, programs and database share one laptop. This compares variants and finds bottlenecks. It does not prove the [targets](../product.md#service-level-objectives).
+- Two repetitions say little about how much a result varies.
 - Docker's disk confirms writes much faster than storage that survives a loss of power.
 - macOS does not say when it slows the processor because of heat.
 - On Linux, processor time is counted in whole seconds, and moved memory is not reported.
